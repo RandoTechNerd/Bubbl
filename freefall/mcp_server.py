@@ -1,0 +1,66 @@
+"""FreeFall as a tool for any AI agent (Model Context Protocol, stdio).
+
+Point an MCP-capable agent at:   <venv python> mcp_server.py
+It gets eyes (read_screen) and hands (click, type_text, press_keys, scroll) on this PC, and every
+action still shows in the OK Zoomer bubble lens so the person can watch and take over.
+
+Safety carries over from FreeFall: password fields are never listed, moving the mouse cancels a
+click, and risky clicks (send, delete, buy, publish...) are refused because nobody is there to say yes.
+"""
+import argparse
+
+from mcp.server.mcpserver import MCPServer
+
+import freefall
+import screen
+import zoomer
+
+mcp = MCPServer("freefall")
+_args = argparse.Namespace(window=None, dry_run=False, yes=False, quiet=True, no_llm=True, model=None,
+                           model_given=True, brain_url=None, brain_model=None, brain_key_env=None)
+_steer = freefall.Steerer(_args)
+_last = []
+
+
+def _window(title):
+    return screen.find_window(title) if title else screen.foreground_window()
+
+
+@mcp.tool()
+def read_screen(window: str = "") -> str:
+    """List the controls in a window as: id role "name" at (x,y). window is part of its title; empty means the active window."""
+    global _last
+    hwnd = _window(window)
+    if not hwnd:
+        return "No such window."
+    zoomer.ensure_running()
+    _last = screen.read(hwnd)
+    return f"Window: {screen.window_title(hwnd)}\n{screen.as_text(_last)}"
+
+
+@mcp.tool()
+def click(id: int) -> str:
+    """Click a control by the id from the latest read_screen. Risky controls (send, delete, buy...) are refused."""
+    return _steer.execute({"do": "click", "id": id, "risky": False}, _last)
+
+
+@mcp.tool()
+def type_text(text: str) -> str:
+    """Type text into whatever has keyboard focus. Click a field first."""
+    return _steer.execute({"do": "type", "text": text}, _last)
+
+
+@mcp.tool()
+def press_keys(combo: str) -> str:
+    """Press a key or shortcut such as enter, tab, ctrl+s."""
+    return _steer.execute({"do": "key", "combo": combo, "risky": False}, _last)
+
+
+@mcp.tool()
+def scroll(notches: int) -> str:
+    """Scroll the window under the pointer. Positive is up, negative is down."""
+    return _steer.execute({"do": "scroll", "notches": notches}, _last)
+
+
+if __name__ == "__main__":
+    mcp.run()

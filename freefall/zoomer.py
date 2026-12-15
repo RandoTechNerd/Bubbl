@@ -1,0 +1,87 @@
+"""Tiny client for OK Zoomer's AI Follow channel (JSON over UDP on 127.0.0.1)."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+PORT = 47800
+
+
+def _send(msg, timeout=0.3):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    try:
+        s.sendto(json.dumps(msg).encode("utf-8"), ("127.0.0.1", PORT))
+        return json.loads(s.recvfrom(4096)[0].decode("utf-8"))
+    except (socket.timeout, OSError, ValueError):
+        return None
+    finally:
+        s.close()
+
+
+def ping():
+    return _send({"cmd": "ping"})
+
+
+def splash(label="FreeFall"):
+    """A drop hits the screen and a wake races out to the edges."""
+    return _send({"cmd": "splash", "label": label})
+
+
+def bubble(text="", state="idle", ttl=15):
+    """FreeFall's home bubble. No text: a small clear bubble. Text: it stretches and tints dark to show it.
+    ttl is seconds until it hides on its own, so a crashed steerer never leaves it on screen."""
+    return _send({"cmd": "bubble", "text": text, "state": state, "ttl": ttl})
+
+
+def bubble_hide():
+    return _send({"cmd": "bubble", "hide": True})
+
+
+def panel(page="settings"):
+    """Open FreeFall's bubble menu on "settings" or "faq"."""
+    return _send({"cmd": "panel", "page": page})
+
+
+def panel_close():
+    return _send({"cmd": "panel", "close": True})
+
+
+def focus(rect=None, x=None, y=None, label="", zoom=None, hold=2.5, color=None, ripple=False):
+    """Point the lens at a screen rectangle [left, top, right, bottom] or a point, in raw screen pixels."""
+    msg = {"cmd": "focus", "label": label, "hold": hold}
+    if rect is not None:
+        msg["rect"] = [int(v) for v in rect]
+    if x is not None and y is not None:
+        msg["x"], msg["y"] = int(x), int(y)
+    if zoom:
+        msg["zoom"] = zoom
+    if color:
+        msg["color"] = color
+    if ripple:
+        msg["ripple"] = True
+    return _send(msg)
+
+
+def release():
+    return _send({"cmd": "release"})
+
+
+def ensure_running():
+    """Start OK Zoomer from source (quietly, in the tray) if nothing answers on the port."""
+    if ping():
+        return True
+    if getattr(sys, "frozen", False):
+        cmd, cwd = [sys.executable, "--zoomer", "--tray"], os.path.dirname(sys.executable)   # installed: one exe plays both parts
+    else:
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "magnifier.py")
+        exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        cmd, cwd = [exe if os.path.exists(exe) else sys.executable, script, "--tray"], os.path.dirname(script)
+    subprocess.Popen(cmd, cwd=cwd, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    for _ in range(40):
+        time.sleep(0.2)
+        if ping():
+            return True
+    return False

@@ -1,0 +1,1358 @@
+import sys
+import ctypes
+from ctypes import wintypes
+import traceback
+import os
+import time
+import winreg
+import json
+import math
+from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+                             QLabel, QSlider, QPushButton, QColorDialog,
+                             QSystemTrayIcon, QMenu, QFrame, QCheckBox, QRadioButton,
+                             QButtonGroup, QScrollArea, QTabWidget, QStackedWidget)
+from PyQt6.QtCore import (Qt, QTimer, QPoint, QPointF, QRect, QRectF, QSettings, QSharedMemory, QUrl, QProcess)
+from PyQt6.QtGui import (QPainter, QBrush, QPen, QColor, QPixmap, QImage, QFont, QFontMetrics, QTransform,
+                         QConicalGradient, QLinearGradient, QRadialGradient,
+                         QPainterPath, QCursor, QAction, QIcon, QGuiApplication, QDesktopServices)
+from PyQt6.QtNetwork import QUdpSocket, QHostAddress
+
+# ==========================================
+# 1. CONSTANTS
+# ==========================================
+APP_NAME = "OK Zoomer Live"
+APP_ID = "RandoTechNerd.OKZoomer.Live.V4"
+LOG_FILE = "OK_ZOOMER_LOG.txt"
+VERSION = "v4.0"
+
+VK_ALT, VK_SHIFT, VK_MBUTTON = 0x12, 0x10, 0x04
+VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT = 0x26, 0x28, 0x25, 0x27
+VK_COMMA, VK_PERIOD, VK_C, VK_SLASH, VK_CONTROL = 0xBC, 0xBE, 0x43, 0xBF, 0x11
+VK_0, VK_1, VK_2, VK_3, VK_4, VK_8 = 0x30, 0x31, 0x32, 0x33, 0x34, 0x38
+VK_NUM0, VK_NUM1, VK_NUM2, VK_NUM3, VK_NUM4, VK_NUM8 = 0x60, 0x61, 0x62, 0x63, 0x64, 0x68
+
+STYLE_NORMAL, STYLE_HIDDEN, STYLE_LASER, STYLE_CROSSHAIR = 0, 1, 2, 3
+CAP_STEALTH, CAP_PRESENTATION, CAP_LIVE = 0, 1, 2
+SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_RECTANGLE = 0, 1, 2
+
+# AI Follow: local apps (e.g. the FreeFall voice steerer) send JSON datagrams to this UDP port on
+# 127.0.0.1 to point the lens at something. See freefall/README.md for the message format.
+REMOTE_PORT = 47800
+BUD_TIME = 0.34   # seconds the pointer bubble takes to pull away from the home bubble
+AI_LAG = 3   # frames the native lens trails the painted bubble (see _ai_tick)
+AI_COLOR = "#7DD3FC"   # the pale blue accent from the VidShrink page
+HUD_COLORS = {"listening": "#7DD3FC", "heard": "#C4B5FD", "working": "#FFD9A8", "idle": "#8D9BB0"}
+FF_MODELS = (("Opus 5.5 (balanced)", "claude-opus-5-5"), ("Fable 5.2 (most capable)", "claude-fable-5-2"), ("Haiku 5.5 (fastest)", "claude-haiku-5-5"))
+INK, INK_TEXT = (6, 8, 12), "#EEF3F9"   # VidShrink's near-black and its off-white text
+
+RAINBOW_COLORS = ["#FF0000", "#FF7F00", "#FFFF00", "#00FF00", "#0000FF", "#4B0082", "#9400D3", "#FFC0CB", "#39FF14"]
+
+GetAsyncKeyState = ctypes.windll.user32.GetAsyncKeyState
+
+def log_msg(msg):
+    try:
+        with open(LOG_FILE, "a") as f: f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+    except: pass
+
+def is_key_pressed(vk):
+    try: return bool(GetAsyncKeyState(int(vk)) & 0x8000)
+    except: return False
+
+def cursor_phys():
+    pt = wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); return pt.x, pt.y
+
+def ff_dir():
+    d = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "FreeFall"); os.makedirs(d, exist_ok=True); return d
+
+def ff_load():
+    try:
+        with open(os.path.join(ff_dir(), "settings.json"), encoding="utf-8") as f: return json.load(f)
+    except: return {}
+
+def ff_save(changes):
+    cfg = ff_load(); cfg.update(changes)
+    try:
+        with open(os.path.join(ff_dir(), "settings.json"), "w", encoding="utf-8") as f: json.dump(cfg, f, indent=2)
+    except Exception as e: log_msg(f"FreeFall settings save error: {e}")
+
+if getattr(sys, "frozen", False): LOG_FILE = os.path.join(ff_dir(), "log.txt")   # the install folder may not be writable
+
+def set_dpi_aware():
+    try: ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except:
+        try: ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except:
+            try: ctypes.windll.user32.SetProcessDPIAware()
+            except: pass
+
+def restore_cursors(): ctypes.windll.user32.SystemParametersInfoW(0x0057, 0, None, 0)
+
+def create_blank_cursor():
+    and_mask = (ctypes.c_ubyte * 128)(*(0xFF for _ in range(128)))
+    xor_mask = (ctypes.c_ubyte * 128)(*(0x00 for _ in range(128)))
+    return ctypes.windll.user32.CreateCursor(None, 0, 0, 32, 32, and_mask, xor_mask)
+
+def get_magnifier_icon():
+    pix = QPixmap(256, 256); pix.fill(Qt.GlobalColor.transparent); p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    # Draw Handle
+    p.setPen(QPen(QColor("#2c3e50"), 20, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(160, 160, 230, 230)
+    # Draw Lens
+    p.setPen(QPen(QColor("#3498db"), 15))
+    p.setBrush(QBrush(QColor(255, 255, 255, 40)))
+    p.drawEllipse(30, 30, 150, 150)
+    # Draw Shine
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(QColor(255, 255, 255, 80)))
+    p.drawEllipse(60, 60, 40, 20)
+    p.end(); return QIcon(pix)
+
+# ==========================================
+# 1b. LIVE MAGNIFIER (Windows Magnification API)
+# ==========================================
+# Unlike snapshot Presentation mode, this updates every frame (no freeze on video) and the OS
+# automatically excludes the magnifier's own window from the captured source, so there is no
+# hall-of-mirrors recursion even though OBS/Zoom can see the lens normally.
+_LRESULT = ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long
+_WNDPROCTYPE = ctypes.WINFUNCTYPE(_LRESULT, wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM)
+
+class WNDCLASSEX(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("style", ctypes.c_uint), ("lpfnWndProc", _WNDPROCTYPE),
+                ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE),
+                ("hIcon", wintypes.HICON), ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR), ("hIconSm", wintypes.HICON)]
+
+class MAGTRANSFORM(ctypes.Structure):
+    _fields_ = [("v", ctypes.c_float * 9)]
+
+class WinLiveMagnifier:
+    _CLASS_NAME = "OKZoomerLiveHostClass"
+
+    def __init__(self):
+        self.hwnd_host = None; self.hwnd_mag = None; self._wndproc = None
+        self._class_atom = None; self._ok = False; self._last_dw = None; self._last_dh = None; self._last_circle = None; self._last_zoom = None; self._last_clip = None
+
+    def _setup(self):
+        self.u32 = ctypes.windll.user32; self.g32 = ctypes.windll.gdi32
+        self.k32 = ctypes.windll.kernel32; self.mag = ctypes.windll.Magnification
+        u, g, k, m = self.u32, self.g32, self.k32, self.mag
+        u.CreateWindowExW.restype = wintypes.HWND
+        u.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
+            wintypes.HINSTANCE, wintypes.LPVOID]
+        u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        u.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
+        u.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
+        u.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        u.RegisterClassExW.restype = wintypes.ATOM; u.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEX)]
+        u.DefWindowProcW.restype = _LRESULT
+        u.DefWindowProcW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+        g.CreateEllipticRgn.restype = wintypes.HANDLE; g.CreateRectRgn.restype = wintypes.HANDLE
+        k.GetModuleHandleW.restype = wintypes.HMODULE
+        m.MagInitialize.restype = wintypes.BOOL
+        m.MagSetWindowSource.argtypes = [wintypes.HWND, wintypes.RECT]; m.MagSetWindowSource.restype = wintypes.BOOL
+        m.MagSetWindowTransform.argtypes = [wintypes.HWND, ctypes.POINTER(MAGTRANSFORM)]; m.MagSetWindowTransform.restype = wintypes.BOOL
+        m.MagSetWindowFilterList.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_int, ctypes.POINTER(wintypes.HWND)]; m.MagSetWindowFilterList.restype = wintypes.BOOL
+
+    def create(self):
+        if self._ok and self.hwnd_host: return True
+        try:
+            self._setup()
+            if not self.mag.MagInitialize(): log_msg("LIVE: MagInitialize failed (needs Win10 2004+)"); return False
+            hInst = self.k32.GetModuleHandleW(None)
+            if self._class_atom is None:
+                self._wndproc = _WNDPROCTYPE(lambda h, msg, wp, lp: self.u32.DefWindowProcW(h, msg, wp, lp))
+                wc = WNDCLASSEX(); wc.cbSize = ctypes.sizeof(WNDCLASSEX); wc.style = 0
+                wc.lpfnWndProc = self._wndproc; wc.hInstance = hInst; wc.lpszClassName = self._CLASS_NAME
+                self._class_atom = self.u32.RegisterClassExW(ctypes.byref(wc))
+            WS_POPUP = 0x80000000; WS_CLIPCHILDREN = 0x02000000; WS_VISIBLE = 0x10000000; WS_CHILD = 0x40000000
+            EX = 0x00000008 | 0x00080000 | 0x00000020 | 0x00000080 | 0x08000000  # TOPMOST|LAYERED|TRANSPARENT|TOOLWINDOW|NOACTIVATE
+            self.hwnd_host = self.u32.CreateWindowExW(EX, self._CLASS_NAME, "OKZoomerLive",
+                WS_POPUP | WS_CLIPCHILDREN, 0, 0, 400, 400, None, None, hInst, None)
+            if not self.hwnd_host: log_msg("LIVE: host create failed"); return False
+            self.u32.SetLayeredWindowAttributes(self.hwnd_host, 0, 255, 0x00000002)  # LWA_ALPHA, opaque
+            # No MS_SHOWMAGNIFIEDCURSOR: the real OS cursor (hardware, lag-free) stays the only pointer.
+            self.hwnd_mag = self.u32.CreateWindowExW(0, "Magnifier", "OKZoomerMagChild",
+                WS_CHILD | WS_VISIBLE, 0, 0, 400, 400, self.hwnd_host, None, hInst, None)
+            if not self.hwnd_mag: log_msg("LIVE: magnifier child create failed"); return False
+            self._ok = True; return True
+        except Exception as e:
+            log_msg(f"LIVE create error: {e}\n{traceback.format_exc()}"); return False
+
+    def update(self, cx, cy, dw, dh, zoom, circle=True, clip=None):
+        # clip=(w, h): show only a centred part of the lens. Lets the lens grow and shrink smoothly
+        # by changing just the window region, without resizing the magnifier every frame.
+        if not self._ok: return
+        try:
+            dw = max(20, int(dw)); dh = max(20, int(dh)); hw = dw // 2; hh = dh // 2; zoom = max(1.1, float(zoom))
+            SWP_NOACTIVATE = 0x0010; SWP_NOZORDER = 0x0004; SWP_NOSIZE = 0x0001
+            resized = (dw != self._last_dw or dh != self._last_dh or circle != self._last_circle)
+            # Move the host every frame; only resize host+child+region when the size actually changes.
+            # hWndInsertAfter is ignored under SWP_NOZORDER, so z-order isn't recomputed each frame (= smooth).
+            flags = SWP_NOACTIVATE | SWP_NOZORDER | (0 if resized else SWP_NOSIZE)
+            self.u32.SetWindowPos(self.hwnd_host, wintypes.HWND(0), cx - hw, cy - hh, dw, dh, flags)
+            if resized or clip != self._last_clip:
+                if resized: self.u32.SetWindowPos(self.hwnd_mag, wintypes.HWND(0), 0, 0, dw, dh, SWP_NOACTIVATE | SWP_NOZORDER)
+                cw, ch = (max(4, int(clip[0])), max(4, int(clip[1]))) if clip else (dw, dh); x0 = (dw - cw) // 2; y0 = (dh - ch) // 2
+                rgn = self.g32.CreateEllipticRgn(x0, y0, x0 + cw, y0 + ch) if circle else self.g32.CreateRectRgn(x0, y0, x0 + cw, y0 + ch)
+                self.u32.SetWindowRgn(self.hwnd_host, rgn, True)  # window takes ownership of rgn
+                self._last_dw = dw; self._last_dh = dh; self._last_circle = circle; self._last_clip = clip
+            if zoom != self._last_zoom:
+                t = MAGTRANSFORM(); t.v[0] = zoom; t.v[4] = zoom; t.v[8] = 1.0
+                self.mag.MagSetWindowTransform(self.hwnd_mag, ctypes.byref(t)); self._last_zoom = zoom
+            sw = max(1, int(dw / zoom)); sh = max(1, int(dh / zoom))
+            self.mag.MagSetWindowSource(self.hwnd_mag, wintypes.RECT(cx - sw // 2, cy - sh // 2, cx - sw // 2 + sw, cy - sh // 2 + sh))
+        except Exception as e:
+            log_msg(f"LIVE update error: {e}")
+
+    def exclude(self, hwnds):
+        # Keep these windows out of the magnified source (so an overlay drawn over the lens isn't re-magnified).
+        if not self._ok: return
+        try:
+            arr = (wintypes.HWND * len(hwnds))(*hwnds)
+            self.mag.MagSetWindowFilterList(self.hwnd_mag, 0, len(hwnds), arr)  # MW_FILTERMODE_EXCLUDE
+        except Exception as e: log_msg(f"LIVE exclude error: {e}")
+
+    def cursor_phys(self):
+        pt = wintypes.POINT(); self.u32.GetCursorPos(ctypes.byref(pt)); return pt.x, pt.y
+    def show(self):
+        if not self._ok: return
+        self.u32.ShowWindow(self.hwnd_host, 8)  # SW_SHOWNA (no focus steal)
+        # Raise to topmost once here; per-frame moves then skip z-order work for smoothness.
+        SWP_NOMOVE = 0x0002; SWP_NOSIZE = 0x0001; SWP_NOACTIVATE = 0x0010
+        self.u32.SetWindowPos(self.hwnd_host, wintypes.HWND(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+    def hide(self):
+        if self._ok: self.u32.ShowWindow(self.hwnd_host, 0)  # SW_HIDE
+    def destroy(self):
+        try:
+            if self.hwnd_host: self.u32.DestroyWindow(self.hwnd_host)
+            self.mag.MagUninitialize()
+        except: pass
+        self.hwnd_host = self.hwnd_mag = None; self._ok = False
+
+# ==========================================
+# 1c. WATER OVERLAY (FreeFall splash + status bubble)
+# ==========================================
+def film(x, alpha=255, pastel=0.22, tint=None):
+    """Thin-film (oil on water) colour for a position 0..1, the same cosine palette as the VidShrink bubble."""
+    c = [0.5 + 0.5 * math.cos(6.28318 * (x + o)) for o in (0.0, 0.33, 0.67)]
+    if tint: c = [v * (1 - tint[3]) + tint[i] / 255.0 * tint[3] for i, v in enumerate(c)]   # tint = (r, g, b, how much)
+    return QColor(*[int(255 * (v + (1 - v) * pastel)) for v in c], int(alpha))
+
+def film_conical(center, phase, alpha=255, turns=2, pastel=0.22, tint=None):
+    """Iridescent sweep around a circle. phase drifts it, turns = how many rainbows fit in one lap."""
+    g = QConicalGradient(center, 0)
+    for i in range(25): g.setColorAt(i / 24.0, film(phase + turns * i / 24.0, alpha, pastel, tint))
+    return g
+
+def blob_path(c, R, t, amp=1.0):
+    """A bubble that is never quite round: the outline breathes slowly, like the VidShrink blob."""
+    path = QPainterPath()
+    for i in range(73):
+        th = 6.28318 * i / 72.0; r = R * (1 + amp * (0.045 * math.sin(2 * th + 0.8 * t) + 0.028 * math.sin(3 * th - 1.1 * t)))
+        pt = QPointF(c.x() + r * math.cos(th), c.y() + r * math.sin(th))
+        if i == 0: path.moveTo(pt)
+        else: path.lineTo(pt)
+    path.closeSubpath(); return path
+
+def metaball(c1, r1, c2, r2, v=0.5, handle=2.4, reach=2.7):
+    """Two bubbles joined by a neck that thins as they part. Returns the joined outline, "inside" when
+    the small one is still within the big one, or None once the neck has snapped."""
+    d = math.hypot(c2.x() - c1.x(), c2.y() - c1.y())
+    if d <= abs(r1 - r2) + 0.5: return "inside"
+    if d > r1 + r2 * reach: return None
+    u1 = math.acos(max(-1.0, min(1.0, (r1 * r1 + d * d - r2 * r2) / (2 * r1 * d)))) if d < r1 + r2 else 0.0
+    u2 = math.acos(max(-1.0, min(1.0, (r2 * r2 + d * d - r1 * r1) / (2 * r2 * d)))) if d < r1 + r2 else 0.0
+    ang = math.atan2(c2.y() - c1.y(), c2.x() - c1.x()); spread = math.acos(max(-1.0, min(1.0, (r1 - r2) / d)))
+    # the neck narrows as the gap grows
+    pinch = max(0.0, min(1.0, (d - (r1 + r2) * 0.6) / max(1.0, (r1 + r2 * reach) - (r1 + r2) * 0.6))); v = v * (1 - 0.72 * pinch)
+    a1 = ang + u1 + (spread - u1) * v; a2 = ang - u1 - (spread - u1) * v
+    a3 = ang + math.pi - u2 - (math.pi - u2 - spread) * v; a4 = ang - math.pi + u2 + (math.pi - u2 - spread) * v
+    pt = lambda c, r, a: QPointF(c.x() + r * math.cos(a), c.y() + r * math.sin(a))
+    p1, p2, p3, p4 = pt(c1, r1, a1), pt(c1, r1, a2), pt(c2, r2, a3), pt(c2, r2, a4)
+    d2 = min(v * handle, math.hypot(p1.x() - p3.x(), p1.y() - p3.y()) / (r1 + r2)) * min(1.0, d * 2 / (r1 + r2))
+    h1 = pt(p1, r1 * d2, a1 - math.pi / 2); h2 = pt(p2, r1 * d2, a2 + math.pi / 2)
+    h3 = pt(p3, r2 * d2, a3 + math.pi / 2); h4 = pt(p4, r2 * d2, a4 - math.pi / 2)
+    path = QPainterPath(); path.moveTo(p1); path.cubicTo(h1, h3, p3)
+    for i in range(1, 25): path.lineTo(pt(c2, r2, a3 + (a4 - a3) * i / 24.0))                       # round the far side of the small bubble
+    path.cubicTo(h4, h2, p2)
+    for i in range(1, 41): path.lineTo(pt(c1, r1, a2 + ((a1 - 2 * math.pi) - a2) * i / 40.0))     # and the far side of the big one
+    path.closeSubpath(); return path
+
+def paint_oil(p, path, c, R, phase, dark=0.0, strength=1.0, smoke=0.0, tint=None, thick=1.0):
+    """The VidShrink bubble skin: almost nothing in the middle, bands of oil-film colour hugging the edge.
+    dark = 0 leaves it clear glass; dark = 1 fills it with black glass so white text reads on it."""
+    p.save(); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
+    if dark > 0.01:
+        g = QRadialGradient(c.x() - R * 0.4, c.y() - R * 0.5, R * 2.4); g.setColorAt(0, QColor(30, 37, 54, int(236 * dark))); g.setColorAt(1, QColor(*INK, int(244 * dark)))
+        p.setBrush(QBrush(g)); p.drawPath(path)
+    else:
+        # Clear glass. A breath of smoke toward the edge (smoke > 0) keeps a small bubble and its glare visible on a
+        # white page while staying next to invisible on a dark one. Never fully empty, so a click can land on it.
+        g = QRadialGradient(c, R * 1.08); g.setColorAt(0, QColor(*INK, int(3 + 16 * smoke))); g.setColorAt(0.62, QColor(*INK, int(3 + 30 * smoke))); g.setColorAt(1, QColor(*INK, int(3 + 84 * smoke)))
+        p.setBrush(QBrush(g)); p.drawPath(path)
+    # A thin film: the colour lives in a narrow band at the very edge, like the VidShrink bubble.
+    base = min(R * 0.62, 20.0 * thick); p.setBrush(Qt.BrushStyle.NoBrush); k = strength * (0.8 + 0.2 * dark)
+    for wf, alpha, ph, turns in ((1.15, 16, 0.00, 1), (0.62, 34, 0.31, 2), (0.30, 78, 0.58, 2), (0.11, 180, 0.17, 3)):
+        p.setPen(QPen(QBrush(film_conical(c, phase + ph, min(255, alpha * k * 1.2), turns, pastel=0.0, tint=tint)), base * wf)); p.drawPath(path)
+    p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(*INK, int(110 * strength)), 1.8 * thick)); p.drawPath(path)   # thin dark line so the bubble still reads on a white page
+    p.setPen(QPen(QBrush(film_conical(c, phase + 0.45, 215 * strength, 3, pastel=0.3, tint=tint)), 1.1 * thick)); p.drawPath(path)
+
+def oil_glare(p, cx, cy, rw, rh, lens=0.0, strength=1.0, crescent=True, big=1.0):
+    """Light on the bubble: the window-pane reflection, a soft bloom low down, a thin crescent on the far side.
+    lens = 0 for a small bubble (bold, central), 1 for the open zoom lens (small and out at the rim)."""
+    off = 0.36 + 0.24 * lens; size = min(rw * (0.46 - 0.30 * lens), 46.0 * big); a = (205 - 140 * lens) * strength
+    pane_glint(p, cx - rw * off, cy - rh * (off + 0.04), size, a)
+    br = min(rw * (0.22 - 0.12 * lens), 60.0 * big); bx, by = cx + rw * (0.14 + 0.46 * lens), cy + rh * (0.44 + 0.18 * lens)
+    g = QRadialGradient(bx, by, br); g.setColorAt(0, QColor(255, 214, 236, int((58 - 34 * lens) * strength))); g.setColorAt(1, QColor(255, 214, 236, 0))
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(g)); p.drawEllipse(QPointF(bx, by), br, br * 0.8)
+    if crescent and lens < 0.5:
+        p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(255, 255, 255, int(48 * strength * (1 - 2 * lens))), max(1.0, rw * 0.045), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawArc(QRectF(cx - rw * 0.74, cy - rh * 0.74, rw * 1.48, rh * 1.48), -40 * 16, 70 * 16)
+
+def text_capsule(p, rect, text, font, phase, opacity=1.0):
+    """A bubble stretched to hold words: tinted black glass, film on the rim, glint at the left end."""
+    R = rect.height() / 2.0; path = QPainterPath(); path.addRoundedRect(rect, R, R); p.setOpacity(opacity)
+    paint_oil(p, path, rect.center(), R, phase, dark=1.0); pane_glint(p, rect.x() + R * 0.72, rect.y() + R * 0.56, R * 0.42, 150)
+    p.setFont(font); p.setPen(QColor(INK_TEXT)); p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text); p.setOpacity(1.0)
+
+def film_linear(p0, p1, phase, alpha=255, span=0.8):
+    g = QLinearGradient(p0, p1)
+    for i in range(9): g.setColorAt(i / 8.0, film(phase + span * i / 8.0, alpha))
+    return g
+
+def pastel_text(p0, p1):
+    """The white -> blue -> lavender -> pink -> peach sweep of the VidShrink wordmark."""
+    g = QLinearGradient(p0, p1)
+    for stop, col in ((0.0, "#FFFFFF"), (0.35, "#E4ECFF"), (0.55, "#BCD3FF"), (0.72, "#D6C2FF"), (0.87, "#FFC6E2"), (1.0, "#FFD9B0")): g.setColorAt(stop, QColor(col))
+    return g
+
+def pane_glint(p, cx, cy, size, alpha):
+    """The window-pane reflection on the bubble: two slanted white slabs."""
+    p.save(); p.translate(cx, cy); p.rotate(-10); p.shear(-0.38, 0); p.setPen(Qt.PenStyle.NoPen)
+    g = QLinearGradient(0, -size * 0.45, 0, size * 0.45); g.setColorAt(0, QColor(255, 255, 255, int(alpha))); g.setColorAt(1, QColor(255, 255, 255, int(alpha * 0.55)))
+    p.setBrush(QBrush(g)); p.drawRect(QRectF(-size * 0.46, -size * 0.45, size * 0.42, size * 0.9)); p.drawRect(QRectF(size * 0.02, -size * 0.45, size * 0.42, size * 0.9)); p.restore()
+
+def oil_bead(p, cx, cy, r, phase, tint=None):
+    """A small black oil bubble: dark glass body, iridescent skin, window glint."""
+    g = QRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 1.5); g.setColorAt(0, QColor(40, 50, 70, 250)); g.setColorAt(1, QColor(*INK, 252))
+    p.setPen(QPen(QBrush(film_conical(QPointF(cx, cy), phase)), max(1.4, r * 0.16))); p.setBrush(QBrush(g)); p.drawEllipse(QPointF(cx, cy), r, r)
+    if tint is not None:
+        t = QRadialGradient(cx + r * 0.25, cy + r * 0.35, r * 0.7); c0 = QColor(tint); c0.setAlpha(150); c1 = QColor(tint); c1.setAlpha(0); t.setColorAt(0, c0); t.setColorAt(1, c1)
+        p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(t)); p.drawEllipse(QPointF(cx, cy), r * 0.9, r * 0.9)
+    pane_glint(p, cx - r * 0.32, cy - r * 0.36, r * 0.55, 235)
+
+def glass_pill(p, rect, phase, tint=None):
+    """Black glass capsule with an iridescent rim and a soft highlight across the top half."""
+    rad = rect.height() / 2.0
+    g = QLinearGradient(rect.topLeft(), rect.bottomLeft()); g.setColorAt(0, QColor(20, 26, 38, 244)); g.setColorAt(1, QColor(*INK, 248))
+    rim = QBrush(film_linear(rect.topLeft(), rect.bottomRight(), phase, 235)) if tint is None else QBrush(tint)
+    p.setPen(QPen(rim, 1.8)); p.setBrush(QBrush(g)); p.drawRoundedRect(rect, rad, rad)
+    top = QRectF(rect.x() + 5, rect.y() + 3, rect.width() - 10, rect.height() * 0.42)
+    h = QLinearGradient(top.topLeft(), top.bottomLeft()); h.setColorAt(0, QColor(255, 255, 255, 40)); h.setColorAt(1, QColor(255, 255, 255, 0))
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(h)); p.drawRoundedRect(top, top.height() / 2.0, top.height() / 2.0)
+
+# How the bubble carries itself. tint leans its colours (r, g, b, how much); amp and speed drive the wobble.
+MOODS = {
+    "idle":      {"tint": None,                   "amp": 1.0, "speed": 1.0},
+    "listening": {"tint": None,                   "amp": 1.0, "speed": 1.0},
+    "heard":     {"tint": (196, 181, 253, 0.35),  "amp": 1.5, "speed": 2.2},   # perked up
+    "working":   {"tint": (255, 205, 120, 0.40),  "amp": 1.3, "speed": 3.4},   # busy
+    "happy":     {"tint": (110, 240, 170, 0.60),  "amp": 1.8, "speed": 2.6},   # it worked: a little hop
+    "sad":       {"tint": (255, 110, 120, 0.65),  "amp": 0.5, "speed": 0.5},   # it didn't: a shake, then it sags
+    "yield":     {"tint": (125, 211, 252, 0.45),  "amp": 0.8, "speed": 0.8},   # you took over: it backs off
+}
+
+def bubble_pixmap(size, t, mood="idle"):
+    """The bubble as a small picture: tray icon frames and the app icon."""
+    pix = QPixmap(size, size); pix.fill(Qt.GlobalColor.transparent); p = QPainter(pix); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    c = QPointF(size / 2.0, size / 2.0); R = size * 0.42; path = blob_path(c, R, t, amp=1.9)
+    k = size / 64.0   # film and glare are sized in pixels for a small on-screen bubble, so scale them up for a big picture
+    paint_oil(p, path, c, R, t * 0.09, dark=1.0, strength=1.25, tint=MOODS[mood]["tint"], thick=max(1.0, k * 0.34)); oil_glare(p, c.x(), c.y(), R, R, lens=0.0, strength=1.15, big=max(1.0, k * 0.8))
+    p.end(); return pix
+
+class HomeBubble(QWidget):
+    """FreeFall's resting place: a small, nearly clear oil bubble above the taskbar.
+    It buds off a little bubble that becomes the pointer, darkens and stretches when it has
+    something to say, shows its mood, can be dragged anywhere, and opens its menu on a double-click.
+    With "rest in the taskbar" on, it sinks away when idle and pops back out when called."""
+    W, H, R = 860, 250, 25.0
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating); self.setFixedSize(self.W, self.H)
+        self._c = QPointF(self.W / 2.0, self.H - 62.0)          # centre of the bubble inside this (mostly empty) window
+        self.setWindowTitle("FreeFall Bubble")
+        self._text = ""; self._shown_text = ""; self._state = "idle"; self._until = 0.0
+        self._pop = 0.0; self._want_pop = 1.0; self._w = self.R * 2; self._dark = 0.0; self._last = time.monotonic()
+        self._trav = None; self.bridging = False; self._drag = None; self._moved = False
+        self.alive = False; self.docked = False; self._idle_since = None; self._kick = None; self._rest_taskbar = False
+        sm = owner.settings_manager
+        try: self._off = QPoint(int(str(sm.value("home_dx", "0"))), int(str(sm.value("home_dy", "0"))))
+        except: self._off = QPoint(0, 0)
+        self._font = QFont("Segoe UI", 11); self._font.setWeight(QFont.Weight.DemiBold)
+        self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
+
+    def _place(self):
+        scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry()
+        x = a.center().x() - self.W // 2 + self._off.x(); y = a.bottom() - self.H + 30 + self._off.y()
+        self.move(max(a.left() - self.W // 2, min(a.right() - self.W // 2, x)), max(a.top() - 60, min(a.bottom() - self.H + 40, y)))
+
+    def _run(self, ms):
+        # Restarting a running timer resets its countdown, and the lens calls in every frame, so only touch it when needed.
+        if not self.timer.isActive() or self.timer.interval() > ms: self.timer.start(ms)
+
+    def wake(self):
+        """Pop out of the taskbar (or appear for the first time)."""
+        self.docked = False; self._want_pop = 1.0
+        if not self.isVisible(): self._pop = 0.0; self._last = time.monotonic(); self._place(); self.show()
+        self.raise_(); self._run(12)
+
+    def set(self, text, state, ttl):
+        now = time.monotonic(); state = state if state in MOODS else "idle"
+        if state != self._state and state in ("happy", "sad", "yield"): self._kick = (now, state)
+        calm = not text and state in ("idle", "listening")
+        if not calm: self._idle_since = None
+        elif self._idle_since is None: self._idle_since = now
+        self._text = text; self._state = state; self._until = (now + ttl) if ttl else 0.0
+        if text: self._shown_text = text
+        self._rest_taskbar = ff_load().get("rest") == "taskbar"
+        if not self.alive: self.alive = True; self.wake()
+        elif not calm or not self.docked: self.wake()
+        else: self._run(250)   # resting in the taskbar: just keep the heartbeat
+
+    def dismiss(self):
+        self._text = ""; self._trav = None; self.bridging = False; self.alive = False; self.docked = False; self.timer.stop(); self.hide()
+
+    def set_traveller(self, pos, radius):
+        """Where the pointer bubble is right now (global logical point), or None when there is none."""
+        self._trav = (pos, radius) if pos is not None else None
+        if not self.isVisible(): self.bridging = False; return
+        self._run(12)
+        if pos is None: self.bridging = False; return
+        sock = self.socket_global()
+        if math.hypot(pos.x() - sock.x(), pos.y() - sock.y()) < 150: self.repaint()   # near: redraw now so the two windows agree
+        else: self.bridging = False
+
+    def socket_global(self):
+        """The spot the pointer bubble leaves from and returns to: the right-hand end of the bubble."""
+        if not self.isVisible(): return None
+        return QPointF(self.x() + self._c.x() + max(0.0, self._w / 2.0 - self.R), self.y() + self._c.y())
+
+    def _target_w(self):
+        if not self._text: return self.R * 2
+        return min(self.W - 60.0, QFontMetrics(self._font).horizontalAdvance(self._text) + 74.0)
+
+    def _tick(self):
+        now = time.monotonic(); steps = max(0.25, min(6.0, (now - self._last) * 60.0)); self._last = now; ease = lambda r: 1 - (1 - r) ** steps
+        if self._until and now > self._until: self.dismiss(); return     # the steerer went away
+        if self.docked: return
+        if self._rest_taskbar and self._idle_since is not None and self._trav is None and now - self._idle_since > 4.0: self._want_pop = 0.0   # sink into the taskbar
+        tw = self._target_w(); td = 1.0 if self._text else 0.0
+        self._pop += (self._want_pop - self._pop) * ease(0.16); self._w += (tw - self._w) * ease(0.2); self._dark += (td - self._dark) * ease(0.18)
+        if self._want_pop == 0.0 and self._pop < 0.03: self.docked = True; self.hide(); self.timer.start(250); return
+        settled = abs(self._want_pop - self._pop) < 0.004 and abs(tw - self._w) < 0.4 and abs(td - self._dark) < 0.01 and self._trav is None and self._kick is None
+        self.timer.setInterval(40 if settled else 12)    # the idle bubble only needs to breathe
+        self.update()
+
+    def paintEvent(self, event):
+        try:
+            p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            now = time.monotonic(); mood = MOODS[self._state]; phase = now * 0.05 * mood["speed"]; c = QPointF(self._c)
+            if self._kick is not None:
+                u = (now - self._kick[0]) / 0.7
+                if u >= 1: self._kick = None
+                elif self._kick[1] == "happy": c.setY(c.y() - 26 * abs(math.sin(u * math.pi * 2)) * (1 - u))        # two little hops
+                elif self._kick[1] == "sad": c.setX(c.x() + 9 * math.sin(u * math.pi * 7) * (1 - u))                # a shake of the head
+                else: c.setY(c.y() + 7 * math.sin(u * math.pi))                                                     # a small bow as it backs off
+            pop = self._pop * (1 + 0.22 * math.sin(min(1.0, self._pop) * math.pi)) if self._want_pop else self._pop   # overshoot on the way out
+            sag = 1.0 - (0.10 if self._state == "sad" else 0.0); R = self.R * max(0.05, pop); w = max(self._w * pop, R * 2)
+            c.setY(c.y() + (1 - min(1.0, self._pop)) * 70)   # it rises out of the taskbar and sinks back into it
+            if w > R * 2 + 3: body = QPainterPath(); body.addRoundedRect(QRectF(c.x() - w / 2.0, c.y() - R, w, R * 2), R, R)
+            else:
+                body = blob_path(QPointF(0, 0), R, now * mood["speed"], mood["amp"])
+                tr = QTransform(); tr.translate(c.x(), c.y() + R * (1 - sag)); tr.scale(1.0 + (1 - sag) * 0.6, sag); body = tr.map(body)
+            self.bridging = False
+            if self._trav is not None and self._trav[1] < 26:
+                # While the pointer bubble is close it is still part of this one: draw them as a single blob with a neck.
+                sock = QPointF(c.x() + max(0.0, w / 2.0 - R), c.y()); tp = QPointF(self._trav[0].x() - self.x(), self._trav[0].y() - self.y())
+                m = metaball(sock, R, tp, min(16.0, self._trav[1]))
+                if m == "inside": self.bridging = True
+                elif m is not None: body = body.united(m); self.bridging = True
+            paint_oil(p, body, c, R, phase, dark=self._dark, strength=0.85 + 0.15 * self._dark, smoke=1.0, tint=mood["tint"])
+            oil_glare(p, c.x() - max(0.0, w / 2.0 - R), c.y(), R, R, lens=0.0, strength=0.8 + 0.2 * self._dark, crescent=(w <= R * 2 + 3))
+            if self.bridging and self._trav is not None:
+                tp = QPointF(self._trav[0].x() - self.x(), self._trav[0].y() - self.y()); oil_glare(p, tp.x(), tp.y(), 14.0, 14.0, lens=0.0, strength=0.7)
+            if self._shown_text and self._dark > 0.25 and w > R * 2 + 30:
+                fm = QFontMetrics(self._font); text = fm.elidedText(self._shown_text, Qt.TextElideMode.ElideRight, int(w - 62))   # always fits inside
+                p.setOpacity(min(1.0, (self._dark - 0.25) / 0.5)); p.setFont(self._font); p.setPen(QColor(INK_TEXT))
+                p.drawText(QRectF(c.x() - w / 2.0 + 44, c.y() - R, w - 62, R * 2), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text); p.setOpacity(1.0)
+        except Exception as e: log_msg(f"HOME PAINT ERROR: {e}")
+
+    # Layered windows only take clicks where something is painted, so the empty space around the bubble stays click-through.
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton: self._drag = e.globalPosition().toPoint() - self.pos(); self._moved = False
+    def mouseMoveEvent(self, e):
+        if self._drag is not None and (e.buttons() & Qt.MouseButton.LeftButton):
+            self.move(e.globalPosition().toPoint() - self._drag); self._moved = True
+    def mouseReleaseEvent(self, e):
+        if self._drag is not None and self._moved:
+            scr = QGuiApplication.screenAt(self.geometry().center()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry()
+            self._off = QPoint(self.x() - (a.center().x() - self.W // 2), self.y() - (a.bottom() - self.H + 30))
+            sm = self.owner.settings_manager; sm.setValue("home_dx", str(self._off.x())); sm.setValue("home_dy", str(self._off.y()))
+        self._drag = None
+    def mouseDoubleClickEvent(self, e):
+        self._drag = None; self.owner.panel.open("settings")
+
+FAQ_HTML = """
+<p><b style='color:#7DD3FC'>How do I talk to it?</b><br>Say <b>Hey FreeFall</b> or <b>OK FreeFall</b>, then what you want: <i>click Save</i>, <i>type hello</i>, <i>press control S</i>, <i>scroll down</i>, or a whole sentence like <i>save this and open the settings</i>.</p>
+<p><b style='color:#7DD3FC'>How do I stop it?</b><br>Say <b>stop</b>, or just move the mouse. It lets go and floats back to its bubble.</p>
+<p><b style='color:#7DD3FC'>Will it do something drastic on its own?</b><br>No. Send, delete, buy, publish and the like wait for you to say <b>yes</b>.</p>
+<p><b style='color:#7DD3FC'>What do the colours mean?</b><br>Clear: resting. Lavender: it heard you. Amber: working. Green hop: done. Red shake: that didn't work. Blue: you took over.</p>
+<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this PC and nothing is saved. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
+<p><b style='color:#7DD3FC'>Can I move the bubble?</b><br>Drag it anywhere. Double-click it for this menu.</p>
+<p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
+"""
+
+PANEL_QSS = """
+QWidget { color:#EEF3F9; background:transparent; font-family:'Segoe UI'; font-size:10.5pt; }
+QPushButton { background:rgba(255,255,255,20); border:1px solid rgba(125,211,252,95); border-radius:15px; padding:6px 16px; }
+QPushButton:hover { background:rgba(255,255,255,40); }
+QPushButton:checked { background:rgba(125,211,252,70); border-color:rgba(190,235,255,200); }
+QRadioButton, QCheckBox { spacing:9px; padding:3px 0; }
+QRadioButton::indicator { width:13px; height:13px; border-radius:8px; border:1.5px solid rgba(190,235,255,170); background:transparent; }
+QRadioButton::indicator:checked { background:#7DD3FC; border:3px solid #10202E; outline:none; }
+QCheckBox::indicator { width:13px; height:13px; border-radius:4px; border:1.5px solid rgba(190,235,255,170); background:transparent; }
+QCheckBox::indicator:checked { background:#7DD3FC; border:3px solid #10202E; }
+QLabel#head { color:#7DD3FC; font-weight:600; margin-top:8px; }
+QLabel#title { font-size:17pt; font-weight:800; }
+QScrollArea { border:none; }
+QScrollBar:vertical { background:transparent; width:8px; }
+QScrollBar::handle:vertical { background:rgba(255,255,255,60); border-radius:4px; min-height:30px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
+"""
+
+class BubblePanel(QWidget):
+    """FreeFall's menu: a big bubble wrapped around Settings and the FAQ."""
+    W, H = 620, 660
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner; self._drag = None; self._t0 = 0.0; self.setWindowTitle("FreeFall Menu")
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground); self.setFixedSize(self.W, self.H)
+        self.setStyleSheet(PANEL_QSS); lay = QVBoxLayout(self); lay.setContentsMargins(78, 66, 78, 70); lay.setSpacing(8)
+        top = QHBoxLayout(); title = QLabel("FreeFall"); title.setObjectName("title"); top.addWidget(title); top.addStretch()
+        self.b_set = QPushButton("Settings"); self.b_faq = QPushButton("FAQ"); b_close = QPushButton("Close")
+        for b, page in ((self.b_set, 0), (self.b_faq, 1)): b.setCheckable(True); b.clicked.connect(lambda _, n=page: self._page(n)); top.addWidget(b)
+        b_close.clicked.connect(self.hide); top.addWidget(b_close); lay.addLayout(top)
+        self.stack = QStackedWidget(); lay.addWidget(self.stack, 1)
+        # Settings page
+        sp = QWidget(); sl = QVBoxLayout(sp); sl.setContentsMargins(0, 4, 0, 0); sl.setSpacing(3)
+        def head(t): l = QLabel(t); l.setObjectName("head"); sl.addWidget(l)
+        head("How it listens"); self.g_mode = QButtonGroup(self)
+        for label, key in (("Wake phrase: Hey FreeFall / OK FreeFall", 0), ("Push to talk: hold Right Ctrl", 1)):
+            rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
+        head("Where it rests"); self.c_rest = QCheckBox("Rest in the taskbar until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
+        head("Which AI handles harder commands"); self.g_model = QButtonGroup(self)
+        for i, (label, mid) in enumerate(FF_MODELS):
+            rb = QRadioButton(label); self.g_model.addButton(rb, i); rb.clicked.connect(self._save); sl.addWidget(rb)
+        self.c_speak = QCheckBox("Speak replies out loud"); self.c_speak.clicked.connect(self._save); sl.addWidget(self.c_speak)
+        note = QLabel("Listening choice applies next time FreeFall starts."); note.setStyleSheet("color:#8D9BB0; font-size:9pt;"); note.setWordWrap(True); sl.addWidget(note)
+        sl.addStretch(); lens = QPushButton("Lens settings (shape, size, hotkeys)"); lens.clicked.connect(lambda: (self.hide(), self.owner.show_settings())); sl.addWidget(lens)
+        self.stack.addWidget(sp)
+        # FAQ page
+        faq = QLabel(FAQ_HTML); faq.setWordWrap(True); faq.setTextFormat(Qt.TextFormat.RichText); faq.setAlignment(Qt.AlignmentFlag.AlignTop)
+        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setWidget(faq); sa.viewport().setAutoFillBackground(False); faq.setAutoFillBackground(False); self.stack.addWidget(sa)
+        self.timer = QTimer(self); self.timer.timeout.connect(self.update)
+
+    def _page(self, n): self.stack.setCurrentIndex(n); self.b_set.setChecked(n == 0); self.b_faq.setChecked(n == 1)
+
+    def _load(self):
+        cfg = ff_load(); ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0])
+        self.g_mode.button(1 if cfg.get("mode") == "ptt" else 0).setChecked(True); self.g_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
+        self.c_speak.setChecked(bool(cfg.get("speak", True))); self.c_rest.setChecked(cfg.get("rest") == "taskbar")
+
+    def _save(self):
+        ff_save({"mode": "ptt" if self.g_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.g_model.checkedId())][1],
+                 "speak": self.c_speak.isChecked(), "rest": "taskbar" if self.c_rest.isChecked() else "float"})
+
+    def open(self, page="settings"):
+        self._load(); self._page(1 if page == "faq" else 0)
+        if not self.isVisible():
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry(); home = self.owner.home
+            x = (home.x() + home.W // 2 - self.W // 2) if home.isVisible() else a.center().x() - self.W // 2
+            self.move(max(a.left(), min(a.right() - self.W, x)), max(a.top(), a.bottom() - self.H - 90)); self._t0 = time.monotonic(); self.setWindowOpacity(0.0)
+        self.show(); self.raise_(); self.activateWindow(); self.timer.start(33)
+
+    def hideEvent(self, e): self.timer.stop(); super().hideEvent(e)
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape: self.hide()
+
+    def paintEvent(self, event):
+        try:
+            now = time.monotonic(); grow = min(1.0, (now - self._t0) / 0.22); self.setWindowOpacity(min(1.0, grow * 1.3))
+            p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); c = QPointF(self.W / 2.0, self.H / 2.0)
+            # A bubble pressed around a window: a squircle whose outline never quite sits still.
+            a = (self.W / 2.0 - 12) * (0.9 + 0.1 * grow); b = (self.H / 2.0 - 12) * (0.9 + 0.1 * grow); path = QPainterPath()
+            for i in range(145):
+                th = 6.28318 * i / 144.0; cs, sn = math.cos(th), math.sin(th); wob = 1 + 0.008 * math.sin(3 * th + now * 0.9) + 0.006 * math.sin(5 * th - now * 0.7)
+                pt = QPointF(c.x() + a * wob * math.copysign(abs(cs) ** 0.42, cs), c.y() + b * wob * math.copysign(abs(sn) ** 0.42, sn))
+                if i == 0: path.moveTo(pt)
+                else: path.lineTo(pt)
+            path.closeSubpath(); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(QColor(*INK))); p.drawPath(path)   # solid behind the words
+            paint_oil(p, path, c, 150, now * 0.04, dark=1.0, strength=1.2)
+            pane_glint(p, c.x() - a * 0.80, c.y() - b * 0.80, 34, 70)   # one small window reflection up in the corner, clear of the text
+        except Exception as e: log_msg(f"PANEL PAINT ERROR: {e}")
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton: self._drag = e.globalPosition().toPoint() - self.pos()
+    def mouseMoveEvent(self, e):
+        if self._drag is not None and (e.buttons() & Qt.MouseButton.LeftButton): self.move(e.globalPosition().toPoint() - self._drag)
+    def mouseReleaseEvent(self, e): self._drag = None
+
+class WaterOverlay(QWidget):
+    """Full-screen, click-through layer that plays the droplet splash."""
+    FALL = 0.16      # seconds the drop takes to reach the screen
+    WAKE = 0.55      # seconds the wake takes to cross the whole screen
+    LENGTH = 1.45    # whole splash
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self._t0 = None; self._snap = None; self._c = QPointF(0, 0); self._label = ""; self._frames = 0
+        self._bottom = 0
+        self._drops = [(math.radians(a), 300 + (i % 3) * 130) for i, a in enumerate(range(200, 341, 12))]  # upward crown
+        self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
+
+    def _fit(self, screen):
+        if self.geometry() != screen.geometry(): self.setGeometry(screen.geometry())
+        self._bottom = screen.availableGeometry().bottom() - screen.geometry().y()   # stay above the taskbar
+
+    def _present(self, interval):
+        if not self.isVisible(): self.show()
+        self.raise_(); self.timer.start(interval); self.update()
+
+    def splash(self, screen, lx, ly, label):
+        was_visible = self.isVisible()
+        if was_visible: self.hide(); QApplication.processEvents()   # keep our own bubble out of the snapshot
+        try: self._snap = screen.grabWindow(0); self._snap.setDevicePixelRatio(1.0)   # refracted inside the wake
+        except: self._snap = None
+        self._fit(screen); g = screen.geometry(); self._c = QPointF(lx - g.x(), ly - g.y()); self._label = label
+        self._t0 = time.monotonic(); self._frames = 0; self._present(8)
+
+    def _tick(self):
+        if self._t0 is not None and time.monotonic() - self._t0 > self.LENGTH:
+            log_msg(f"SPLASH: {self._frames} frames, {self._frames / self.LENGTH:.0f} fps"); self._t0 = None; self._snap = None
+        if self._t0 is None: self.timer.stop(); self.hide(); return
+        self.update()
+
+    def paintEvent(self, event):
+        try:
+            p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if self._t0 is not None: self._frames += 1; self._paint_splash(p, time.monotonic() - self._t0)
+        except Exception as e: log_msg(f"WATER PAINT ERROR: {e}")
+
+    def _paint_splash(self, p, t):
+        W, H = float(self.width()), float(self.height()); c = self._c; none = Qt.PenStyle.NoPen; nobrush = Qt.BrushStyle.NoBrush
+        phase = time.monotonic() * 0.35
+        if t < self.FALL:
+            # A black oil drop falls toward the screen, speeding up, with a faint streak behind it.
+            f = (t / self.FALL) ** 2; y = c.y() - H * 0.55 * (1 - f)
+            tail = QLinearGradient(c.x(), y - 210, c.x(), y); tail.setColorAt(0, QColor(214, 194, 255, 0)); tail.setColorAt(1, QColor(228, 236, 255, 150))
+            p.setPen(QPen(QBrush(tail), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(QPointF(c.x(), y - 210), QPointF(c.x(), y - 24))
+            p.save(); p.translate(c.x(), y); p.scale(0.82, 1.28); oil_bead(p, 0, 0, 17, phase); p.restore(); return
+        ti = t - self.FALL
+        if ti < 0.7: p.fillRect(self.rect(), QColor(*INK, int(125 * (1 - ti / 0.7))))   # the stage goes dark for a beat
+        rmax = max(math.hypot(c.x() - x, c.y() - y) for x in (0.0, W) for y in (0.0, H)) * 1.08
+        for i, (delay, width, strength) in enumerate(((0.0, 50.0, 1.0), (0.06, 28.0, 0.62), (0.13, 17.0, 0.42))):
+            u = (ti - delay) / self.WAKE
+            if u <= 0 or u >= 1.25: continue
+            e = 1 - (1 - min(u, 1.0)) ** 3; R = rmax * e; fade = max(0.0, 1 - min(u, 1.0) ** 2 * 0.9) * strength; w = width * (1 - 0.5 * e) + 8
+            if i == 0 and self._snap is not None:
+                # Real refraction: inside the leading wake the screen itself is drawn slightly magnified.
+                ring = QPainterPath(); ring.addEllipse(c, R + w / 2, R + w / 2); ring.addEllipse(c, max(0.0, R - w / 2), max(0.0, R - w / 2))
+                p.save(); p.setClipPath(ring); p.translate(c); k = 1 + 0.06 * fade; p.scale(k, k); p.translate(-c)
+                p.drawPixmap(QRectF(0, 0, W, H), self._snap, QRectF(self._snap.rect())); p.restore()
+            p.setBrush(nobrush)
+            p.setPen(QPen(QColor(*INK, int(120 * fade)), w)); p.drawEllipse(c, R, R)                                                        # dark glass body of the wave
+            p.setPen(QPen(QBrush(film_conical(c, phase + i * 0.3, 215 * fade, turns=3)), w * 0.42)); p.drawEllipse(c, R, R)                # oil film riding on it
+            p.setPen(QPen(QColor(255, 255, 255, int(225 * fade)), 2.6)); p.drawEllipse(c, max(0.0, R - w * 0.34), max(0.0, R - w * 0.34))   # lit crest
+            p.setPen(QPen(QColor(*INK, int(170 * fade)), 3.4)); p.drawEllipse(c, R + w * 0.34, R + w * 0.34)                                # dark trough
+        if ti < 0.24:
+            a = 1 - ti / 0.24; r = 90 + ti * 1100
+            g = QRadialGradient(c, r); g.setColorAt(0, QColor(255, 255, 255, int(235 * a))); g.setColorAt(0.35, QColor(214, 194, 255, int(125 * a))); g.setColorAt(1, QColor(125, 211, 252, 0))
+            p.setPen(none); p.setBrush(QBrush(g)); p.drawEllipse(c, r, r)
+        if ti < 0.6:
+            a = 1 - ti / 0.6; p.setOpacity(min(1.0, a * 1.6))
+            for n, (ang, speed) in enumerate(self._drops):   # crown of little oil beads thrown up by the impact, pulled back down
+                x = c.x() + math.cos(ang) * speed * ti; y = c.y() + math.sin(ang) * speed * ti + 1500 * ti * ti
+                oil_bead(p, x, y, 4 + 7 * a, phase + n * 0.21)
+            p.setOpacity(1.0)
+        if self._label and ti > 0.2:
+            a = min(1.0, (ti - 0.2) / 0.16) * min(1.0, max(0.0, (self.LENGTH - self.FALL - ti) / 0.28))
+            font = QFont("Segoe UI", 34); font.setWeight(QFont.Weight.Black); font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5); fm = QFontMetrics(font)
+            text = fm.elidedText(self._label, Qt.TextElideMode.ElideRight, int(W - 200)); tw = fm.horizontalAdvance(text); h = fm.height() + 34
+            pill = QRectF(c.x() - (tw + 150) / 2.0, c.y() - h / 2.0, tw + 150, h)
+            pill.moveLeft(max(20.0, min(W - pill.width() - 20, pill.x()))); pill.moveTop(max(20.0, min(H - pill.height() - 20, pill.y())))
+            p.setOpacity(a); glass_pill(p, pill, phase)
+            oil_bead(p, pill.x() + h / 2.0 + 4, pill.center().y(), h * 0.27, phase)
+            words = QRectF(pill.x() + h + 2, pill.y(), tw + 8, h)
+            p.setFont(font); p.setPen(QPen(QBrush(pastel_text(words.topLeft(), words.topRight())), 1)); p.drawText(words, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text); p.setOpacity(1.0)
+
+class SettingsWindow(QWidget):
+    def __init__(self, magnifier):
+        super().__init__()
+        self.magnifier = magnifier; self.setWindowTitle(f"{APP_NAME} Settings"); self.setWindowIcon(get_magnifier_icon())
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
+
+        root = QVBoxLayout(self); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(10)
+
+        # --- Header (logo + title) ---
+        header = QHBoxLayout(); logo = QLabel(); logo.setPixmap(get_magnifier_icon().pixmap(48, 48)); header.addWidget(logo)
+        vbox = QVBoxLayout(); vbox.setSpacing(0)
+        vbox.addWidget(QLabel("<span style='font-size:19px; font-weight:bold; color:#2c3e50;'>OK Zoomer</span>"
+                              "&nbsp;<span style='font-size:12px; font-weight:bold; color:#2980b9; letter-spacing:2px;'>LIVE</span>"))
+        vbox.addWidget(QLabel(f"<span style='color:#7f8c8d;'>{VERSION}</span>"))
+        header.addLayout(vbox); header.addStretch(); root.addLayout(header)
+
+        # --- Tabs ---
+        self.tabs = QTabWidget(); root.addWidget(self.tabs, 1)
+
+        # Appearance tab
+        ap = self._tab("Appearance")
+        ap.addWidget(self._hdr("Magnifier Shape"))
+        hl = QHBoxLayout(); self.shape_group = QButtonGroup(self)
+        for label, sid in [("Circle", SHAPE_CIRCLE), ("Square", SHAPE_SQUARE), ("Rectangle", SHAPE_RECTANGLE)]:
+            rb = QRadioButton(label); self.shape_group.addButton(rb, sid); rb.clicked.connect(self.update_shape); hl.addWidget(rb)
+        ap.addLayout(hl)
+        ap.addWidget(self._hdr("Pointer Style"))
+        sl = QHBoxLayout(); self.style_group = QButtonGroup(self)
+        for label, sid in [("Normal", STYLE_NORMAL), ("Hidden", STYLE_HIDDEN), ("Laser", STYLE_LASER), ("Crosshair", STYLE_CROSSHAIR)]:
+            rb = QRadioButton(label); self.style_group.addButton(rb, sid); rb.clicked.connect(self.update_style); sl.addWidget(rb)
+        ap.addLayout(sl)
+        ap.addWidget(self._hdr("Default Zoom"))
+        self.zoom_s = QSlider(Qt.Orientation.Horizontal); self.zoom_s.setRange(11, 150); self.zoom_s.valueChanged.connect(self.update_zoom); ap.addWidget(self.zoom_s)
+        ap.addWidget(self._hdr("Magnifier Size"))
+        self.radius_s = QSlider(Qt.Orientation.Horizontal); self.radius_s.setRange(50, 600); self.radius_s.setValue(self.magnifier.radius); self.radius_s.valueChanged.connect(self.update_radius); ap.addWidget(self.radius_s)
+        self.fps_l = QLabel("Live Smoothness:"); ap.addWidget(self.fps_l)
+        self.fps_s = QSlider(Qt.Orientation.Horizontal); self.fps_s.setRange(30, 144); self.fps_s.valueChanged.connect(self.update_fps); ap.addWidget(self.fps_s)
+        ap.addStretch()
+
+        # Capture tab
+        cp = self._tab("Capture")
+        info = QLabel("Hold your activation key to zoom. <b>Live</b> is smoothest for video; "
+                      "<b>Presentation</b> is a frozen snapshot; <b>Stealth</b> hides from recording. "
+                      "Screen size &amp; scaling are auto-detected.")
+        info.setWordWrap(True); info.setStyleSheet("color:#555;"); cp.addWidget(info)
+        cp.addWidget(self._hdr("Capture Mode")); self.cap_group = QButtonGroup(self)
+        r1 = QRadioButton("STEALTH  (invisible to recording)"); self.cap_group.addButton(r1, CAP_STEALTH); cp.addWidget(r1)
+        r2 = QRadioButton("PRESENTATION  (snapshot — visible to OBS, freezes video)"); r2.setStyleSheet("font-weight:bold; color:#27ae60;"); self.cap_group.addButton(r2, CAP_PRESENTATION); cp.addWidget(r2)
+        r3 = QRadioButton("LIVE  (smooth — best for video/animation, visible to OBS)"); r3.setStyleSheet("font-weight:bold; color:#2980b9;"); self.cap_group.addButton(r3, CAP_LIVE); cp.addWidget(r3)
+        r1.clicked.connect(self.update_capture); r2.clicked.connect(self.update_capture); r3.clicked.connect(self.update_capture)
+        cp.addStretch()
+
+        # Controls tab
+        ct = self._tab("Controls")
+        ct.addWidget(self._hdr("Activation Keys"))
+        ct.addWidget(QLabel("Hold any selected key (or middle mouse) to zoom."))
+        kl = QHBoxLayout(); self.alt_cb = QPushButton("Alt"); self.shift_cb = QPushButton("Shift"); self.mid_cb = QPushButton("Mid-Mouse")
+        for cb in [self.alt_cb, self.shift_cb, self.mid_cb]: cb.setCheckable(True); cb.clicked.connect(self.update_keys); kl.addWidget(cb)
+        ct.addLayout(kl)
+        ct.addWidget(self._hdr("AI Follow"))
+        self.remote_cb = QCheckBox(f"Let apps on this PC steer the lens (127.0.0.1, UDP port {REMOTE_PORT})")
+        self.remote_cb.clicked.connect(self.update_remote); ct.addWidget(self.remote_cb)
+        hint = QLabel("While zooming (hold a keypad number): <b>0</b> pointer · <b>1</b> border · <b>2</b> rainbow · "
+                      "<b>4</b> shape · <b>8</b> spotlight · <b>arrows</b> zoom/size.")
+        hint.setWordWrap(True); hint.setStyleSheet("color:#777; margin-top:6px;"); ct.addWidget(hint)
+        ct.addStretch()
+
+        # Calibration tab
+        cb = self._tab("Calibration")
+        cb.addWidget(QLabel("Auto-detect handles scaling. Only touch these if the zoom looks misaligned."))
+        cb.addWidget(self._hdr("Zoom Trim (1.0 = Auto)"))
+        self.dpi_s = QSlider(Qt.Orientation.Horizontal); self.dpi_s.setRange(5, 20); self.dpi_s.valueChanged.connect(self.update_dpi); cb.addWidget(self.dpi_s)
+        self.dpi_l = QLabel(""); cb.addWidget(self.dpi_l)
+        cb.addWidget(self._hdr("Horizontal Fine-Tune"))
+        self.offx_s = QSlider(Qt.Orientation.Horizontal); self.offx_s.setRange(-200, 200); self.offx_s.valueChanged.connect(self.update_offset_x); cb.addWidget(self.offx_s)
+        cb.addWidget(self._hdr("Vertical Fine-Tune"))
+        self.offy_s = QSlider(Qt.Orientation.Horizontal); self.offy_s.setRange(-200, 200); self.offy_s.valueChanged.connect(self.update_offset_y); cb.addWidget(self.offy_s)
+        self.reset_cal_btn = QPushButton("↺ Reset to Auto (Recommended)"); self.reset_cal_btn.setStyleSheet("background-color:#3498db; color:white; font-weight:bold; padding:6px;"); self.reset_cal_btn.clicked.connect(self.reset_calibration); cb.addWidget(self.reset_cal_btn)
+        cb.addStretch()
+
+        # FreeFall tab (only when the steerer sits beside this file)
+        self.ff_tab_index = -1
+        if True:
+            ff = self._tab("FreeFall"); self.ff_tab_index = self.tabs.count() - 1
+            note = QLabel("FreeFall is the voice steerer. Say <b>Hey FreeFall</b> or <b>OK FreeFall</b>, then what you want. "
+                          "Double-click its bubble, or say <b>FreeFall settings</b>, to come back here.")
+            note.setWordWrap(True); note.setStyleSheet("color:#555;"); ff.addWidget(note)
+            ff.addWidget(self._hdr("How it listens")); self.ff_mode = QButtonGroup(self)
+            for label, key in (("Wake phrase (always listening, on this PC only)", 0), ("Push to talk (hold Right Ctrl)", 1)):
+                rb = QRadioButton(label); self.ff_mode.addButton(rb, key); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
+            ff.addWidget(self._hdr("Claude model for harder commands")); self.ff_model = QButtonGroup(self)
+            for i, (label, mid) in enumerate(FF_MODELS):
+                rb = QRadioButton(label); self.ff_model.addButton(rb, i); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
+            self.ff_speak = QCheckBox("Speak replies out loud"); self.ff_speak.clicked.connect(self.save_freefall); ff.addWidget(self.ff_speak)
+            self.ff_note = QLabel("The listening choice takes effect the next time FreeFall starts. The rest applies to the next command.")
+            self.ff_note.setWordWrap(True); self.ff_note.setStyleSheet("color:#777; margin-top:6px;"); ff.addWidget(self.ff_note)
+            ff.addStretch(); self.load_freefall()
+
+        # --- Footer buttons ---
+        self.apply_btn = QPushButton("Save & Close"); self.apply_btn.clicked.connect(self.hide); self.apply_btn.setStyleSheet("background-color:#2c3e50; color:white; font-weight:bold; padding:9px;"); root.addWidget(self.apply_btn)
+        self.restart_btn = QPushButton("♻ Restart App"); self.restart_btn.setStyleSheet("background-color:#e67e22; color:white; font-weight:bold; padding:6px;"); self.restart_btn.clicked.connect(self.magnifier.restart_app); root.addWidget(self.restart_btn)
+
+        self.setMinimumSize(360, 420); self._restore_geometry(); self.refresh_ui()
+
+    def _tab(self, title):
+        """Create a scrollable tab and return its content layout (so it works at any window size)."""
+        content = QWidget(); lay = QVBoxLayout(content); lay.setContentsMargins(14, 14, 14, 14); lay.setSpacing(8)
+        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QFrame.Shape.NoFrame); sa.setWidget(content)
+        self.tabs.addTab(sa, title); return lay
+
+    def _hdr(self, text):
+        l = QLabel(f"<b>{text}</b>"); l.setStyleSheet("color:#2c3e50; margin-top:6px;"); return l
+
+    def load_freefall(self):
+        cfg = ff_load()
+        self.ff_mode.button(1 if cfg.get("mode") == "ptt" else 0).setChecked(True)
+        ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0]); self.ff_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
+        self.ff_speak.setChecked(bool(cfg.get("speak", True)))
+
+    def save_freefall(self):
+        ff_save({"mode": "ptt" if self.ff_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.ff_model.checkedId())][1], "speak": self.ff_speak.isChecked()})
+
+    def _restore_geometry(self):
+        geo = self.magnifier.settings_manager.value("settings_geometry")
+        if geo is not None:
+            try: self.restoreGeometry(geo); return
+            except: pass
+        avail = QGuiApplication.primaryScreen().availableGeometry()
+        self.resize(min(480, avail.width()), min(620, int(avail.height() * 0.9)))
+
+    def _save_geometry(self):
+        try: self.magnifier.settings_manager.setValue("settings_geometry", self.saveGeometry())
+        except: pass
+    def hideEvent(self, e): self._save_geometry(); super().hideEvent(e)
+    def closeEvent(self, e): self._save_geometry(); super().closeEvent(e)
+    def refresh_ui(self):
+        self.alt_cb.setChecked(VK_ALT in self.magnifier.activation_keys); self.shift_cb.setChecked(VK_SHIFT in self.magnifier.activation_keys); self.mid_cb.setChecked(VK_MBUTTON in self.magnifier.activation_keys)
+        if self.shape_group.button(self.magnifier.shape): self.shape_group.button(self.magnifier.shape).setChecked(True)
+        if self.style_group.button(self.magnifier.pointer_style): self.style_group.button(self.magnifier.pointer_style).setChecked(True)
+        if self.cap_group.button(self.magnifier.capture_mode): self.cap_group.button(self.magnifier.capture_mode).setChecked(True)
+        self.zoom_s.setValue(int(self.magnifier.zoom * 10)); self.radius_s.setValue(self.magnifier.radius)
+        self.offx_s.setValue(self.magnifier.pull_x); self.offy_s.setValue(self.magnifier.pull_y)
+        self.dpi_s.setValue(int(self.magnifier.dpi_trim * 10)); self.dpi_l.setText(f"Trim: {self.magnifier.dpi_trim}x (1.0 = Auto)")
+        self.remote_cb.setChecked(self.magnifier.remote_enabled)
+        self.fps_s.setValue(self.magnifier.live_fps); self.fps_l.setText(f"Live Smoothness: {self.magnifier.live_fps} FPS (higher = smoother, more CPU)")
+    def update_dpi(self, v): self.magnifier.dpi_trim = v / 10.0; self.dpi_l.setText(f"Trim: {self.magnifier.dpi_trim}x (1.0 = Auto)"); self.magnifier.save_settings()
+    def update_fps(self, v):
+        self.magnifier.live_fps = v; self.fps_l.setText(f"Live Smoothness: {v} FPS (higher = smoother, more CPU)")
+        self.magnifier.apply_timer_rate(); self.magnifier.save_settings()
+    def update_keys(self):
+        keys = []; [keys.append(k) for k, b in [(VK_ALT, self.alt_cb.isChecked()), (VK_SHIFT, self.shift_cb.isChecked()), (VK_MBUTTON, self.mid_cb.isChecked())] if b]
+        if not keys: self.alt_cb.setChecked(True); keys = [VK_ALT]
+        self.magnifier.activation_keys = keys; self.magnifier.save_settings(); self.refresh_ui()
+    def update_remote(self): self.magnifier.remote_enabled = self.remote_cb.isChecked(); self.magnifier.save_settings(); self.magnifier.apply_remote()
+    def update_capture(self, v): self.magnifier.capture_mode = self.cap_group.checkedId(); self.magnifier.save_settings(); self.magnifier.apply_capture_flags()
+    def update_offset_x(self, v): self.magnifier.pull_x = v; self.magnifier.save_settings()
+    def update_offset_y(self, v): self.magnifier.pull_y = v; self.magnifier.save_settings()
+    def reset_calibration(self):
+        # One-click return to pure auto-detect: no manual offsets, no zoom trim.
+        self.magnifier.pull_x = 0; self.magnifier.pull_y = 0; self.magnifier.dpi_trim = 1.0
+        self.magnifier.save_settings(); self.refresh_ui()
+    def update_shape(self, v): self.magnifier.shape = self.shape_group.checkedId(); self.magnifier.save_settings(); self.magnifier.update_window_size()
+    def update_style(self, v): self.magnifier.pointer_style = self.style_group.checkedId(); self.magnifier.save_settings(); self.magnifier.force_cursor_update()
+    def update_zoom(self, v): self.magnifier.zoom = v / 10.0; self.magnifier.save_settings()
+    def update_radius(self, v): self.magnifier.radius = v; self.magnifier.update_window_size(); self.magnifier.save_settings()
+    def pick_color(self):
+        c = QColorDialog.getColor(self.magnifier.border_color, self, "Pick Color"); [self.magnifier.__setattr__('border_color', c), self.magnifier.save_settings(), self.refresh_ui()] if c.isValid() else None
+    def set_clear_color(self): self.magnifier.border_color = QColor(0,0,0,0) if self.clear_btn.isChecked() else QColor("#00FF00"); self.magnifier.save_settings(); self.refresh_ui()
+
+class Magnifier(QWidget):
+    def __init__(self):
+        super().__init__()
+        try:
+            self._cursor_hidden = False; self.settings_manager = QSettings("RTN", "OK_Zoomer_Supreme_V3"); self.tick_rate = 16
+            self.pix = None; self._is_active = False; self._grab_pos = QPoint(0, 0); self.spotlight_enabled = False
+            self._frac = (0.0, 0.0, 1.0, 1.0)  # (x, y, w, h) fraction of lens that self.pix maps to (anti-edge-bend)
+            self.live = WinLiveMagnifier(); self._live_active = False; self._use_cache = False
+            self._last_0, self._last_1, self._last_2, self._last_3, self._last_4, self._last_8 = False, False, False, False, False, False
+            self.load_settings(); self._cache = None
+            self._ai = None; self._ai_shown = False; self._ai_live = False; self._ai_pos = [0.0, 0.0]; self._ai_zoom = 1.1
+            self._ai_scale = 1.0; self._ai_cap_above = False; self._remote = None; self.water = WaterOverlay(); self.home = HomeBubble(self); self.panel = BubblePanel(self)
+            self._tray_frames = None; self._tray_i = -1; self.tray_timer = QTimer(self); self.tray_timer.timeout.connect(self._tray_tick); self.tray_timer.start(170)
+            self._ai_bud = None; self._ai_glass = False; self._ai_size = 0.0; self._ai_zc = 1.1; self._ai_cur = (15.0, 15.0); self._ai_last = 0.0; self._ai_frames = 0; self._ai_t0 = 0.0
+            
+            self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.Tool)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+            
+            self.update_window_size(); self.apply_capture_flags()
+            self.tray_dummy = QWidget(); self.tray = QSystemTrayIcon(self.tray_dummy); self.update_tray(False)
+            self.menu = QMenu(self.tray_dummy); self.menu.addAction("Settings", self.show_settings); self.menu.addAction("Exit", self.emergency_exit); self.tray.setContextMenu(self.menu); self.tray.show()
+            self.timer = QTimer(); self.timer.setTimerType(Qt.TimerType.PreciseTimer)  # steady ticks = smoother follow
+            self.timer.timeout.connect(self.tick); self.timer.start(self.tick_rate)
+            self.settings_window = SettingsWindow(self); self.hide(); self.apply_remote()
+            if "--tray" not in sys.argv: QTimer.singleShot(1000, self.show_settings)  # --tray: start silently
+            log_msg(f"{VERSION} Started.")
+        except Exception as e: log_msg(f"INIT ERROR: {e}\n{traceback.format_exc()}")
+
+    def load_settings(self):
+        self.zoom = float(self.settings_manager.value("zoom", 2.0)); self.radius = int(self.settings_manager.value("radius", 150))
+        self.border_color = QColor(self.settings_manager.value("color", "#00FF00"))
+        self.pointer_style = int(self.settings_manager.value("pointer_style", STYLE_NORMAL)); self.shape = int(self.settings_manager.value("shape", SHAPE_CIRCLE))
+        self.capture_mode = int(self.settings_manager.value("capture_mode", CAP_PRESENTATION))
+        # QSettings stores negatives as unsigned DWORDs on Windows; restore the sign and clamp to the slider range.
+        def _signed(key):
+            try: v = int(self.settings_manager.value(key, 0))
+            except: return 0
+            if v >= 0x80000000: v -= 0x100000000   # unsigned 32-bit -> signed
+            return max(-200, min(200, v))
+        self.pull_x = _signed("pull_x"); self.pull_y = _signed("pull_y")
+        self.dpi_trim = float(self.settings_manager.value("dpi_trim", 1.0))  # 1.0 = pure auto-detect; optional manual nudge
+        self.live_fps = max(30, min(144, int(self.settings_manager.value("live_fps", 60))))  # Live mode update rate
+        self.remote_enabled = str(self.settings_manager.value("remote_enabled", "true")).lower() in ("true", "1")
+        self.color_cycle_idx = 0; keys = self.settings_manager.value("activation_keys", [VK_ALT, VK_MBUTTON])
+        try: self.activation_keys = [int(k) for k in (keys if isinstance(keys, list) else [keys])]
+        except: self.activation_keys = [VK_ALT, VK_MBUTTON]
+
+    def save_settings(self):
+        self.settings_manager.setValue("zoom", self.zoom); self.settings_manager.setValue("radius", self.radius); self.settings_manager.setValue("color", self.border_color.name(QColor.NameFormat.HexArgb))
+        self.settings_manager.setValue("pointer_style", self.pointer_style); self.settings_manager.setValue("shape", self.shape); self.settings_manager.setValue("activation_keys", self.activation_keys)
+        self.settings_manager.setValue("capture_mode", self.capture_mode); self.settings_manager.setValue("pull_x", self.pull_x); self.settings_manager.setValue("pull_y", self.pull_y); self.settings_manager.setValue("dpi_trim", self.dpi_trim); self.settings_manager.setValue("live_fps", self.live_fps)
+        self.settings_manager.setValue("remote_enabled", "true" if self.remote_enabled else "false")
+
+    def update_window_size(self):
+        self.setMinimumSize(0, 0); self.setMaximumSize(16777215, 16777215)
+        if self.spotlight_enabled: 
+            u32 = ctypes.windll.user32; self.setGeometry(u32.GetSystemMetrics(76), u32.GetSystemMetrics(77), u32.GetSystemMetrics(78), u32.GetSystemMetrics(79))
+        else:
+            w, h = int(self.radius * 2 + 100), int(self.radius * 2 + 100); w = int(w * 1.5) if self.shape == SHAPE_RECTANGLE else w; self.setFixedSize(w, h)
+        self.setWindowOpacity(1.0)
+
+    def apply_timer_rate(self):
+        # Live mode runs at the user-chosen FPS; other modes stay at the lighter base rate.
+        try:
+            interval = max(1, int(1000 / self.live_fps)) if self._live_active else self.tick_rate
+            if self.timer.interval() != interval: self.timer.setInterval(interval)
+        except: pass
+
+    def apply_capture_flags(self):
+        try:
+            hwnd = int(self.winId())
+            # Only STEALTH hides from screen capture; PRESENTATION & LIVE stay visible to OBS.
+            ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x00000011 if self.capture_mode == CAP_STEALTH else 0x00000000)
+        except: pass
+        # If we left LIVE mode, make sure the native live window is hidden.
+        if self.capture_mode != CAP_LIVE: self.live.hide()
+
+    def _tray_tick(self):
+        # While FreeFall is running the tray icon is its bubble. Resting in the taskbar, it wobbles there.
+        if not self.home.alive:
+            if self._tray_i != -1: self._tray_i = -1; self.update_tray(self._is_active)
+            return
+        if self._tray_frames is None: self._tray_frames = [QIcon(bubble_pixmap(64, i * 0.62)) for i in range(10)]
+        if self.home.docked or self._tray_i < 0: self._tray_i = (max(0, self._tray_i) + 1) % len(self._tray_frames); self.tray.setIcon(self._tray_frames[self._tray_i])
+
+    def update_tray(self, active):
+        if getattr(self, "home", None) is not None and self.home.alive: return   # the bubble owns the icon for now
+        pix = QPixmap(32, 32); pix.fill(Qt.GlobalColor.transparent); p = QPainter(pix)
+        p.setBrush(QBrush(QColor("#2ecc71") if active else QColor("#e74c3c"))); p.setPen(Qt.PenStyle.NoPen); p.drawEllipse(4, 4, 24, 24); p.end(); self.tray.setIcon(QIcon(pix))
+
+    def show_settings(self, tab=None):
+        sw = self.settings_window; sw.refresh_ui()
+        if isinstance(tab, str) and tab == "FreeFall" and sw.ff_tab_index >= 0: sw.load_freefall(); sw.tabs.setCurrentIndex(sw.ff_tab_index)
+        sw.show(); sw.raise_(); sw.activateWindow()
+    def force_cursor_update(self):
+        if self._is_active: self.toggle_global_cursor(self.pointer_style != STYLE_NORMAL)
+    def toggle_global_cursor(self, hide):
+        try:
+            if hide and not self._cursor_hidden:
+                blank = create_blank_cursor(); [ctypes.windll.user32.SetSystemCursor(ctypes.windll.user32.CopyImage(blank, 2, 0, 0, 0), cid) for cid in [32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32511]]; self._cursor_hidden = True
+            elif not hide and self._cursor_hidden: restore_cursors(); self._cursor_hidden = False
+        except: pass
+
+    def emergency_exit(self): self.live.destroy(); restore_cursors(); QApplication.instance().quit()
+    def restart_app(self):
+        self.live.destroy(); restore_cursors()
+        QProcess.startDetached(sys.executable, ["--zoomer"] if getattr(sys, "frozen", False) else [os.path.abspath(__file__)]); QApplication.instance().quit()
+
+    # ==========================================
+    # AI FOLLOW (remote-controlled lens)
+    # ==========================================
+    def apply_remote(self):
+        try:
+            if self.remote_enabled and self._remote is None:
+                s = QUdpSocket(self)
+                if s.bind(QHostAddress(QHostAddress.SpecialAddress.LocalHost), REMOTE_PORT):
+                    s.readyRead.connect(self._remote_read); self._remote = s
+                else: log_msg(f"REMOTE: could not bind 127.0.0.1:{REMOTE_PORT} ({s.errorString()})")
+            elif not self.remote_enabled and self._remote is not None:
+                self._remote.close(); self._remote.deleteLater(); self._remote = None; self._ai_end()
+        except Exception as e: log_msg(f"REMOTE setup error: {e}")
+
+    def _remote_read(self):
+        while self._remote is not None and self._remote.hasPendingDatagrams():
+            d = self._remote.receiveDatagram()
+            try: msg = json.loads(bytes(d.data()).decode("utf-8")); reply = self._remote_handle(msg)
+            except Exception as e: reply = {"ok": False, "reason": f"bad message: {e}"}
+            try: self._remote.writeDatagram(json.dumps(reply).encode("utf-8"), d.senderAddress(), d.senderPort())
+            except: pass
+
+    def _remote_handle(self, msg):
+        cmd = msg.get("cmd")
+        if cmd == "ping": return {"ok": True, "app": APP_NAME, "version": VERSION, "busy": self._is_active}
+        if cmd == "release": self._ai_release(); return {"ok": True}
+        if cmd == "splash":
+            # Droplet hits the screen and a wake races outward. x,y (raw pixels) are optional: default is screen centre.
+            if "x" in msg and "y" in msg:
+                scr = self._screen_for_phys(float(msg["x"]), float(msg["y"])); g = scr.geometry(); d = scr.devicePixelRatio()
+                lx, ly = g.x() + (float(msg["x"]) - g.x()) / d, g.y() + (float(msg["y"]) - g.y()) / d
+            else:
+                scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); g = scr.geometry()
+                lx, ly = g.x() + g.width() / 2.0, g.y() + g.height() * 0.46
+            self.water.splash(scr, lx, ly, str(msg.get("label", ""))[:60]); return {"ok": True}
+        if cmd == "bubble":
+            # FreeFall's home bubble. Empty text = idle and clear; text = it stretches and tints to show it.
+            if msg.get("hide"): self.home.dismiss(); return {"ok": True}
+            self.home.set(str(msg.get("text", ""))[:200], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))))
+            return {"ok": True}
+        if cmd == "settings": self.panel.open("settings"); return {"ok": True}
+        if cmd == "panel":
+            if msg.get("close"): self.panel.hide()
+            else: self.panel.open(str(msg.get("page", "settings")))
+            return {"ok": True}
+        if cmd == "focus":
+            if self._is_active: return {"ok": False, "reason": "user is zooming"}   # the person always wins
+            if self.home.alive and self.home.docked: self.home.wake()   # pop out of the taskbar to do the job
+            rect = msg.get("rect")
+            if rect is not None: rect = [float(v) for v in rect][:4]; rect = rect if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1] else None
+            if "x" in msg and "y" in msg: tx, ty = float(msg["x"]), float(msg["y"])
+            elif rect: tx, ty = (rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0
+            else: return {"ok": False, "reason": "focus needs x,y or rect"}
+            color = QColor(str(msg.get("color", AI_COLOR)))
+            if not color.isValid(): color = QColor(AI_COLOR)
+            zoom = msg.get("zoom"); zoom = max(1.2, min(15.0, float(zoom))) if zoom else None
+            hold = max(0.3, min(30.0, float(msg.get("hold", 2.5))))
+            self._ai = {"tx": tx, "ty": ty, "rect": rect, "zoom": zoom, "label": str(msg.get("label", ""))[:120],
+                        "color": color, "until": time.monotonic() + hold,
+                        "ripple": time.monotonic() if msg.get("ripple") else None}
+            return {"ok": True}
+        return {"ok": False, "reason": "unknown cmd"}
+
+    def _screen_for_phys(self, x, y):
+        # Qt keeps each screen's origin in native pixels and its size in logical ones.
+        for s in QGuiApplication.screens():
+            g = s.geometry(); d = s.devicePixelRatio()
+            if g.x() <= x < g.x() + g.width() * d and g.y() <= y < g.y() + g.height() * d: return s
+        return QGuiApplication.primaryScreen()
+
+    def _ai_lens(self):
+        rw = self.radius * 1.5 if self.shape == SHAPE_RECTANGLE else float(self.radius)
+        return rw, float(self.radius)
+
+    def _ai_end(self):
+        self._ai = None
+        if self._ai_shown:
+            dur = time.monotonic() - self._ai_t0
+            if dur > 0.3: log_msg(f"AI FOLLOW: {self._ai_frames} frames in {dur:.1f}s, {self._ai_frames / dur:.0f} fps, paint {self._ai_paint_ms / max(1, self._ai_frames):.1f} ms, native {self._prof[0] * 1000 / max(1, self._ai_frames):.1f} ms, home {self._prof[1] * 1000 / max(1, self._ai_frames):.1f} ms, timer {self.timer.interval()} ms")
+            self._ai_shown = False; self.live.hide(); self.hide(); self.update_tray(False)
+            self.update_window_size(); self.apply_timer_rate()
+        self.home.set_traveller(None, 0)
+
+    def _ai_home(self):
+        """Where the pointer bubble lives when idle: FreeFall's home bubble (raw pixels), if it is showing."""
+        pt = self.home.socket_global()
+        if pt is None: return None
+        scr = QGuiApplication.screenAt(QPoint(int(pt.x()), int(pt.y()))) or QGuiApplication.primaryScreen(); sg = scr.geometry(); d = scr.devicePixelRatio()
+        return sg.x() + (pt.x() - sg.x()) * d, sg.y() + (pt.y() - sg.y()) * d
+
+    def _ai_release(self):
+        # Don't just vanish: shrink back into a small bubble and return to the status bubble.
+        if self._ai is None or not self._ai_shown: self._ai_end(); return
+        home = self._ai_home() or tuple(self._ai_pos)
+        self._ai = {"tx": home[0], "ty": home[1], "rect": None, "zoom": None, "label": "", "color": QColor(AI_COLOR),
+                    "until": time.monotonic() + 0.9, "ripple": None, "back": True}
+
+    def _ai_tick(self):
+        a = self._ai; back = bool(a.get("back")); scr = self._screen_for_phys(a["tx"], a["ty"]); scale = scr.devicePixelRatio() if scr else 1.0
+        rw, rh = self._ai_lens(); dw, dh = int(rw * 2 * scale), int(rh * 2 * scale)   # full lens size in raw pixels
+        if a["zoom"]: tz = a["zoom"]
+        elif a["rect"]: tz = min(dw * 0.6 / (a["rect"][2] - a["rect"][0]), dh * 0.6 / (a["rect"][3] - a["rect"][1]))  # fit the target in the lens
+        else: tz = self.zoom
+        tz = max(1.3, min(6.0, tz))
+        if not self._ai_shown:
+            home = self._ai_home(); self._ai_live = bool(self.live.create()); cx, cy = home or cursor_phys()   # the bubble leaves from its socket
+            self._ai_bud = (time.monotonic(), float(cx), float(cy)) if home else None; self._ai_glass = False
+            self._ai_pos = [float(cx), float(cy)]; self._ai_zoom = tz; self._ai_size = 0.0; self._ai_shown = True; self.update_tray(True)
+            cap = 54; self.setMinimumSize(0, 0); self.setMaximumSize(16777215, 16777215)
+            self.setFixedSize(max(int(rw * 2 + 100), 560), int(rh * 2 + 100 + cap * 2))
+            self.show(); self.raise_()
+            if self._ai_live: self.live.exclude([int(self.winId()), int(self.water.winId()), int(self.home.winId())])
+            self.timer.setInterval(2)   # the magnifier call below waits for the next screen refresh, so that is what paces us
+            self._ai_last = time.monotonic(); self._ai_frames = 0; self._ai_t0 = self._ai_last; self._ai_paint_ms = 0.0; self._prof = [0.0, 0.0]; self._ai_hist = []; self._ai_native = (cx, cy, 1.1)
+        # Travel as a small bubble, then swell into the lens on arrival (and the reverse on the way home).
+        dist = math.hypot(a["tx"] - self._ai_pos[0], a["ty"] - self._ai_pos[1])
+        now = time.monotonic(); steps = max(0.25, min(6.0, (now - self._ai_last) * 60.0)); self._ai_last = now; self._ai_frames += 1
+        ease = lambda rate: 1 - (1 - rate) ** steps   # same speed on screen whatever the frame rate
+        bud = self._ai_bud
+        if bud is not None and not back and now - bud[0] < BUD_TIME:
+            # Budding: it swells out of the home bubble toward the target and the neck stretches until it snaps.
+            u = (now - bud[0]) / BUD_TIME; e = u * u * (3 - 2 * u); L = max(1.0, math.hypot(a["tx"] - bud[1], a["ty"] - bud[2]))
+            out = min(L, (HomeBubble.R + 15.0 * 3.0) * scale) * e
+            self._ai_pos = [bud[1] + (a["tx"] - bud[1]) / L * out, bud[2] + (a["ty"] - bud[2]) / L * out]
+        else:
+            k = ease(0.17)
+            for i, t in ((0, a["tx"]), (1, a["ty"])):
+                self._ai_pos[i] += (t - self._ai_pos[i]) * k
+                if abs(t - self._ai_pos[i]) < 0.5: self._ai_pos[i] = t
+        want = 0.0 if (back or dist > dh * 0.55) else 1.0
+        self._ai_size += (want - self._ai_size) * ease(0.2 if want < self._ai_size else 0.13)
+        if abs(want - self._ai_size) < 0.004: self._ai_size = want
+        if back and dist < 6 and self._ai_size < 0.04: self._ai_end(); return   # back in its socket
+        self._ai_zoom = tz   # zoom is set once per target, never animated: every magnifier call costs a whole screen refresh
+        sz = self._ai_size; r0 = 15.0 * scale; px, py = self._ai_pos; self._ai_scale = scale
+        cw = int(r0 * 2 + (dw - r0 * 2) * sz); ch = int(r0 * 2 + (dh - r0 * 2) * sz)
+        self._ai_zc = self._ai_zoom
+        self._ai_cur = (cw / scale / 2.0, ch / scale / 2.0)
+        # The glass is clipped a hair inside the painted rim, and the rim is painted in this same tick
+        # (repaint, not update), so the two never drift apart while the bubble is changing size.
+        # The painted overlay reaches the screen a couple of frames after the native glass does, so the glass
+        # follows a short history instead: the oldest position, and the smallest recent size. It can then only
+        # ever sit inside the rim, never peek out around it while the bubble is moving or changing size.
+        self._ai_hist = (self._ai_hist + [(int(px), int(py), cw, ch, self._ai_zc)])[-AI_LAG:]
+        hx, hy, _, _, hz = self._ai_hist[0]; self._ai_native = (hx, hy, hz); hw = min(h[2] for h in self._ai_hist); hh = min(h[3] for h in self._ai_hist)
+        t_a = time.perf_counter()
+        if self._ai_live:
+            # The glass only exists once the bubble starts to open. A tiny pointer bubble is just painted skin:
+            # the glass would cut a hole in the home bubble it is leaving, and skipping it keeps travel at full frame rate.
+            glass = sz > 0.1
+            if glass: self.live.update(hx, hy, dw, dh, hz, circle=(self.shape == SHAPE_CIRCLE), clip=(hw - int(4 * scale), hh - int(4 * scale)))
+            else: time.sleep(0.004)
+            if glass != self._ai_glass:
+                self._ai_glass = glass
+                if glass: self.live.show(); self.raise_()
+                else: self.live.hide()
+        g = scr.geometry(); lx = g.x() + (px - g.x()) / scale; ly = g.y() + (py - g.y()) / scale
+        self._ai_cap_above = (ly + self._ai_cur[1] + 60) > (g.y() + g.height())   # no room under the lens -> caption goes on top
+        t_b = time.perf_counter(); self.home.set_traveller(QPointF(lx, ly), self._ai_cur[0]); t_c = time.perf_counter()
+        self._prof[0] += t_b - t_a; self._prof[1] += t_c - t_b
+        self.move(int(lx - self.width() / 2.0), int(ly - self.height() / 2.0)); t_p = time.perf_counter(); self.repaint(); self._ai_paint_ms += (time.perf_counter() - t_p) * 1000
+
+    def _paint_ai(self):
+        a = self._ai
+        if a is None: return
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        center = QPointF(self.width() / 2.0, self.height() / 2.0); rw, rh = self._ai_cur; sz = self._ai_size; color = a["color"]; nobrush = Qt.BrushStyle.NoBrush
+        now = time.monotonic(); phase = now * 0.05; openness = max(0.0, min(1.0, (sz - 0.55) / 0.45))   # 0 while a bubble, 1 when fully a lens
+        path = QPainterPath()
+        if self.shape == SHAPE_CIRCLE: path.addEllipse(center, rw, rh)
+        else: path.addRoundedRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2, min(rw, rh) * (1 - sz) * 0.9 + 2, min(rw, rh) * (1 - sz) * 0.9 + 2)
+        if a["rect"] and openness > 0:
+            # Translucent marker on the target, drawn where the magnified control appears.
+            # It is placed from what the glass is showing right now, then shifted by how far the glass trails the bubble.
+            nx, ny, nz = self._ai_native if self._ai_live else (self._ai_pos[0], self._ai_pos[1], 1.0); sc = max(0.1, self._ai_scale); z = nz / sc
+            px, py = self._ai_pos; l, t, r, b = a["rect"]; ox, oy = (nx - px) / sc, (ny - py) / sc
+            box = QRectF(center.x() + ox + (l - nx) * z, center.y() + oy + (t - ny) * z, (r - l) * z, (b - t) * z).adjusted(-5, -5, 5, 5)
+            edge = QColor(color); edge.setAlpha(int(120 * openness)); fill = QColor(color); fill.setAlpha(int(30 * openness)); soft = QColor(color); soft.setAlpha(int(34 * openness))
+            p.save()
+            if self._ai_live: p.setClipPath(path)
+            p.setPen(QPen(soft, 9)); p.setBrush(nobrush); p.drawRoundedRect(box, 10, 10)          # soft halo
+            p.setPen(QPen(edge, 2.2)); p.setBrush(QBrush(fill)); p.drawRoundedRect(box, 10, 10)   # see-through edge and fill
+            p.restore()
+        if a["ripple"] is not None:
+            # A click lands like a drop: two quick rings spread from the middle of the lens.
+            p.save(); p.setClipPath(path); p.setBrush(nobrush)
+            for delay in (0.0, 0.09):
+                u = (now - a["ripple"] - delay) / 0.42
+                if 0 < u < 1:
+                    R = 8 + rh * 0.95 * (1 - (1 - u) ** 3); fade = 1 - u
+                    p.setPen(QPen(QColor(255, 255, 255, int(210 * fade)), 3)); p.drawEllipse(center, R, R)
+                    p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), int(120 * fade)), 9)); p.drawEllipse(center, R + 5, R + 5)
+            p.restore()
+        # Skin: clear glass with oil-film colour hugging the rim, and light on it. While the pointer is still
+        # joined to the home bubble, that window draws the whole blob, so nothing is drawn here.
+        if not (self.home.bridging and sz < 0.3):
+            paint_oil(p, path, center, min(rw, rh), phase + now * 0.2 * (1 - sz), dark=0.0, smoke=max(0.0, 1 - sz * 2.2))
+            oil_glare(p, center.x(), center.y(), rw, rh, lens=sz)
+        if a["label"] and openness > 0:
+            # Caption: a bubble tinted dark so the words read. Sized to the text, which is elided to fit the window.
+            font = QFont("Segoe UI", 11); font.setWeight(QFont.Weight.DemiBold); fm = QFontMetrics(font)
+            text = fm.elidedText(a["label"], Qt.TextElideMode.ElideRight, self.width() - 80)
+            w = fm.horizontalAdvance(text) + 48; h = fm.height() + 20
+            y = center.y() - rh - 14 - h if self._ai_cap_above else center.y() + rh + 14
+            text_capsule(p, QRectF(center.x() - w / 2.0, y, w, h), text, font, phase, openness)
+
+    def tick(self):
+        try:
+            is_down = any(is_key_pressed(int(key)) for key in self.activation_keys)
+            if self._ai is not None:
+                # AI Follow yields the moment the person holds their own zoom key, and expires on its own.
+                if is_down: self._ai_end()
+                elif not self._is_active:
+                    if time.monotonic() > self._ai["until"]:
+                        if self._ai.get("back") or not self._ai_shown: self._ai_end()
+                        else: self._ai_release()   # shrink back to a bubble and drift home
+                    if self._ai is not None: self._ai_tick(); return
+            
+            if is_down and not self._is_active:
+                self._is_active = True; self.update_tray(True)
+                # LIVE mode uses the native Magnification window; fall back to snapshot if it can't start.
+                self._live_active = (self.capture_mode == CAP_LIVE and self.live.create())
+                if self._live_active:
+                    self.live.show(); self.apply_timer_rate(); self.live.exclude([int(self.winId()), int(self.water.winId()), int(self.home.winId())])
+                    # Qt window rides on top as a transparent overlay drawing the border + pointer marker.
+                    self.update_window_size(); self.show(); self.raise_()
+                    if self.pointer_style != STYLE_NORMAL: self.toggle_global_cursor(True)
+                else:
+                    self._use_cache = (self.capture_mode != CAP_STEALTH)  # snapshot for PRESENTATION or failed-LIVE
+                    if self._use_cache:
+                        screen = QGuiApplication.screenAt(QCursor.pos())
+                        if not screen: screen = QGuiApplication.primaryScreen()
+                        self._cache_rect = screen.geometry(); self._cache = screen.grabWindow(0)
+                        # Work in raw device pixels: a DPR-tagged pixmap makes drawPixmap mis-scale
+                        # the source rect, shoving the image up-left on scaled (e.g. 150%) displays.
+                        self._cache.setDevicePixelRatio(1.0)
+                    self.update_window_size(); self.show(); self.raise_()
+                    if self.pointer_style != STYLE_NORMAL: self.toggle_global_cursor(True)
+            elif not is_down and self._is_active:
+                self._is_active = False; self.update_tray(False); self.hide(); self.live.hide()
+                self._cache = None; self._live_active = False; self.apply_timer_rate()
+                if self.pointer_style != STYLE_NORMAL: self.toggle_global_cursor(False)
+            
+            if is_down:
+                changed = False; k0 = is_key_pressed(VK_0) or is_key_pressed(VK_NUM0)
+                if k0 and not self._last_0: self.pointer_style = (self.pointer_style + 1) % 4; changed = True; self.force_cursor_update()
+                self._last_0 = k0
+                k1 = is_key_pressed(VK_1) or is_key_pressed(VK_NUM1)
+                if k1 and not self._last_1: self.border_color = QColor(0,0,0,0) if self.border_color.alpha() != 0 else QColor("#FFFFFF"); changed = True
+                self._last_1 = k1
+                k2 = is_key_pressed(VK_2) or is_key_pressed(VK_NUM2)
+                if k2 and not self._last_2: self.border_color = QColor(RAINBOW_COLORS[self.color_cycle_idx]); self.color_cycle_idx = (self.color_cycle_idx + 1) % len(RAINBOW_COLORS); changed = True
+                self._last_2 = k2
+                k3 = is_key_pressed(VK_3) or is_key_pressed(VK_NUM3)
+                if k3 and not self._last_3: self.border_color = QColor("#000000"); changed = True
+                self._last_3 = k3
+                k4 = is_key_pressed(VK_4) or is_key_pressed(VK_NUM4)
+                if k4 and not self._last_4: self.shape = (self.shape + 1) % 3; changed = True; self.update_window_size()
+                self._last_4 = k4
+                k8 = is_key_pressed(VK_8) or is_key_pressed(VK_NUM8)
+                if k8 and not self._last_8: self.spotlight_enabled = not self.spotlight_enabled; changed = True; self.update_window_size()
+                self._last_8 = k8
+                if is_key_pressed(VK_UP): self.zoom = min(15.0, self.zoom + 0.05); changed = True
+                if is_key_pressed(VK_DOWN): self.zoom = max(1.1, self.zoom - 0.05); changed = True
+                if is_key_pressed(VK_RIGHT): self.radius = min(600, self.radius + 3); self.update_window_size(); changed = True
+                if is_key_pressed(VK_LEFT): self.radius = max(50, self.radius - 3); self.update_window_size(); changed = True
+                if changed: self.save_settings(); self.settings_window.refresh_ui()
+
+            if not is_down: return
+
+            if self._live_active:
+                # Live mode: drive the native Magnification window in raw screen pixels (any DPI).
+                cx, cy = self.live.cursor_phys()
+                scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+                scale = scr.devicePixelRatio() if scr else 1.0
+                rw = self.radius * 1.5 if self.shape == SHAPE_RECTANGLE else self.radius
+                self.live.update(cx, cy, int(rw * 2 * scale), int(self.radius * 2 * scale), self.zoom, circle=(self.shape == SHAPE_CIRCLE))
+                # Just move the transparent overlay each frame; only repaint it when its look changed.
+                pos = QCursor.pos(); self.move(int(pos.x() - self.width() / 2.0), int(pos.y() - self.height() / 2.0))
+                if changed: self.update()
+                return
+
+            pos = QCursor.pos(); self.move(int(pos.x() - self.width() / 2.0), int(pos.y() - self.height() / 2.0))
+            rw = int(self.radius * 1.5) if self.shape == SHAPE_RECTANGLE else self.radius
+            ocw, och = int((rw * 2) / self.zoom), int((self.radius * 2) / self.zoom)   # logical capture region
+            gx, gy = pos.x() - (ocw / 2.0), pos.y() - (och / 2.0)                       # logical top-left (global coords)
+            self._frac = (0.0, 0.0, 1.0, 1.0); self.pix = None
+
+            if self._use_cache and self._cache:
+                # Auto-detect scale = physical cache pixels per logical pixel. This equals the
+                # monitor's display scaling, measured directly, so it works on ANY screen/DPI.
+                gw, gh = self._cache_rect.width(), self._cache_rect.height()
+                sc_x = (self._cache.width() / gw if gw else 1.0) * self.dpi_trim
+                sc_y = (self._cache.height() / gh if gh else 1.0) * self.dpi_trim
+                px = (gx - self._cache_rect.x()) * sc_x + self.pull_x
+                py = (gy - self._cache_rect.y()) * sc_y + self.pull_y
+                pw, ph = ocw * sc_x, och * sc_y
+                cw, ch = float(self._cache.width()), float(self._cache.height())
+                # Clamp source rect to the cache bounds so we never copy off the edge (= no bending).
+                vx0, vy0 = max(0.0, px), max(0.0, py)
+                vx1, vy1 = min(cw, px + pw), min(ch, py + ph)
+                if vx1 - vx0 >= 1.0 and vy1 - vy0 >= 1.0 and pw > 0 and ph > 0:
+                    self.pix = self._cache.copy(int(vx0), int(vy0), int(vx1 - vx0), int(vy1 - vy0))
+                    # Where this valid slice sits within the lens (rest stays black).
+                    self._frac = ((vx0 - px) / pw, (vy0 - py) / ph, (vx1 - vx0) / pw, (vy1 - vy0) / ph)
+            else:
+                # Live capture from whichever monitor the cursor is on (multi-monitor safe).
+                screen = QGuiApplication.screenAt(pos) or QGuiApplication.primaryScreen()
+                if screen and ocw > 0 and och > 0:
+                    geo = screen.geometry()
+                    vx0, vy0 = max(float(geo.x()), gx), max(float(geo.y()), gy)
+                    vx1 = min(float(geo.x() + geo.width()), gx + ocw)
+                    vy1 = min(float(geo.y() + geo.height()), gy + och)
+                    if vx1 - vx0 >= 1.0 and vy1 - vy0 >= 1.0:
+                        self.pix = screen.grabWindow(0, int(vx0), int(vy0), int(vx1 - vx0), int(vy1 - vy0))
+                        self.pix.setDevicePixelRatio(1.0)  # keep source-rect math in raw device pixels
+                        self._frac = ((vx0 - gx) / ocw, (vy0 - gy) / och, (vx1 - vx0) / ocw, (vy1 - vy0) / och)
+            self.update()
+        except Exception as e: log_msg(f"TICK ERROR: {e}")
+
+    def paintEvent(self, event):
+        if self._ai_shown and not self._is_active:
+            try: self._paint_ai()
+            except Exception as e: log_msg(f"AI PAINT ERROR: {e}")
+            return
+        if not self._is_active: return
+        try:
+            if self._live_active:
+                # Overlay only: the magnified image comes from the native window beneath; here we
+                # paint just the colored border ring + pointer marker over a fully transparent center.
+                p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                center = QPointF(self.width()/2.0, self.height()/2.0)
+                rw = self.radius * 1.5 if self.shape == SHAPE_RECTANGLE else float(self.radius); rh = float(self.radius)
+                path = QPainterPath()
+                if self.shape == SHAPE_CIRCLE: path.addEllipse(center, rw, rh)
+                else: path.addRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2)
+                paint_oil(p, path, center, min(rw, rh), time.monotonic() * 0.05, dark=0.0); oil_glare(p, center.x(), center.y(), rw, rh, lens=1.0)   # the lens is a bubble
+                if self.border_color.alpha() != 0: p.setPen(QPen(self.border_color, 5)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(path)
+                if self.pointer_style == STYLE_LASER: p.setBrush(QBrush(QColor(255, 0, 0, 200))); p.setPen(QPen(QColor(255, 255, 255, 150), 2)); p.drawEllipse(center, 5, 5); p.setPen(QPen(QColor(255, 0, 0, 100), 10)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawEllipse(center, 8, 8)
+                elif self.pointer_style == STYLE_CROSSHAIR: p.setPen(QPen(self.border_color, 2)); l = 20; p.drawLine(center + QPointF(-l, 0), center + QPointF(l, 0)); p.drawLine(center + QPointF(0, -l), center + QPointF(0, l)); p.drawEllipse(center, 10, 10)
+                return
+            if self.pix is None: return
+            p = QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+            center = QPointF(self.width()/2.0, self.height()/2.0); rw, rh = float(self.radius), float(self.radius); rw = rw * 1.5 if self.shape == SHAPE_RECTANGLE else rw; path = QPainterPath()
+            if self.shape == SHAPE_CIRCLE: path.addEllipse(center, rw, rh)
+            else: path.addRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2)
+            if self.spotlight_enabled: p.fillRect(self.rect(), QColor(0, 0, 0, 180)); p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear); p.drawPath(path); p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            p.setClipPath(path); p.fillRect(self.rect(), QColor(0, 0, 0, 255))
+            fx, fy, fw, fh = self._frac; lx, ly, lw, lh = center.x() - rw, center.y() - rh, rw * 2, rh * 2
+            p.drawPixmap(QRectF(lx + fx * lw, ly + fy * lh, fw * lw, fh * lh), self.pix, QRectF(0, 0, self.pix.width(), self.pix.height()))
+            p.setClipping(False); paint_oil(p, path, center, min(rw, rh), time.monotonic() * 0.05, dark=0.0); oil_glare(p, center.x(), center.y(), rw, rh, lens=1.0)
+            p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(self.border_color, 5)); p.drawPath(path)
+            if self.pointer_style == STYLE_LASER: p.setBrush(QBrush(QColor(255, 0, 0, 200))); p.setPen(QPen(QColor(255, 255, 255, 150), 2)); p.drawEllipse(center, 5, 5); p.setPen(QPen(QColor(255, 0, 0, 100), 10)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawEllipse(center, 8, 8)
+            elif self.pointer_style == STYLE_CROSSHAIR: p.setPen(QPen(self.border_color, 2)); l = 20; p.drawLine(center + QPointF(-l, 0), center + QPointF(l, 0)); p.drawLine(center + QPointF(0, -l), center + QPointF(0, l)); p.drawEllipse(center, 10, 10)
+        except Exception as e: log_msg(f"PAINT ERROR: {e}")
+
+def main():
+    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"): QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    set_dpi_aware(); restore_cursors(); app = QApplication(sys.argv); app.setWindowIcon(get_magnifier_icon())
+    if "--make-icon" in sys.argv:   # render the bubble logo to a PNG (used by the installer build)
+        bubble_pixmap(512, 1.3).save(sys.argv[sys.argv.index("--make-icon") + 1], "PNG"); return
+    # Single-instance guard: if create() fails, another copy is already running -> exit
+    # (otherwise multiple magnifiers stack and overlapping lenses flicker/bend at edges).
+    shared_mem = QSharedMemory(APP_ID)
+    if not shared_mem.create(1):
+        log_msg("Another instance is already running. Exiting.")
+        sys.exit(0)
+    app.setQuitOnLastWindowClosed(False); app.aboutToQuit.connect(restore_cursors)
+    try: m = Magnifier(); sys.exit(app.exec())
+    except Exception as e: log_msg(f"FATAL ERROR: {e}"); restore_cursors()
+
+if __name__ == "__main__":
+    main()
