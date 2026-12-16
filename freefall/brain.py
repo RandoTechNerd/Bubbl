@@ -80,6 +80,12 @@ TOOLS = [
      "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["title"],
                       "properties": {"title": {"type": "string"}}}},
+    {"name": "special_click", "description": "Double-click or right-click a control by id.", "strict": True,
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["id", "how"],
+                      "properties": {"id": {"type": "integer"}, "how": {"type": "string", "enum": ["double", "right"]}}}},
+    {"name": "drag", "description": "Press on one control and release on another: moving, drawing a stroke, selecting.", "strict": True,
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["from_id", "to_id"],
+                      "properties": {"from_id": {"type": "integer"}, "to_id": {"type": "integer"}}}},
     {"name": "open_app", "description": "Start an app, or switch to it if it is already open, by name (e.g. 'Outlook', 'Chrome', 'Bambu Studio').",
      "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {"name": {"type": "string"}}}},
@@ -141,9 +147,26 @@ def quick(command, elements):
     m = re.match(r"^scroll (up|down)( a lot| more)?$", low)
     if m:
         return [{"do": "scroll", "notches": (5 if m.group(2) else 3) * (1 if m.group(1) == "up" else -1)}]
-    m = re.match(r"^(?:press|hit)\s+(.+)$", low)
-    if m and hands.parse_combo(m.group(1)) and (len(m.group(1)) > 1):
-        return [{"do": "key", "combo": m.group(1), "risky": False}]
+    m = re.match(r"^(?:press|hit)\s+(.+?)(?:\s+(twice|\d+ times|(?:two|three|four|five|six|seven|eight|nine|ten) times))?$", low)
+    # a single letter is a key press too, unless a control on screen is called exactly that
+    if m and hands.parse_combo(m.group(1)) and (len(m.group(1)) > 1 or m.group(2) or not any(e["name"].lower() == m.group(1) for e in elements)):
+        words = {"twice": 2, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+        rep = m.group(2) or ""
+        times = words.get(rep.split()[0], int(rep.split()[0]) if rep[:1].isdigit() else 1) if rep else 1
+        step = {"do": "key", "combo": m.group(1), "risky": False}
+        if times > 1:
+            step["times"] = min(50, times)
+        return [step]
+    m = re.match(r"^drag (?:the )?(.+?) (?:to|onto|over to|into) (?:the )?(.+)$", c, re.I)
+    if m:
+        a, sa, _ = match(m.group(1), elements); b, sb, _ = match(m.group(2), elements)
+        if a and b and sa >= 0.8 and sb >= 0.8:
+            return [{"do": "drag", "from": a["id"], "to": b["id"]}]
+    m = re.match(r"^(double|right)[\s-]?click(?: on)?(?: the)? (.+?)(?: button| tab| menu| link| box| item)?$", c, re.I)
+    if m:
+        el, score, second = match(m.group(2), elements)
+        if el and score >= 0.8 and score - second >= 0.06:
+            return [{"do": "click", "id": el["id"], "risky": bool(RISKY.search(el["name"])), "how": m.group(1).lower()}]
     m = _CLICK.match(c)
     if m:
         el, score, second = match(m.group(1), elements)
@@ -161,6 +184,10 @@ def _tool_to_action(name, args):
         return {"do": "type", "text": str(args["text"])}
     if name == "press_keys":
         return {"do": "key", "combo": str(args["combo"]), "risky": bool(args.get("risky"))}
+    if name == "special_click":
+        return {"do": "click", "id": int(args["id"]), "risky": False, "how": str(args.get("how", "double"))}
+    if name == "drag":
+        return {"do": "drag", "from": int(args["from_id"]), "to": int(args["to_id"])}
     if name == "open_app":
         return {"do": "open", "name": str(args["name"])}
     if name == "wait":
@@ -248,9 +275,11 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag"):
             continue
         if s["do"] == "click" and s.get("id") not in ids:
+            break
+        if s["do"] == "drag" and (s.get("from") not in ids or s.get("to") not in ids):
             break
         good.append(s)
     return good
@@ -301,6 +330,7 @@ Step shapes:
   {{"do":"click","id":<int>,"risky":<bool>}}    {{"do":"type","text":"..."}}    {{"do":"key","combo":"ctrl+s","risky":<bool>}}
   {{"do":"scroll","notches":<int, negative is down>}}    {{"do":"open","name":"app name"}}    {{"do":"window","title":"part of a title"}}
   {{"do":"wait","seconds":<up to 5>}}    {{"do":"confirm","question":"one line, yes or no"}}
+  {{"do":"click","id":<int>,"risky":<bool>,"how":"double" or "right"}}    {{"do":"drag","from":<id>,"to":<id>}}    {{"do":"key","combo":"down","times":<int>}}
 Ids are only good for this turn's list. Put several steps in one turn only when none of them depends on what an
 earlier one does to the screen. After open, window, or a click that opens something, end the turn.
 

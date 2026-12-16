@@ -41,6 +41,7 @@ AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:cl
                        r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
 OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bubble(?: colou?r)?(?: to| into)? (?:be )?(?:a )?(dark|clear|light|normal|see.?through|"
                         r"blue|pink|purple|green|red|orange|yellow|gold|teal|white)(?: mode| colou?red?)?$|^(dark|light|clear) (?:mode )?bubble$|^bubble (dark|light|clear) mode$", re.I)
+OUR_PACE = re.compile(r"^(?:(fast|turbo|quick|speed)(?: mode)?(?: on)?|go faster|speed up|hurry up)$|^(?:(slow|normal|careful|show me)(?: mode)?(?: on)?|slow down|fast mode off)$", re.I)
 OUR_LOG = re.compile(r"^(?:open|show|show me|pull up) (?:the |my |your |today'?s )?(?:log|logs|recordings|session log)$", re.I)
 OUR_SHOT = re.compile(r"^(?:take|grab|capture|save|snap) (?:a |an )?(?:screen ?shot|screen capture|picture of (?:the |my )?screen)(?: of (?:this|the|that|my) (window|screen|app))?$"
                       r"|^screen ?shot(?: (?:this|the|that) (window|screen|app))?$", re.I)
@@ -486,7 +487,7 @@ class Steerer:
         """Can FreeFall carry out this instruction by itself, with no model? Returns (yes or no, the window it would leave us in)."""
         hwnd = hwnd or self.window()
         if OUR_SEARCH.match(part) or OUR_READBACK.match(part) or OUR_SETTINGS.match(part) or OUR_FAQ.match(part) or OUR_BUBBLE.match(part) \
-                or OUR_SHOT.match(part) or OUR_READ_SCREEN.match(part) or OUR_LOG.match(part):
+                or OUR_SHOT.match(part) or OUR_READ_SCREEN.match(part) or OUR_LOG.match(part) or OUR_PACE.match(part):
             return True, hwnd
         m = OUR_OPEN.match(part)
         if m and (self.site_for(m.group(2)) or screen.match_window(m.group(2))):
@@ -591,12 +592,16 @@ class Steerer:
             name = el["name"] or el["role"]
             if self.user_busy():
                 return self.give_way()
-            print(f"   -> click {el['role']} \"{name}\"")
-            zoomer.focus(rect=el["rect"], label=f"Clicking {name}", hold=DWELL + 12)
+            how = action.get("how", "")
+            verb = {"double": "Double-clicking", "right": "Right-clicking"}.get(how, "Clicking")
+            print(f"   -> {verb.lower().replace('ing', '')} {el['role']} \"{name}\"")
+            fast = load_settings().get("pace") == "fast"          # fast mode: barely pause, for when you trust it
+            zoomer.focus(rect=el["rect"], label=f"{verb} {name}", hold=DWELL + 12)
             hands.glide_to(cx, cy)
             quick_again = time.monotonic() - self.last_click < 3.0     # mid-job: the lens is already there, no need to linger
-            self.last_click = time.monotonic() + (0.3 if quick_again else DWELL)
-            end = time.monotonic() + (0.3 if quick_again else DWELL)
+            pause = 0.12 if fast else (0.3 if quick_again else DWELL)
+            self.last_click = time.monotonic() + pause
+            end = time.monotonic() + pause
             while time.monotonic() < end:
                 time.sleep(0.03)
                 if self.stopped():
@@ -609,11 +614,25 @@ class Steerer:
                 zoomer.release()
                 return "cancelled: not confirmed"
             if not self.args.dry_run:
-                hands.click()
+                {"double": hands.double_click, "right": hands.right_click}.get(how, hands.click)()
             self.acted = True
-            zoomer.focus(rect=el["rect"], label=f"Clicked {name}", hold=0.6, color="#C4B5FD", ripple=True)
-            time.sleep(0.45)
+            zoomer.focus(rect=el["rect"], label=f"Clicked {name}", hold=0.25 if fast else 0.6, color="#C4B5FD", ripple=True)
+            time.sleep(0.15 if fast else 0.45)
             return "clicked"
+        if do == "drag":
+            a = next((e for e in elements if e["id"] == action.get("from")), None); b = next((e for e in elements if e["id"] == action.get("to")), None)
+            if a is None or b is None:
+                return "failed: no control with that id"
+            if self.user_busy():
+                return self.give_way()
+            ax, ay = (a["rect"][0] + a["rect"][2]) // 2, (a["rect"][1] + a["rect"][3]) // 2
+            bx, by = (b["rect"][0] + b["rect"][2]) // 2, (b["rect"][1] + b["rect"][3]) // 2
+            print(f"   -> drag \"{a['name']}\" to \"{b['name']}\"")
+            zoomer.bubble(f"Dragging {a['name'][:30]} to {b['name'][:30]}", "working", ttl=20)
+            if not self.args.dry_run:
+                hands.drag(ax, ay, bx, by)
+            self.acted = True
+            return "dragged"
         hwnd = self.window()
         if hwnd and self.listener is None:
             screen.activate(hwnd)  # typed mode: keys must go to the target, not our terminal
@@ -648,8 +667,10 @@ class Steerer:
             if action.get("risky") and not self.confirm(f"About to press {combo}"):
                 return "cancelled: not confirmed"
             zoomer.focus(x=mx, y=my, label=f"Pressing {combo}", hold=0.9)
-            if not self.args.dry_run and not hands.press(combo):
-                return "failed: unknown key"
+            for _ in range(max(1, min(50, int(action.get("times", 1))))):
+                if not self.args.dry_run and not hands.press(combo):
+                    return "failed: unknown key"
+                time.sleep(0.03)
             self.acted = True
             return "pressed"
         if do == "scroll":
@@ -753,6 +774,16 @@ class Steerer:
             print(f"\n> {command}")
             webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote_plus(m.group(1).strip()))
             self.say(f"Searching for {m.group(1).strip()[:60]}.", "happy")
+            return
+        m = OUR_PACE.match(plain)
+        if m:
+            print(f"\n> {command}")
+            fast = bool(m.group(1)) or plain.lower() in ("go faster", "speed up", "hurry up")
+            cfg = load_settings(); cfg["pace"] = "fast" if fast else "show"
+            os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+            self.say("Fast mode. I'll barely pause before clicking." if fast else "Back to showing you each click first.", "happy")
             return
         if OUR_LOG.match(plain):
             print(f"\n> {command}")

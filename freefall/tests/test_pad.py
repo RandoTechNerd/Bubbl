@@ -48,6 +48,25 @@ for i, name in enumerate(["Save", "Save As", "Cancel", "Export", "Delete", "Sett
     b.setMinimumSize(130, 44)
     b.clicked.connect(lambda _, n=name: (log(f"CLICK {n}"), status.setText(f"Clicked: {n}")))
     grid.addWidget(b, 1 + i // 3, i % 3)
+class Sketch(QPushButton):
+    """A button that reports the mouse gestures done on it, so those can be tested."""
+    def __init__(self):
+        super().__init__("Sketch"); self.setMinimumHeight(54); self.moves = 0
+    def mousePressEvent(self, e):
+        self.moves = 0
+        if e.button() == Qt.MouseButton.RightButton: log("RIGHT Sketch"); status.setText("Right-clicked: Sketch")
+        super().mousePressEvent(e)
+    def mouseMoveEvent(self, e):
+        self.moves += 1; super().mouseMoveEvent(e)
+    def mouseReleaseEvent(self, e):
+        if self.moves > 4 and not self.rect().contains(e.position().toPoint()): log("DRAG Sketch"); status.setText("Dragged from Sketch")
+        super().mouseReleaseEvent(e)
+    def mouseDoubleClickEvent(self, e):
+        log("DOUBLE Sketch"); status.setText("Double-clicked: Sketch"); super().mouseDoubleClickEvent(e)
+
+
+sketch = Sketch()
+grid.addWidget(sketch, 5, 0, 1, 3)
 edit = QLineEdit()
 edit.setAccessibleName("Notes")
 edit.setPlaceholderText("Notes")
@@ -56,7 +75,7 @@ grid.addWidget(edit, 3, 0, 1, 3)
 cb = QCheckBox("Dark mode")
 cb.toggled.connect(lambda v: log(f"CHECK Dark mode {v}"))
 grid.addWidget(cb, 4, 0)
-w.resize(520, 300)
+w.resize(520, 370)
 w.move(300, 250)
 w.show()
 try:

@@ -66,6 +66,22 @@ def click():
     _send(_mouse(MOUSEEVENTF_LEFTDOWN), _mouse(MOUSEEVENTF_LEFTUP))
 
 
+def right_click():
+    _send(_mouse(0x0008), _mouse(0x0010))            # right button down, up
+
+
+def double_click():
+    click(); time.sleep(0.06); click()
+
+
+def drag(x0, y0, x1, y1, seconds=0.5):
+    """Press at one point, travel to another, let go: moving things, drawing a line, selecting."""
+    glide_to(x0, y0, 0.15)
+    _send(_mouse(MOUSEEVENTF_LEFTDOWN)); time.sleep(0.08)
+    glide_to(x1, y1, seconds)
+    time.sleep(0.08); _send(_mouse(MOUSEEVENTF_LEFTUP))
+
+
 def scroll(notches):
     _send(_mouse(MOUSEEVENTF_WHEEL, int(notches) * 120))
 

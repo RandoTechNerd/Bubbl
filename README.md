@@ -43,6 +43,10 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **bring** Chrome **here** | Pulls a window onto the screen you are looking at (minimised and off-screen windows come back too) |
 | **take a screenshot** (of this window) | Saves it to Pictures\\FreeFall |
 | **read the screen** | Reads the active window aloud, using OCR when the app exposes no text |
+| **double click** / **right click** Notes | The other kinds of click |
+| **drag** the file **to** the folder | Press on one thing, release on another |
+| **press** down **five times** | Repeats a key |
+| **fast mode** / **slow mode** | Barely pauses before clicking, or goes back to showing you each one first |
 | **read that back** | Reads out what is in the box you are typing in |
 | **remember that** my email is Gmail in Chrome | Keeps a note it uses on later jobs |
 | **stop** | Cancels whatever it is doing |
