@@ -109,9 +109,39 @@ def list_windows():
     return out
 
 
+BROWSERS = ("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera", "Vivaldi")
+
+
+def is_browser(hwnd):
+    t = window_title(hwnd) if hwnd else ""
+    return bool(t) and t.replace("\u200b", "").rstrip().endswith(BROWSERS)
+
+
+def browser_window():
+    """The web browser nearest the front, or None."""
+    return next((hwnd for hwnd, _ in list_windows() if is_browser(hwnd)), None)
+
+
+def raise_browser(before, wait=6.0):
+    """After a page was sent to the browser: find the window it landed in and bring it to the front. A browser that was
+    behind something (or minimised) opens the tab where nobody can see it otherwise. `before` is {hwnd: title} from just
+    before the page was opened: the window that is new, or whose title changed, is the one."""
+    import time
+    end = time.time() + wait; hit = None
+    while time.time() < end and hit is None:
+        time.sleep(0.25)
+        for hwnd, title in list_windows():
+            if is_browser(hwnd) and before.get(hwnd) != title:
+                hit = hwnd; break
+    hit = hit or browser_window()                  # same title as before (the same page again): the front-most browser
+    if hit:
+        activate(hit)
+    return hit
+
+
 # Names the speech recogniser gets wrong. Only tried when nothing on screen matches what it wrote.
 HEARD_AS = {"clod": "claude", "cloud": "claude", "claud": "claude", "clawed": "claude", "clawd": "claude", "clode": "claude", "klaud": "claude", "cloth": "claude",
-            "crome": "chrome", "krome": "chrome", "note pad": "notepad", "out look": "outlook", "bamboo": "bambu", "bamboo studio": "bambu studio"}
+            "crome": "chrome", "krome": "chrome", "prep code": "brepcode", "brep code": "brepcode", "breb code": "brepcode", "rep code": "brepcode", "bread code": "brepcode", "prepcode": "brepcode", "note pad": "notepad", "out look": "outlook", "bamboo": "bambu", "bamboo studio": "bambu studio"}
 
 
 def match_window(name):
@@ -197,6 +227,14 @@ def activate(hwnd):
         _user32.SetForegroundWindow(wintypes.HWND(hwnd))
     finally:
         _user32.AttachThreadInput(mine, theirs, False)
+    if int(_user32.GetForegroundWindow() or 0) != int(hwnd):
+        # Windows said no (it does, to a program that has not just been clicked or typed into). A tap of Alt counts as
+        # the person's own input and lifts the lock; if even that fails, ask the shell to switch as Alt+Tab would.
+        _user32.keybd_event(0x12, 0, 0, 0); _user32.keybd_event(0x12, 0, 2, 0)
+        _user32.SetForegroundWindow(wintypes.HWND(hwnd))
+        if int(_user32.GetForegroundWindow() or 0) != int(hwnd):
+            _user32.SwitchToThisWindow(wintypes.HWND(hwnd), True)
+    return int(_user32.GetForegroundWindow() or 0) == int(hwnd)
 
 
 class _MONITORINFO(ctypes.Structure):

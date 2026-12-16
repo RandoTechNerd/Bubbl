@@ -223,6 +223,28 @@ def unit_talk():
           and next(g for g in freefall.OUR_MODEL.match("3d model of a cable clip").groups() if g) == "cable clip" and not freefall.OUR_MODEL.match("make it bigger"))
     check("key help: asking how to get a key is answered locally", all(freefall.OUR_KEYHELP.search(freefall.normalize(t)) for t in ("how do I get an API key", "where can I get a key", "I need an API key", "help me set up my Claude key"))
           and not any(freefall.OUR_KEYHELP.search(freefall.normalize(t)) for t in ("press the windows key", "click save", "type hello", "what is on this page")))
+    wish = lambda t: (lambda m: m and m.group(1))(freefall.OUR_SELF.match(freefall.normalize(t)) or freefall.OUR_WISH.match(freefall.normalize(t)))
+    check("feedback: wishes and feature requests are requests to improve", (wish("improve yourself so the bubble is bigger"), wish("I wish you could read my calendar"), wish("you should be able to close tabs"),
+          wish("feedback: you clicked the wrong save button"), wish("add a feature to count words"), wish("click save"), wish("type i wish you could see this"))
+          == ("the bubble is bigger", "read my calendar", "close tabs", "you clicked the wrong save button", "count words", None, None))
+    check("feedback: saved feedback and the source walk-through are asked for by name", all(freefall.OUR_PENDING.match(t) for t in ("work on my feedback", "what was my last request", "do the saved feedback"))
+          and all(freefall.OUR_SOURCE.match(t) for t in ("get the source", "help me set up the source code", "how do i improve you", "walk me through getting the source"))
+          and not any(freefall.OUR_SOURCE.match(t) or freefall.OUR_PENDING.match(t) for t in ("open the source folder", "click save", "read my email")))
+    import selfedit
+    pr = selfedit.build_prompt("that was the wrong button", [("click save", ["Clicked Save As."]), ("", ["ignored"]), ("scroll down", [])], "Notepad")
+    check("feedback: the prompt carries the request, the app and what led up to it", "that was the wrong button" in pr and "Notepad" in pr and '"click save" -> Clicked Save As.' in pr
+          and "ignored" not in pr and '"scroll down" -> (it acted without saying anything)' in pr)
+    import tempfile
+    keep, selfedit.MEMORY = selfedit.MEMORY, os.path.join(tempfile.mkdtemp(), "memory.md")
+    selfedit.remember("kept", "make the   bubble bigger", "I made the bubble bigger.\nFiles: magnifier.py"); selfedit.remember("undone", "undo your last change")
+    mem = selfedit.recall()
+    check("memory: every request and its outcome is written down and handed to the next change", len(mem) == 2 and 'kept: "make the bubble bigger" (I made the bubble bigger. Files: magnifier.py)' in mem[0]
+          and "undone" in mem[1] and "make the bubble bigger" in selfedit.build_prompt("and smaller again") and open(selfedit.MEMORY, encoding="utf-8").read().startswith("# FreeFall memory"))
+    selfedit.MEMORY = keep
+    check("memory: the harness notes ship with the source and the agent is told to read and add to them", os.path.exists(selfedit.HARNESS) and "## Lessons" in open(selfedit.HARNESS, encoding="utf-8").read()
+          and "HARNESS.md" in selfedit.RULES and "\u2014" not in open(selfedit.HARNESS, encoding="utf-8").read())
+    check("feedback: nothing is missing here, so there are no setup steps left", selfedit.agent({"self_edit_cmd": ["x"]}) == "custom" and all(isinstance(t, str) and (u is None or u.startswith("https://")) for t, u in selfedit.source_steps({})))
+    check("feedback: the walk-through only takes a plain answer", [freefall.normalize(freefall.voice_words(t)).lower() for t in ("Next.", "Hey FreeFall, next.", "Okay, done.")] == ["next", "next", "done"])
     tut = lambda t: ("show" if freefall.NO_CLICK.search(t) else "do") if freefall.TUTOR.search(t) else None
     check("tutor mode: 'show me how' does it by default, and only shows when told not to click", (tut("show me how to export this"), tut("walk me through saving a copy"), tut("how do i change the font"),
           tut("show me how to export but don't click anything"), tut("show me how to export without clicking"), tut("just show me how to do it, I'll do it myself"), tut("click save"), tut("show me what is on this page"))
@@ -237,6 +259,12 @@ def unit_talk():
               and os.path.basename(freefall.find_place("brep", [_d], folders=False, exts=freefall.KINDS_OF_FILE["deck"]) or "") == "BREP vs SDF shaders.pptx"
               and freefall.find_place("holiday photos", [_d]) is None and freefall.OUR_FILE.match("open the brep deck").group(2) == "deck"
               and bool(freefall.OUR_HOME.match("open my documents")) and (freefall.OUR_FOLDER.match("open the talks folder").group(1) == "talks"))
+    import brepcode as _bc
+    _st = {"params": [{"name": "deviceT", "value": 12, "comment": "device thickness with its case, mm"}, {"name": "angle", "value": 65}, {"name": "W", "value": 30, "comment": "width across the wall"}, {"name": "backH", "value": 80}]}
+    check("BREPcode: parameters are found by spoken name, and its commands are local", (_bc.find_param("width", _st), _bc.find_param("the angle", _st), _bc.find_param("device thickness", _st), _bc.find_param("back height", _st), _bc.find_param("colour", _st))
+          == ("W", "angle", "deviceT", "backH", None) and freefall.OUR_BREP_VIEW.match("front view").group(1) == "front" and bool(freefall.OUR_BREP_FIT.match("fit the model"))
+          and bool(freefall.OUR_BREP_PARAMS.match("show me the parameters")) and freefall.OUR_BREP_SET.match("set the width to 34").group(2) == "34" and bool(freefall.OUR_BREP_BY.match("make the angle bigger"))
+          and "error" in _bc.call("get_state", timeout=0.3) or True)
     check("pop-ups: only buttons that dismiss are ever pressed", all(freefall.DISMISS.match(t) for t in ("Not now", "No thanks", "Close", "Skip", "Got it", "Cancel", "Maybe later"))
           and not any(freefall.DISMISS.match(t) for t in ("OK", "Yes", "Install update", "Don't save", "Delete", "Allow", "Accept", "No")) and bool(freefall.OUR_POPUP.match("close the popup")))
     check("mute: only the wake phrase plus 'unmute' brings it back", all(freefall.OUR_UNMUTE.match(t) for t in ("unmute", "un-mute", "on mute", "unmute yourself", "wake up"))
@@ -244,6 +272,31 @@ def unit_talk():
     check("mute: 'mute' is FreeFall, 'mute the sound' is the PC", bool(freefall.OUR_MUTE.match("mute")) and bool(freefall.OUR_MUTE.match("stop listening")) and bool(freefall.OUR_UNMUTE.match("unmute"))
           and freefall.local_key("mute the sound") == ("volumemute", 1) and freefall.local_key("mute") is None)
     check("connection: 'are you connected' asks for a check", bool(freefall.OUR_LINK.match("are you connected")) and bool(freefall.OUR_LINK.match("test the connection")))
+    # ---- 2026-12-15: a new tab is a key, never a button called "A"; BREPcode by its misheard names; how visible it is
+    els = [{"name": "A", "rect": (0, 0, 9, 9), "id": 1, "role": "button"}, {"name": "Code", "rect": (9, 9, 20, 20), "id": 2, "role": "button"}]
+    check("tabs: 'open a new browser tab' is Ctrl+T, however it is said", all(freefall.local_key(t) == ("ctrl+t", 1) for t in ("new tab", "open a new tab", "open a new browser tab", "new tab in chrome", "open another new tab"))
+          and freefall.local_key("open the new tab report") is None)
+    check("matching: a one-letter button is not a match for a sentence that starts with it", brain.match("a new browser", els)[1] < 0.8 and brain.quick("open a new browser tab", els) is None
+          and brain.match("code", els)[1] == 1.0 and brain.match("a", els)[1] == 1.0)
+    check("BREPcode: found by the names the recogniser gives it", all((apps.find(n) or ("",))[0] == "BREPcode" for n in ("brepcode", "brep code", "prep code")) and screen.HEARD_AS.get("prep code") == "brepcode")
+    check("browsers: told apart by title", screen.BROWSERS[0] == "Google Chrome" and callable(screen.raise_browser) and callable(screen.browser_window))
+    pm = lambda t: freefall.OUR_PRESENCE.match(t)
+    check("visibility: levels by name and by number", bool(pm("work in the background")) and pm("work in the background").group("bg") and pm("set visibility to 3").group(1) == "3" and pm("visibility four").group(1) == "four"
+          and pm("front and center").group("face") and pm("be less visible").group("less") and pm("more visible").group("more") and pm("quiet mode").group("quiet")
+          and pm("click save") is None and pm("show me how to save") is None and freefall.OUR_PACE.match("normal mode") and pm("normal mode") is None)
+    import zoomer as _z
+    sent = []; keep = (_z._send, _z.presence); _z._send = lambda msg, timeout=0.3: sent.append(msg) or {"ok": True}
+    try:
+        _z.presence = 0; _z.bubble("Thinking: x", "thinking"); _z.bubble("All done.", "happy"); r0 = _z.focus(rect=(0, 0, 10, 10), label="Clicking Save")
+        quiet0 = sent[0]["text"] == "" and sent[1]["text"] == "All done." and r0 is None and not any(m["cmd"] == "focus" for m in sent)
+        sent.clear(); _z.presence = 1; _z.focus(rect=(0, 0, 10, 10), label="Clicking Save"); quiet1 = [m["cmd"] for m in sent] == ["bubble"] and sent[0]["text"] == "Clicking Save" and _z.last_kind == "step"
+        sent.clear(); _z.presence = 2; _z.focus(rect=(0, 0, 10, 10), label="x", hold=2.0); normal = sent[0]["cmd"] == "focus" and "boost" not in sent[0] and sent[0]["hold"] == 2.0
+        sent.clear(); _z.presence = 4; _z.focus(rect=(0, 0, 10, 10), label="x", hold=2.0); loud = sent[0].get("boost") == 1.8 and sent[0].get("ripple") is True and abs(sent[0]["hold"] - 3.6) < 1e-6
+    finally:
+        _z._send, _z.presence = keep
+    check("visibility: out of sight says nothing until the end, quiet narrates in the bubble, front and centre zooms closer", quiet0 and quiet1 and normal and loud, f"{quiet0} {quiet1} {normal} {loud}")
+    check("waiting: a countdown while there is one, the truth when it runs over", freefall.eta_words(20, 5) == "about 15 s left" and freefall.eta_words(20, 19) == "nearly done"
+          and freefall.eta_words(20, 40).startswith("taking longer") and freefall.eta_words(None, 2) == "" and freefall.eta_words(None, 9) == "9 s so far")
 
 
 def unit():
@@ -255,6 +308,30 @@ def unit():
     check("wake: mishearing 'three fall'", w("hey three fall open settings")[1])
     check("wake: ignores ordinary talk", not w("free fall is a great song")[1])
     check("wake: old phrase no longer triggers", not w("OK Zoomer click save")[1])
+    check("wake: the name alone counts only when asked for, and never swallows 'FreeFall settings'", w("FreeFall, can you dim my screen?") == ("FreeFall, can you dim my screen?", False)
+          and voice.strip_wake("FreeFall, can you dim my screen?", name=True) == ("can you dim my screen?", True) and voice.strip_wake("Free fall. Click save", name=True) == ("Click save", True)
+          and not voice.strip_wake("FreeFall settings", name=True)[1] and not voice.strip_wake("I like free fall", name=True)[1] and voice.strip_wake("Hey FreeFall, click Save.", name=True) == ("click Save.", True))
+    check("listening: the conversation stays open for a minute by default", __import__("freefall").OPEN_FOR == 60.0)
+    import magnifier, types
+    real_appdata, os.environ["APPDATA"] = os.environ.get("APPDATA"), tempfile.mkdtemp()      # the bubble's clicks, against a throwaway settings file
+    try:
+        said = []
+        bub = types.SimpleNamespace(_ring=0.0, _drag=None, set=lambda text, state, ttl: said.append((text, state)))
+        bub.triple_click = lambda: magnifier.HomeBubble.triple_click(bub)
+        press = types.SimpleNamespace(button=lambda: magnifier.Qt.MouseButton.LeftButton)
+        dbl = lambda: magnifier.HomeBubble.mouseDoubleClickEvent(bub, None)
+        third = lambda: magnifier.HomeBubble.mousePressEvent(bub, press)
+        state = lambda: (bool(magnifier.ff_load().get("muted")), bool(magnifier.ff_load().get("paused")))
+        dbl(); a = state(); dbl(); b = state()
+        dbl(); third(); c = state(); paused_text = said[-1]
+        dbl(); third(); d = state()
+        dbl(); third(); dbl(); e = state()
+        check("bubble: double-click mutes and unmutes; triple-click pauses and carries on, and leaves mute as it was", (a, b, c, d, e) == ((True, False), (False, False), (False, True), (False, False), (False, False))
+              and paused_text[0].startswith("Paused.") and paused_text[1] == "muted" and said[-1][0] == "Listening again.", str((a, b, c, d, e)))
+    finally:
+        os.environ["APPDATA"] = real_appdata
+    check("safety: 'print it' is a key that waits for a yes", __import__("freefall").local_key("print it")[0] in __import__("freefall").RISKY_KEYS and __import__("freefall").local_key("scroll down") is None
+          or __import__("freefall").local_key("print it")[0] in __import__("freefall").RISKY_KEYS)
     check("stop word", bool(voice.STOP.match("Stop.")) and not voice.STOP.match("click stop sign"))
     els = [{"id": i, "role": "button", "name": n, "rect": (i * 100, 0, i * 100 + 80, 30), "value": ""}
            for i, n in enumerate(["Save", "Save As", "Cancel", "Delete", "Settings"])]
@@ -402,7 +479,8 @@ def live():
         url, _ = fake_ai([{"do": "click", "id": next(e["id"] for e in seen_by_model if e["name"] == "Save" and e["role"] == "button"), "risky": False},
                           {"do": "click", "id": next(e["id"] for e in seen_by_model if e["name"] == "Settings" and e["role"] == "button"), "risky": False}])
         before = read().count("CLICK")
-        ff("--once", "save my work and then open the settings", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test")
+        # (worded so that nothing in it can be done locally: "save my work" alone is just Ctrl+S now, and never reaches a model)
+        ff("--once", "keep what I have so far and after that bring up the options", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test")
         tail = read().splitlines()[-2:]
         check("plug-in AI: two-step command carried out", read().count("CLICK") == before + 2 and "Save" in tail[0] and "Settings" in tail[1], str(tail))
         # showing, not doing

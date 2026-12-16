@@ -8,6 +8,17 @@ magnifying lens so you can see exactly what it is about to do, and clicks.
 
 > "Hey FreeFall, click Save As."
 
+> [!WARNING]
+> **FreeFall is in active development. Use it with caution, and with someone on hand to guide you if you are new to it.**
+>
+> - It moves your real mouse and types on your real keyboard. It can mishear you, pick the wrong button, or act in the wrong window.
+> - It asks before anything it recognises as risky (send, delete, buy, print), but that check is not perfect. Do not rely on it as your only safeguard.
+> - Try it first on things that do not matter: a blank document, a test folder. Keep important work saved and backed up.
+> - Stay with it while it works. Moving the mouse or saying "stop" cancels what it is doing, and a triple-click on the bubble pauses it completely.
+> - If you connect an AI model, some of what is on your screen is sent to that provider. Read [Privacy](#privacy) before you do.
+> - It is not a certified assistive product and is not a replacement for one. If you depend on assistive technology, set it up and test it with someone who can help before you count on it.
+> - It comes with no warranty (see the [license](#license)). Things will change and break between versions. Please [report what goes wrong](../../issues/new).
+
 ![Six real screenshots of FreeFall at work: the lens before a click, dictation, asking before Delete, mapping an app, tutor steps, and a fold-out coat hook in BREPcode. The bubble in the corner says what it is doing in each.](docs/overview.png)
 
 <details>
@@ -31,7 +42,7 @@ magnifying lens so you can see exactly what it is about to do, and clicks.
 - **"How do I get an API key?"** opens the page and walks you through it. It never types or reads your key.
 - **Long replies scroll** inside the bubble, and several lines go into a chat as one message.
 
-Status: early (0.1.0). It works, it is tested, and it will have rough edges.
+Status: early, and still changing week to week. It works, it is tested, and it will have rough edges. Read the warning at the top before you rely on it.
 
 ## Install
 
@@ -79,10 +90,12 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **read that back** | Reads out what is in the box you are typing in |
 | **remember that** my email is Gmail in Chrome | Keeps a note it uses on later jobs |
 | **stop** | Cancels whatever it is doing |
-| **improve yourself** so that... | Changes its own code (source version only, see below) |
+| **improve yourself** so that... / **I wish you could**... / **feedback:** ... | Changes its own code, or saves your request as a prompt and walks you through getting the source (see below) |
+| **get the source** / **work on my feedback** | The walk-through for running from source, and picking up a request you saved |
 | FreeFall **settings** / FreeFall **FAQ** | Opens the bubble menu |
 
-Both **Hey FreeFall** and **OK FreeFall** wake it.
+Both **Hey FreeFall** and **OK FreeFall** wake it. Once you have said either, the name alone is enough for the
+rest of the session: "FreeFall, scroll down".
 
 It listens the way a person does:
 
@@ -90,8 +103,11 @@ It listens the way a person does:
   off ("type hello into...") is held until you complete it.
 - **It keeps listening while it works.** Say "and then click Export" while it is busy and that runs next.
   "Stop" still cancels.
-- **Follow-ups need no wake phrase.** For ten seconds after a command the bubble stays lavender and
-  takes the next instruction directly. Ordinary conversation in the room is ignored.
+- **Follow-ups need no wake phrase.** For a minute after the wake phrase or a command the bubble stays lavender
+  and takes the next request directly. Ordinary conversation in the room is ignored. To change the minute, set
+  `open_for` (seconds) in `%APPDATA%\FreeFall\settings.json`.
+- **It keeps listening.** If the microphone goes away (a headset switched off, the PC waking from sleep), the
+  bubble says so and FreeFall keeps trying until it can hear again.
 
 ## Bigger jobs
 
@@ -158,8 +174,11 @@ asks for a spoken yes, even when you say "send it".
 **Mute.** Double-click the bubble, or say "mute". It shows a crossed-out microphone and hears nothing except
 "Hey FreeFall, unmute". Double-click again to bring it back. The menu is on the right-click.
 
+**Pause.** Triple-click the bubble for a full stop: whatever it was doing is cancelled, the microphone is closed, and
+nothing wakes it until you triple-click (or double-click) it again.
+
 **It shows it is hearing you.** Your words appear in the bubble while you are still speaking. After a request the
-conversation stays open for about 25 seconds, so follow-ups need no wake phrase; say "that's all" to close it. Both
+conversation stays open for a minute, so follow-ups need no wake phrase; say "that's all" to close it. Both
 the stay-open behaviour and the fast lane below can be switched off from the right-click menu.
 
 **A one-minute setup, by voice.** On first run (or any time: say "run setup") FreeFall listens to the room, then to
@@ -244,9 +263,29 @@ See [freefall/README.md](freefall/README.md).
 
 ## Improve it by talking to it
 
+Say what you want changed, the way you would say it to a person:
+
+> "Hey FreeFall, I wish you could count the words on this page."
+
+> "Hey FreeFall, feedback: you clicked the wrong Save button."
+
+FreeFall writes that out as a prompt for a coding agent: your words, the app that was in front, and what it
+did with the last few things you said, so "that was wrong, fix it" arrives with what "that" was.
+
+- **Running from source with a coding agent connected** (Claude Code by default): the prompt goes straight to
+  the agent, and the change is made, checked and offered to you, as described below.
+- **Running the installed app, or with no coding agent:** nothing can be edited yet, so the prompt is saved in
+  `%APPDATA%\FreeFall\feedback` and copied to your clipboard, ready to paste into a coding agent or a
+  [GitHub issue](../../issues/new). FreeFall then offers to walk you through what is missing, one step at a
+  time, opening each page for you and waiting for "next": the source code, Python 3.12, a coding agent, and
+  `Set up from source.bat`, which gets everything ready and starts the source version. Say **"get the source"**
+  to start that walk-through any time. When the source version starts it reminds you of what you saved;
+  say **"work on my feedback"**.
+
 Run FreeFall from source and it can change its own code. You need three things:
 
-1. **The source, not the installer.** Download or clone this repository and follow "Run from source" below.
+1. **The source, not the installer.** Download or clone this repository and double-click
+   `freefall\Set up from source.bat` (or follow "Run from source" below).
    The installed app refuses to edit itself, because there is no source there to edit.
 2. **A coding agent on your PC.** By default that is the `claude` command-line tool, signed in. To use a
    different one, set `self_edit_cmd` in `%APPDATA%\FreeFall\settings.json`.
@@ -261,6 +300,11 @@ use another) edits the files, and FreeFall checks the work before keeping anythi
 2. The agent may not touch the tests or the self-improvement code itself.
 3. Every changed file must still be valid, and the logic tests must pass.
 4. It tells you what changed and waits for your **yes**. Anything else puts it all back.
+
+**It remembers.** [freefall/HARNESS.md](freefall/HARNESS.md) is its memory of how it is built and what earlier
+changes taught: the agent reads it before every change and adds a line when it learns something. A second,
+personal memory in `%APPDATA%\FreeFall\memory.md` records every request and what came of it (kept, put back,
+saved for later, undone), and its last lines go to the agent with each new request. That one never leaves your PC.
 
 Then it restarts with the change. **"Undo your last change"** restores the previous copy. Whatever
 you ask, it will not weaken the things that keep you in charge (the risky-click pause, password

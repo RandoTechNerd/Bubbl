@@ -44,6 +44,12 @@ BUD_TIME = 0.34   # seconds the pointer bubble takes to pull away from the home 
 AI_LAG = 3   # frames the native lens trails the painted bubble (see _ai_tick)
 AI_COLOR = "#7DD3FC"   # the pale blue accent from the VidShrink page
 HUD_COLORS = {"listening": "#7DD3FC", "heard": "#C4B5FD", "working": "#FFD9A8", "idle": "#8D9BB0"}
+# How visible FreeFall is while it works: the "presence" setting, 0 to 4.
+FF_PRESENCE = ("Out of sight: works in the background and tells you when it is done",
+               "Quiet: stays where you are and says each step in the bubble",
+               "Normal: brings the app forward and points at what it presses",
+               "Show me: zooms in closer and ripples on every step",
+               "Front and centre: fills the screen, biggest zoom, nothing missed")
 FF_MODELS = (("Opus 5.5 (balanced)", "claude-opus-5-5"), ("Fable 5.2 (most capable)", "claude-fable-5-2"), ("Haiku 5.5 (fastest)", "claude-haiku-5-5"))
 INK, INK_TEXT = (6, 8, 12), "#EEF3F9"   # VidShrink's near-black and its off-white text
 
@@ -798,6 +804,8 @@ class HomeBubble(QWidget):
 
     # Layered windows only take clicks where something is painted, so the empty space around the bubble stays click-through.
     def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and time.monotonic() - getattr(self, "_dbl_at", 0.0) < QApplication.doubleClickInterval() / 1000.0 + 0.05:
+            return self.triple_click()                                        # a third click straight after a double-click
         if e.button() == Qt.MouseButton.LeftButton: self._drag = e.globalPosition().toPoint() - self.pos(); self._moved = False; self._ring = max(self._ring, 0.8); self._st = time.monotonic(); self._run(12)   # a poke: it wobbles
         elif e.button() == Qt.MouseButton.RightButton: self.quick_menu(e.globalPosition().toPoint())
     def mouseMoveEvent(self, e):
@@ -817,6 +825,11 @@ class HomeBubble(QWidget):
         col = m.addMenu("Bubble colour"); col.setStyleSheet(QUICK_QSS)
         for name in ["clear", "dark"] + list(BUBBLE_COLORS):
             a = col.addAction(name.capitalize()); a.setCheckable(True); a.setChecked(name == now); a.triggered.connect(lambda _, n=name: pick({"bubble": n}))
+        vis = m.addMenu("How visible I am"); vis.setStyleSheet(QUICK_QSS)
+        try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
+        except (TypeError, ValueError): lvl = 2
+        for n, text in enumerate(FF_PRESENCE):
+            a = vis.addAction(text); a.setCheckable(True); a.setChecked(n == lvl); a.triggered.connect(lambda _, v=n: pick({"presence": v}))
         for label, key, on, off in (("Fast mode (barely pause before clicking)", "pace", "fast", "show"), ("Rest in the taskbar until called", "rest", "taskbar", "float")):
             a = m.addAction(label); a.setCheckable(True); a.setChecked(cfg.get(key) == on); a.triggered.connect(lambda checked, k=key, y=on, n=off: pick({k: y if checked else n}))
         a = m.addAction("Speak replies out loud"); a.setCheckable(True); a.setChecked(bool(cfg.get("speak", True))); a.triggered.connect(lambda checked: pick({"speak": bool(checked)}))
@@ -846,8 +859,18 @@ class HomeBubble(QWidget):
             sm = self.owner.settings_manager; sm.setValue("home_dx", str(self._off.x())); sm.setValue("home_dy", str(self._off.y())); self._place()
             self._ring = max(self._ring, 0.55)                                     # set down: it settles with a wobble
         self._drag = None; self._run(12)
+    def triple_click(self):
+        """Triple-click: pause, or carry on. Paused is a full stop: whatever it was doing is cancelled, the microphone is
+        closed, and nothing wakes it but another click. The double-click that came just before this one is taken back."""
+        self._dbl_at = 0.0; self._drag = None; cfg = ff_load()
+        pausing = not getattr(self, "_was_paused", False)
+        ff_save({"paused": pausing, "muted": getattr(self, "_was_muted", False) if pausing else False}); self._ring = max(self._ring, 0.9)
+        self.set("Paused. Everything is stopped and the microphone is off. Triple-click me to carry on." if pausing else "Listening again.", "muted" if pausing else "happy", 20.0)
     def mouseDoubleClickEvent(self, e):
         # Double-click: mute, or unmute. (The menu is on the right-click.) FreeFall itself sees the change within a second.
+        self._dbl_at = time.monotonic(); self._was_muted = bool(ff_load().get("muted")); self._was_paused = bool(ff_load().get("paused"))
+        if self._was_paused:                                                  # paused: a double-click brings it back as well
+            self._drag = None; ff_save({"paused": False, "muted": False}); self._ring = max(self._ring, 0.6); self.set("Listening again.", "happy", 20.0); return
         self._drag = None; now_muted = not bool(ff_load().get("muted")); ff_save({"muted": now_muted}); self._ring = max(self._ring, 0.6)
         self.set(("Muted, microphone off. Double-click me to bring me back." if ff_load().get("mute_off") else "Muted. Double-click me, or say Hey FreeFall, unmute.") if now_muted else "Listening again.", "muted" if now_muted else "happy", 20.0)
 
@@ -930,6 +953,14 @@ class BubblePanel(QWidget):
         for label, key in (("Wake phrase: Hey FreeFall / OK FreeFall", 0), ("Push to talk: hold Right Ctrl", 1)):
             rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
         head("Where it rests"); self.c_rest = QCheckBox("Rest in the taskbar until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
+        head("How visible it is while it works")
+        self.s_presence = QSlider(Qt.Orientation.Horizontal); self.s_presence.setRange(0, 4); self.s_presence.setPageStep(1); self.s_presence.setTickInterval(1)
+        self.s_presence.setStyleSheet("QSlider{min-height:26px;} QSlider::groove:horizontal{height:6px;background:#263244;border-radius:3px;}"
+                                      "QSlider::sub-page:horizontal{background:#7DD3FC;border-radius:3px;} QSlider::handle:horizontal{width:18px;margin:-7px 0;border-radius:9px;background:#EEF3F9;}")
+        sl.addWidget(self.s_presence)
+        self.l_presence = QLabel(""); self.l_presence.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_presence.setWordWrap(True); sl.addWidget(self.l_presence)
+        def presence_moved(v): self.l_presence.setText(FF_PRESENCE[max(0, min(4, int(v)))]); ff_save({"presence": int(v)})
+        self.s_presence.valueChanged.connect(presence_moved)
         head("Which AI handles harder commands"); self.g_model = QButtonGroup(self)
         for i, (label, mid) in enumerate(FF_MODELS):
             rb = QRadioButton(label); self.g_model.addButton(rb, i); rb.clicked.connect(self._save); sl.addWidget(rb)
@@ -966,6 +997,9 @@ class BubblePanel(QWidget):
         cfg = ff_load(); ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0])
         self.g_mode.button(1 if cfg.get("mode") == "ptt" else 0).setChecked(True); self.g_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
         self.c_dark.setChecked(str(cfg.get("bubble", "clear")).lower() == "dark"); self.c_ai.setChecked(bool(cfg.get("ai", True))); self.c_speak.setChecked(bool(cfg.get("speak", True))); self.c_rest.setChecked(cfg.get("rest") == "taskbar")
+        try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
+        except (TypeError, ValueError): lvl = 2
+        self.s_presence.blockSignals(True); self.s_presence.setValue(lvl); self.s_presence.blockSignals(False); self.l_presence.setText(FF_PRESENCE[lvl])
         self.e_key.setText(""); self.e_url.setText(cfg.get("brain_url", "")); self.e_model.setText(cfg.get("brain_model", "")); self._conn_note(cfg)
 
     def _key_mark(self, cfg):
@@ -1839,7 +1873,7 @@ class Magnifier(QWidget):
             zoom = msg.get("zoom"); zoom = max(1.2, min(15.0, float(zoom))) if zoom else None
             hold = max(0.3, min(30.0, float(msg.get("hold", 2.5))))
             self._ai = {"tx": tx, "ty": ty, "rect": rect, "zoom": zoom, "label": str(msg.get("label", ""))[:120],
-                        "color": color, "until": time.monotonic() + hold,
+                        "color": color, "until": time.monotonic() + hold, "boost": max(1.0, min(3.0, float(msg.get("boost", 1.0) or 1.0))),
                         "ripple": time.monotonic() if msg.get("ripple") else None}
             return {"ok": True}
         return {"ok": False, "reason": "unknown cmd"}
@@ -1884,7 +1918,8 @@ class Magnifier(QWidget):
         if a["zoom"]: tz = a["zoom"]
         elif a["rect"]: tz = min(dw * 0.6 / (a["rect"][2] - a["rect"][0]), dh * 0.6 / (a["rect"][3] - a["rect"][1]))  # fit the target in the lens
         else: tz = self.zoom
-        tz = max(1.3, min(6.0, tz))
+        boost = a.get("boost", 1.0)                                    # "show me" and "front and centre" look closer
+        tz = max(1.3, min(8.0 if boost > 1.0 else 6.0, tz * boost))
         if not self._ai_shown:
             home = self._ai_home(); self._ai_live = bool(self.live.create()); cx, cy = home or cursor_phys()   # the bubble leaves from its socket
             self._ai_bud = (time.monotonic(), float(cx), float(cy)) if home else None; self._ai_glass = False

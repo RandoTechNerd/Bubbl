@@ -120,6 +120,10 @@ sending it to a printer):
 - You are FreeFall, and FreeFall has its own modes and settings that are not on screen: basic mode and AI mode, mute, a voice
   setup, a dark or clear bubble, fast and slow mode, token usage, a microphone picker, screen brightness. Asked for any of
   these in whatever words, use own_command. Never say you have no such setting.
+- BREPcode (a CAD app where the model is code): when the header says its bridge is open, do everything there through the
+  brepcode tool, not by clicking in its editor. Read first (get_state), make the smallest edit that does the job
+  (set_param for a size, edit_code for a feature), check the build status that comes back, and if the model may be out of
+  view use fit or set_view. Say what changed in one plain sentence.
 - If you get stuck, stop and say what you need rather than guessing."""
 
 # FreeFall's own switches. A model cannot see these on screen, so it is told they exist and given a way to use them.
@@ -178,6 +182,15 @@ TOOLS = [
     {"name": "open_app", "description": "Start an app, or switch to it if it is already open, by name (e.g. 'Outlook', 'Chrome', 'Bambu Studio').",
      "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {"name": {"type": "string"}}}},
+    {"name": "brepcode", "description": "Work inside the BREPcode CAD app directly, without clicking: read its code and parameters, edit the code, turn a parameter, move the camera so the model is in view. "
+                                        "Use this whenever the job is in BREPcode and its app is open. action: get_state (code, parameters, build status; call it first), "
+                                        "edit_code (edits: exact find-and-replace pairs against the current code, then it rebuilds), set_code (code: a whole new model), "
+                                        "set_param (name, value: turn one named parameter), set_view (view: home, top, front, right, left, up, down, opposite), fit (frame the model), "
+                                        "catalog_find (text: a plain request such as 'a phone stand'; it puts a tested design on screen). After a change, read the build status in the answer: 'err' means it did not build.",
+     "input_schema": {"type": "object", "required": ["action"],
+                      "properties": {"action": {"type": "string", "enum": ["get_state", "edit_code", "set_code", "set_param", "set_view", "fit", "catalog_find"]},
+                                     "edits": {"type": "array", "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}}, "required": ["old", "new"]}},
+                                     "code": {"type": "string"}, "name": {"type": "string"}, "value": {}, "view": {"type": "string"}, "text": {"type": "string"}}}},
     {"name": "paste_screenshot", "description": "Take a picture of a window and paste it into the control that has the keyboard (a chat box, a document). Click the box first. 'of' is the window's name, or 'screen' for the whole screen.",
      "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["of"], "properties": {"of": {"type": "string"}}}},
@@ -234,8 +247,10 @@ def match(target, elements):
             continue
         if name == want:
             s = 1.0
-        elif name.startswith(want + " ") or want.startswith(name + " "):
-            s = 0.9
+        elif name.startswith(want + " ") or (len(name) >= 3 and want.startswith(name + " ")):
+            s = 0.9                               # a control called just "A" is not what "a new browser tab" asks for
+        elif len(want) >= 8 and " " in want and name.startswith(want):
+            s = 0.86                              # a web button whose title and small print run together: "Open in slicerOrcaSlicer"
         elif re.search(rf"\b{re.escape(want)}\b", name):
             s = 0.84
         else:
@@ -295,6 +310,8 @@ def _tool_to_action(name, args):
         return {"do": "click", "id": int(args["id"]), "risky": bool(args.get("risky"))}
     if name == "type_text":
         return {"do": "type", "text": str(args["text"])}
+    if name == "brepcode":
+        return {"do": "brep", **{k: args[k] for k in ("action", "edits", "code", "name", "value", "view", "text") if k in args}}
     if name == "paste_screenshot":
         return {"do": "shot", "of": str(args.get("of", "screen"))}
     if name == "press_keys":
@@ -407,7 +424,7 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot"):
             continue
         if s["do"] in ("click", "point") and s.get("id") not in ids:
             break

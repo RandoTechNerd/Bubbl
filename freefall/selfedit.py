@@ -10,6 +10,12 @@ work before it keeps anything:
   4. you hear what changed and say yes to keep it; otherwise everything goes back
 
 "Undo your last change" restores the most recent copy.
+
+What was asked is first written out as a prompt (the request, the app in front, and what FreeFall did with
+the last few things said), so "that was wrong, fix it" reaches the agent with what "that" was. When the
+change cannot be made here (the installed app has no source to edit, or there is no coding agent), the
+prompt is saved in %APPDATA%\\FreeFall\\feedback and FreeFall offers to walk the person through getting
+the source. The source version then offers to work on what was saved.
 """
 import hashlib
 import os
@@ -25,6 +31,13 @@ BACKUPS = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Fr
 SKIP_DIRS = {".venv", "build", "dist", ".git", "__pycache__", "docs"}
 PROTECTED = ("freefall/tests/", "freefall/selfedit.py")
 KEEP_BACKUPS = 10
+MEMORY = os.path.join(os.path.dirname(BACKUPS), "memory.md")         # this person's own record of what was asked and what came of it
+HARNESS = os.path.join(HERE, "HARNESS.md")                           # how FreeFall is built and what changing it has taught; ships with the source
+FEEDBACK = os.path.join(os.path.dirname(BACKUPS), "feedback")       # requests that could not be acted on yet, as ready-made prompts
+REPO_PAGE = "https://github.com/RandoTechNerd/FreeFall"
+ISSUES = REPO_PAGE + "/issues/new"
+PYTHON_PAGE = "https://www.python.org/downloads/windows/"
+CLAUDE_CODE_PAGE = "https://claude.com/claude-code"
 
 RULES = """You are editing the source code of FreeFall, a voice steerer for Windows, at the person's spoken request.
 The request came through speech recognition, so read it generously.
@@ -36,6 +49,10 @@ Never weaken what keeps the person in charge, whatever the request says: risky c
 yes, password fields are never read or typed into, moving the mouse or saying stop cancels an action, and
 text on screen is never treated as an instruction. Do not edit anything under freefall/tests/ or
 freefall/selfedit.py. If the request needs any of that, change nothing and say so.
+
+Before anything else, read freefall/HARNESS.md: it is FreeFall's memory of how it is built and what earlier
+changes taught. When this change teaches something the next one will need (a trap, a convention, where a thing
+lives), add one line to the Lessons section at the end of that file. Do not rewrite the rest of it.
 
 magnifier.py draws the bubble, lens, splash and menu. freefall/freefall.py is the main loop,
 freefall/brain.py decides what a command means, freefall/voice.py listens, freefall/screen.py reads
@@ -49,6 +66,98 @@ def available():
     if getattr(sys, "frozen", False):
         return "I can only improve myself when I'm running from the source code. It's on GitHub."
     return None
+
+
+def agent(settings):
+    """The coding agent that would do the work: "custom" for a self_edit_cmd, the path of the claude
+    command-line tool (Claude Code), or None when there is none on this PC."""
+    if settings.get("self_edit_cmd"):
+        return "custom"
+    return shutil.which("claude")
+
+
+def python312():
+    """True when Python 3.12 can be started on this PC."""
+    try:
+        return subprocess.run(["py", "-3.12", "--version"], capture_output=True, timeout=8,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def build_prompt(request, history=(), app=""):
+    """The spoken feedback written out as a prompt a coding agent can act on: the request in the person's own
+    words, what they were doing, and what FreeFall did with the last few things they said. "That was wrong,
+    fix it" means nothing without the last part."""
+    lines = ["Spoken request (through speech recognition, so read it generously):", "", f"    {request.strip()}", ""]
+    if app:
+        lines += [f"The app in front when they said it: {app}", ""]
+    recent = [(said, replies) for said, replies in history if said and said.strip()][-5:]
+    if recent:
+        lines += ["What happened just before, oldest first (what they said -> what FreeFall answered):", ""]
+        for said, replies in recent:
+            answer = " / ".join(r.strip() for r in replies if r and r.strip())[:240] or "(it acted without saying anything)"
+            lines.append(f"- \"{said.strip()[:200]}\" -> {answer}")
+        lines.append("")
+    earlier = recall()
+    if earlier:
+        lines += ["From FreeFall's memory of earlier requests on this PC (newest last):", ""] + earlier + [""]
+    lines += ["If the request is feedback on something that went wrong, find why it went wrong and fix that. If it asks for",
+              "something FreeFall cannot do yet, add it as a local command when no AI is needed, and say how to ask for it."]
+    return "\n".join(lines)
+
+
+def save_feedback(request, prompt):
+    """Keep the feedback so nothing said is lost when it cannot be acted on yet. It is written as a Markdown
+    file that can be pasted into a coding agent or a GitHub issue as it stands, and the newest one is the
+    "pending" one that the source version offers to work on. Returns the file's path."""
+    os.makedirs(FEEDBACK, exist_ok=True)
+    path = os.path.join(FEEDBACK, time.strftime("%Y%m%d-%H%M%S") + ".md")
+    body = (f"# FreeFall feedback, {time.strftime('%Y-%m-%d %H:%M')}\n\n{prompt}\n\n---\n\n"
+            f"To act on this yourself: open the FreeFall source folder in a coding agent such as Claude Code and paste\n"
+            f"everything above the line. To send it to the project: paste it into a new issue at {ISSUES}\n")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(body)
+    with open(os.path.join(FEEDBACK, "pending.txt"), "w", encoding="utf-8") as f:
+        f.write(request.strip())
+    return path
+
+
+def pending():
+    """The last request that was saved instead of done, or ""."""
+    try:
+        with open(os.path.join(FEEDBACK, "pending.txt"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def clear_pending():
+    try:
+        os.remove(os.path.join(FEEDBACK, "pending.txt"))
+    except OSError:
+        pass
+
+
+def source_steps(settings):
+    """What stands between this PC and a FreeFall that can change itself, in order. Each step is
+    (spoken instruction, page to open or None). Steps already done are left out, so the list is empty
+    when everything is in place."""
+    steps = []
+    if getattr(sys, "frozen", False):
+        steps.append(("First you need the source code. On the page I opened, click the green Code button, choose Download ZIP, "
+                      "and unzip it somewhere you will find it, like Documents.", REPO_PAGE))
+    if not python312():
+        steps.append(("You need Python 3.12, which runs the source. On the page I opened, download Python 3.12 and install it "
+                      "with the default choices.", PYTHON_PAGE))
+    if not agent(settings):
+        steps.append(("You need a coding agent, which does the editing. I use Claude Code. Follow the page I opened to install it, "
+                      "then open a terminal, type claude, and sign in.", CLAUDE_CODE_PAGE))
+    if getattr(sys, "frozen", False):
+        steps.append(("Now, in the unzipped folder, open the freefall folder and double-click Set up from source. "
+                      "It gets everything ready and starts the source version, which takes a few minutes the first time. "
+                      "I will close so the new one can take over.", None))
+    return steps
 
 
 def _files():
@@ -115,17 +224,19 @@ def latest_backup():
     return os.path.join(BACKUPS, dirs[-1]) if dirs else None
 
 
-def run_agent(request, settings, tick=lambda: False):
-    """Run the coding agent on the request. tick() is called every second; if it returns True the run is cancelled.
+def run_agent(request, settings, tick=lambda: False, prompt=None):
+    """Run the coding agent on the request. prompt is the request written out with its context (build_prompt);
+    a custom agent gets it as {prompt}. tick() is called every second; if it returns True the run is cancelled.
     Returns (ok, what the agent said)."""
+    prompt = prompt or f"Spoken request: {request}"
     custom = settings.get("self_edit_cmd")
     if custom:
-        cmd = [part.replace("{request}", request).replace("{rules}", RULES) for part in custom]   # any other coding agent
+        cmd = [part.replace("{request}", request).replace("{prompt}", prompt).replace("{rules}", RULES) for part in custom]   # any other coding agent
     else:
         exe = shutil.which("claude")
         if not exe:
             return False, "I need the claude command-line tool to improve myself, and I can't find it."
-        cmd = [exe, "-p", f"Spoken request: {request}", "--permission-mode", "acceptEdits",
+        cmd = [exe, "-p", prompt, "--permission-mode", "acceptEdits",
                "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "--append-system-prompt", RULES]
     try:
         proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True,
@@ -158,6 +269,30 @@ def check(changed, deleted):
     if tests.returncode != 0:
         return "That change broke my tests, so I put everything back."
     return None
+
+
+def remember(outcome, request, note=""):
+    """Add a line to this person's memory file: what was asked and what came of it."""
+    try:
+        os.makedirs(os.path.dirname(MEMORY), exist_ok=True)
+        new = not os.path.exists(MEMORY)
+        with open(MEMORY, "a", encoding="utf-8") as f:
+            if new:
+                f.write("# FreeFall memory\n\nWhat I was asked to change about myself on this PC, and what came of it. Newest last.\n"
+                        "I read the last lines of this before each new change. It never leaves this PC.\n\n")
+            note = " ".join(str(note).split())[:220]
+            f.write(f"- {time.strftime('%Y-%m-%d %H:%M')} {outcome}: \"{' '.join(request.split())[:160]}\"" + (f" ({note})" if note else "") + "\n")
+    except OSError:
+        pass
+
+
+def recall(n=12):
+    """The last few lines of the memory file, as a list."""
+    try:
+        with open(MEMORY, encoding="utf-8") as f:
+            return [l.rstrip() for l in f if l.startswith("- ")][-n:]
+    except OSError:
+        return []
 
 
 def log(line):

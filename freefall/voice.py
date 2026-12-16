@@ -17,6 +17,9 @@ FRAME = 480  # 30 ms
 WAKE = re.compile(r"^\W*(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*"
                   r"(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full|free[\s-]?foal|three[\s-]?fall|freefold|pre[\s-]?fall)\b[\s,.!?:]*",
                   re.I)
+# The name on its own ("FreeFall, dim my screen"). Only counts once the full phrase has been said in this run, so a room
+# that happens to mention free fall cannot start it.
+NAME = re.compile(r"^\W*(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full|free[\s-]?foal|three[\s-]?fall|freefold|pre[\s-]?fall)\b(?!\W*(?:settings?|faq|menu|help|setup)\b)[\s,.!?:]*", re.I)
 STOP = re.compile(r"^\W*(?:stop|cancel|abort|never ?mind|hold on|wait)\b", re.I)
 # A sentence that stops on one of these is not finished: wait for the rest instead of acting on half of it.
 UNFINISHED = re.compile(r"(?:\b(?:and|then|to|into|in|on|the|a|an|my|with|for|of|type|click|press|open|say|that|also|plus)|,)\W*$", re.I)
@@ -27,9 +30,10 @@ COMMANDISH = re.compile(r"^\W*(?:and |then |also |now |next |please )*(?:click|p
 YES = re.compile(r"^\W*(?:yes|yeah|yep|yup|confirm|do it|go ahead|sure|okay|ok)\b", re.I)
 
 
-def strip_wake(text):
-    """('click save', True) for 'Hey FreeFall, click Save.'; (text, False) when the wake phrase is missing."""
-    m = WAKE.match(text)
+def strip_wake(text, name=False):
+    """('click save', True) for 'Hey FreeFall, click Save.'; (text, False) when the wake phrase is missing.
+    With name=True, 'FreeFall, click Save' counts as well."""
+    m = WAKE.match(text) or (NAME.match(text) if name else None)
     if not m:
         return text.strip(), False
     return text[m.end():].strip(), True
@@ -146,6 +150,9 @@ class Listener(threading.Thread):
         self.busy = threading.Event()
         self.stop = threading.Event()
         self.muted = threading.Event()  # set while FreeFall itself is speaking
+        self.lost = False             # True while the microphone cannot be opened or has gone quiet; it keeps trying
+        self.problem = ""             # why, in the system's words
+        self.reopened = 0             # how many times the microphone has been opened again
         self._frames = queue.Queue()
 
     def _on_audio(self, indata, frames, t, status):
@@ -159,17 +166,42 @@ class Listener(threading.Thread):
             if self.off.is_set():
                 time.sleep(0.2)                   # switched right off: the microphone is closed, nothing is heard at all
                 continue
-            self._listen()
+            try:
+                self._listen()
+            except Exception as e:
+                # The microphone went away (unplugged, a headset switched off, the PC woke from sleep). Without this the
+                # thread would end and FreeFall would sit there deaf. Say so once, then keep trying until one is back.
+                self.problem = f"{type(e).__name__}: {e}"
+                if not self.lost:
+                    print(f"   (microphone lost: {self.problem}; trying again)")
+                self.lost = True
+            self.talking = False
+            if self.off.is_set():
+                continue
+            self.reopened += 1
+            try:
+                import sounddevice as sd
+                sd._terminate(); sd._initialize()      # look at the sound devices afresh, so a new default microphone is found
+            except Exception:
+                pass
+            time.sleep(1.0)
 
     def _listen(self):
         import sounddevice as sd
         with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio, device=getattr(self, "device", None)):
             floor, pre, buf, voiced, quiet, talking = 0.004, [], [], 0, 0, False
+            silent = 0
             while True:
                 try:
                     frame = self._frames.get(timeout=0.5)
+                    silent = 0
+                    if self.lost:
+                        self.lost = False; print("   (microphone back)")
                 except queue.Empty:
                     frame = None
+                    silent += 1
+                    if silent >= 8:               # four seconds with nothing at all from the microphone: the stream has died quietly
+                        raise OSError("the microphone stopped sending sound")
                 if self.off.is_set():
                     self.talking = False
                     while not self._frames.empty():
