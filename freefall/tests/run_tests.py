@@ -124,8 +124,9 @@ def live():
         check("takeover: moving the mouse cancels the click", "CLICK Cancel" not in read())
         check("takeover: it says something friendly", any(line in out for line in freefall.YIELD_LINES), out.strip()[-80:])
         # plug-in AI, end to end
-        url, _ = fake_ai([{"do": "click", "id": next(e["id"] for e in els if e["name"] == "Save"), "risky": False},
-                          {"do": "click", "id": next(e["id"] for e in els if e["name"] == "Settings"), "risky": False}])
+        seen_by_model = screen.read(hwnd, rich=True)     # a model is shown the fuller list, so its ids come from that
+        url, _ = fake_ai([{"do": "click", "id": next(e["id"] for e in seen_by_model if e["name"] == "Save" and e["role"] == "button"), "risky": False},
+                          {"do": "click", "id": next(e["id"] for e in seen_by_model if e["name"] == "Settings" and e["role"] == "button"), "risky": False}])
         before = read().count("CLICK")
         ff("--once", "save my work and then open the settings", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test")
         tail = read().splitlines()[-2:]
@@ -140,11 +141,8 @@ def live():
         ff("--once", "freefall faq"); time.sleep(0.4); names = " ".join(e["name"] for e in screen.read(screen.find_window("FreeFall Menu")))
         check("menu: FAQ page selected", "FAQ" in names)
         ff("--once", "close the menu"); time.sleep(0.5); check("menu: closes on request", screen.find_window("FreeFall Menu") is None)
-        u = __import__("ctypes").windll.user32; bx, by = hands.cursor()
-        zoomer.bubble("", "listening", ttl=20); time.sleep(0.6)
-        import ctypes
-        r = ctypes.wintypes.RECT(); u.GetWindowRect(ctypes.wintypes.HWND(screen.find_window("FreeFall Bubble")), ctypes.byref(r))
-        cx, cy = (r.left + r.right) // 2, r.bottom - int((r.bottom - r.top) * 62 / 250)
+        zoomer.bubble("", "listening", ttl=20); time.sleep(0.8)
+        cx, cy = zoomer.ping()["bubble"]             # the bubble can be anywhere the person dragged it
         hands.glide_to(cx, cy, 0.1); hands.click(); time.sleep(0.06); hands.click(); time.sleep(0.8)
         check("menu: opens on double-clicking the bubble", screen.find_window("FreeFall Menu") is not None)
         zoomer.panel_close()

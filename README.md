@@ -31,10 +31,48 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **press** control S | Any key or shortcut |
 | **scroll down** | Scrolls the window under the pointer |
 | save this **and then** open the settings | Longer requests go to an AI model that plans the steps |
+| **switch to** Chrome | Brings that app to the front |
+| **type** see you at five **into** Slack | Goes to that app, finds its message box and types |
+| **in** Notepad, **click** File | Runs the command in the app you name |
+| **what chats are in** Claude? | Reads the window and answers out loud |
+| **ask** Claude **to** summarise this page | Types the request into that app, then asks before sending |
+| open my email, read the latest from Sam **and draft a reply** | A bigger job: it works step by step and stops before sending |
+| minimize Chrome **and** search for bubble tea | Several plain instructions in one breath, done in order |
+| **make the bubble** dark / pink / clear | Changes how the bubble looks |
+| **read that back** | Reads out what is in the box you are typing in |
+| **remember that** my email is Gmail in Chrome | Keeps a note it uses on later jobs |
 | **stop** | Cancels whatever it is doing |
+| **improve yourself** so that... | Changes its own code (source version only, see below) |
 | FreeFall **settings** / FreeFall **FAQ** | Opens the bubble menu |
 
 Both **Hey FreeFall** and **OK FreeFall** wake it.
+
+It listens the way a person does:
+
+- **It waits for you to finish.** A pause of about a second ends a command, and a sentence that trails
+  off ("type hello into...") is held until you complete it.
+- **It keeps listening while it works.** Say "and then click Export" while it is busy and that runs next.
+  "Stop" still cancels.
+- **Follow-ups need no wake phrase.** For ten seconds after a command the bubble stays lavender and
+  takes the next instruction directly. Ordinary conversation in the room is ignored.
+
+## Bigger jobs
+
+Ask for something with several parts and FreeFall works through it in turns: look at the screen, act,
+look again. It can open apps, switch between them, wait for slow ones, read what is on the page and
+write text for you.
+
+- **It stops at the moments that matter.** Before anything that sends, posts, prints, pays, deletes or
+  starts a machine, it says what is about to happen and waits for your yes.
+- **Drafts stay drafts.** Asked to write a reply, it types it and tells you it is ready to review.
+- **It reads apps that don't describe themselves.** Where a program exposes no text (3D tools, slicers,
+  canvases), it falls back to the OCR built into Windows and can click what it reads.
+- **It checks its typing.** After typing it reads the box back, repairs a dropped first letter, and tells you
+  if the text still isn't right.
+- **You can teach it your setup.** "Remember that the print button in my slicer is called Print plate."
+
+How well a long job goes depends on the app and on the model you connect. Simple, well-labelled apps
+work best; expect to guide it through unusual ones.
 
 ## The bubble
 
@@ -43,7 +81,7 @@ target and opens into the lens, then comes home and rejoins.
 
 ![A small bubble budding off the main one](docs/budding.png)
 
-It shows how things are going: clear when resting, lavender when it heard you, amber while
+While you are talking, rings pulse out from it so you can see it is taking you in. It shows how things are going: clear when resting, lavender when it heard you, amber while
 working, a green hop when it worked, a red shake when it did not.
 
 ![The bubble in its different moods](docs/moods.png)
@@ -79,9 +117,10 @@ when you call it. And when FreeFall starts, a drop hits the screen:
 
 FreeFall has three doors, so nothing ties it to one company.
 
-**1. Claude (built in).** Pick Opus, Fable or Haiku in the bubble menu. With an Anthropic API key
-(`ANTHROPIC_API_KEY`) it works step by step, re-reading the screen after every action. Without a
-key it will use the `claude` command-line tool if you have it.
+**1. Claude (built in).** Pick Opus, Fable or Haiku in the bubble menu, and paste an Anthropic API key
+there (it is stored encrypted for your Windows account) or set `ANTHROPIC_API_KEY`. That is the fast
+path. Without a key it uses the `claude` command-line tool if you have it, which works but takes
+around 15 seconds a step.
 
 **2. Any model that speaks the OpenAI chat format.** That covers OpenAI, Gemini's compatible
 endpoint, OpenRouter, and local models through Ollama, LM Studio or llama.cpp:
@@ -102,6 +141,24 @@ risky clicks are refused because nobody is there to say yes.
 There is also a tiny local protocol for driving just the lens and bubble from your own programs.
 See [freefall/README.md](freefall/README.md).
 
+## Improve it by talking to it
+
+Run FreeFall from source and it can change its own code:
+
+> "Hey FreeFall, improve yourself so the bubble is a little bigger."
+
+A coding agent (the `claude` command-line tool by default; set `self_edit_cmd` in the settings file to
+use another) edits the files, and FreeFall checks the work before keeping anything:
+
+1. Every source file is copied aside first.
+2. The agent may not touch the tests or the self-improvement code itself.
+3. Every changed file must still be valid, and the logic tests must pass.
+4. It tells you what changed and waits for your **yes**. Anything else puts it all back.
+
+Then it restarts with the change. **"Undo your last change"** restores the previous copy. Whatever
+you ask, it will not weaken the things that keep you in charge (the risky-click pause, password
+privacy, the mouse takeover). A log of every change is kept in `%APPDATA%\FreeFall\self_edits.log`.
+
 ## Run from source
 
 ```powershell
@@ -118,6 +175,8 @@ py -3.12 -m venv .venv
 .venv\Scripts\python tests\run_tests.py --unit   # logic only, safe anywhere
 .venv\Scripts\python tests\run_tests.py          # also drives the real app against a test window
 ```
+
+`tests\voice_loop_check.py` plays a scripted conversation through the listening loop with no microphone.
 
 The full run starts the lens and a small test window, then clicks, types, grabs the mouse back,
 opens the menu and checks the animation frame rate. Keep your hands off the mouse for a minute.
@@ -147,8 +206,7 @@ milliseconds to understand, and "click Save" needs no AI at all.
 - Windows 10 (2004 or newer) and Windows 11 only.
 - Apps that draw their own interface (some games and 3D tools) expose few controls, so there is
   little for FreeFall to find. A vision fallback is on the list.
-- Planning through a plugged-in model works from one snapshot of the screen. Only the built-in
-  Claude path re-reads the screen between steps.
+- Long jobs across several apps are new. They work on well-labelled apps and need patience elsewhere.
 - The installer is not code-signed yet.
 
 ## License

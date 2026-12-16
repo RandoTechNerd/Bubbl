@@ -71,15 +71,25 @@ def scroll(notches):
 
 
 def type_text(text):
+    """Types as fast as Windows will take it: whole runs of characters go in as one batch."""
+    batch = []
+
+    def flush():
+        if batch:
+            _send(*batch)
+            batch.clear()
+            time.sleep(0.002)
     for ch in text:
         if ch == "\n":
-            press("enter")
+            flush(); press("enter")
             continue
         code = ord(ch)
         if code > 0xFFFF:
             continue
-        _send(_key(scan=code, flags=KEYEVENTF_UNICODE), _key(scan=code, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-        time.sleep(0.004)
+        batch.append(_key(scan=code, flags=KEYEVENTF_UNICODE)); batch.append(_key(scan=code, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+        if len(batch) >= 48:
+            flush()
+    flush()
 
 
 VK = {

@@ -14,7 +14,26 @@ def log(msg):
         f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
 
 
+STYLE = """
+QWidget { background:#06080C; color:#EEF3F9; font-family:'Segoe UI'; font-size:10.5pt; }
+QLabel#status { color:#8D9BB0; }
+QPushButton { background:#0D1118; border:1px solid #2A3550; border-radius:14px; padding:6px 14px; }
+QPushButton:hover { border-color:#7DD3FC; background:#121A26; }
+QPushButton:pressed { background:#1A2434; }
+QLineEdit { background:#0D1118; border:1px solid #2A3550; border-radius:12px; padding:8px 12px; selection-background-color:#7DD3FC; selection-color:#06080C; }
+QLineEdit:focus { border-color:#7DD3FC; }
+QCheckBox { spacing:9px; }
+QCheckBox::indicator { width:15px; height:15px; border-radius:5px; border:1.5px solid #7DD3FC; background:transparent; }
+QCheckBox::indicator:checked { background:#7DD3FC; }
+"""
+
 app = QApplication(sys.argv)
+app.setStyleSheet(STYLE)
+import os
+from PyQt6.QtGui import QIcon
+_icon = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bubble.png")
+if os.path.exists(_icon):
+    app.setWindowIcon(QIcon(_icon))
 w = QWidget()
 w.setWindowTitle("FreeFall Test Pad")
 w.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
@@ -22,6 +41,7 @@ grid = QGridLayout(w)
 grid.setContentsMargins(24, 24, 24, 24)
 grid.setSpacing(14)
 status = QLabel("Nothing clicked yet")
+status.setObjectName("status")
 grid.addWidget(status, 0, 0, 1, 3)
 for i, name in enumerate(["Save", "Save As", "Cancel", "Export", "Delete", "Settings"]):
     b = QPushButton(name)
@@ -39,5 +59,13 @@ grid.addWidget(cb, 4, 0)
 w.resize(520, 300)
 w.move(300, 250)
 w.show()
+try:
+    # Title bar in FreeFall's near-black too (Windows 11; older versions just ignore the colour and go dark).
+    import ctypes
+    hwnd = int(w.winId()); dwm = ctypes.windll.dwmapi
+    for attr, value in ((20, 1), (35, 0x000C0806), (36, 0x00F9F3EE)):     # dark mode, caption colour, caption text (colours are BGR)
+        dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ctypes.c_int(value)), 4)
+except Exception:
+    pass
 log("READY")
 sys.exit(app.exec())

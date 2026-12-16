@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 
-PORT = 47800
+PORT = int(os.environ.get("FREEFALL_PORT", 47800))   # the same variable moves OK Zoomer, so a test copy can run beside an installed one
 
 
 def _send(msg, timeout=0.3):

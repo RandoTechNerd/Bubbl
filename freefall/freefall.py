@@ -14,23 +14,58 @@ import math
 import os
 import random
 import re
+import subprocess
 import sys
 import time
 
 import brain
 import hands
 import screen
+import selfedit
 import zoomer
 
 # Written by the bubble menu (double-click the bubble). Shared with OK Zoomer.
 SETTINGS_FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "FreeFall", "settings.json")
 OUR_SETTINGS = re.compile(r"^(?:open |show |go to )?(?:the )?(?:free ?fall|bubble) (?:settings|menu)$|^settings$", re.I)
 OUR_FAQ = re.compile(r"^(?:open |show )?(?:the )?(?:free ?fall )?(?:faq|faqs|f a q|help)$|^what can (?:you|i) (?:do|say)$", re.I)
+OUR_SELF = re.compile(r"^(?:please )?(?:improve|update|change|teach|upgrade|fix|modify) yourself\b[\s,:]*(?:to |so (?:that )?)?(.*)$", re.I)
+OUR_UNDO = re.compile(r"^undo (?:that|your|the) (?:last )?(?:change|update|improvement|edit)?\s*$|^undo your last change$", re.I)
+OUR_REMEMBER = re.compile(r"^(?:please )?remember (?:that )?(.+)$", re.I)
+OUR_FORGET = re.compile(r"^(?:forget|clear|erase) (?:everything you remember(?:ed)?|your notes|what i told you)$", re.I)
+NOTES_FILE = os.path.join(os.path.dirname(SETTINGS_FILE), "notes.md")     # things you have told it about your apps
+OUR_READBACK = re.compile(r"^read (?:that|it|this|what i (?:wrote|typed|said)|my (?:message|draft|text))(?: back)?(?: to me)?$|^read (?:that |it )?back$", re.I)
+OUR_WINDOW = re.compile(r"^(minimi[sz]e|maximi[sz]e|restore|close) (?:the |my |this )?(.*?)(?: window| app)?$", re.I)
+OUR_SEARCH = re.compile(r"^(?:search|google|look up)(?: the web| online)?(?: for)? (.+)$", re.I)
+# "minimize Claude and search for bubble tea": split where the next words start a new instruction
+AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:click|press|hit|type|write|scroll|open|close|switch|go to|select|"
+                       r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
+OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bubble(?: colou?r)?(?: to| into)? (?:be )?(?:a )?(dark|clear|light|normal|see.?through|"
+                        r"blue|pink|purple|green|red|orange|yellow|gold|teal|white)(?: mode| colou?red?)?$|^(dark|light|clear) (?:mode )?bubble$|^bubble (dark|light|clear) mode$", re.I)
+QUESTION = re.compile(r"^(?:what|which|who|how many|how much|is there|are there|do i|did i|list|read|tell me|show me what)\b", re.I)
+VERB = r"(?:click|press|hit|tap|type|write|scroll|open|close|select|choose|find|read|list|tell|what|which|how|is|are|do)"
 OUR_CLOSE = re.compile(r"^close (?:the |that )?(?:menu|bubble|settings|faq|help)$", re.I)
 
 # Said when you grab the mouse mid-task and FreeFall backs off.
 YIELD_LINES = ["Do your thang.", "All yours, captain.", "You drive, I'll float.", "Hands off. Got it.", "Your mouse, your rules.",
-               "Take the wheel.", "Backing off the bubble way.", "I'll just float over here.", "Tag, you're it.", "Carry on, I'm only a bubble."]
+               "Take the wheel.", "Backing off the bubble way.", "I'll just float over here.", "Tag, you're it.", "Carry on, I'm only a bubble.", "Bubble out."]
+
+
+def unprotect(hexed):
+    """Read back a secret the bubble menu stored with Windows DPAPI (only this Windows account can)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    try:
+        raw = bytes.fromhex(hexed)
+        src = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char))); out = BLOB()
+        if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
+            return ""
+        data = ctypes.string_at(out.pbData, out.cbData); ctypes.windll.kernel32.LocalFree(out.pbData)
+        return data.decode("utf-8")
+    except (ValueError, OSError):
+        return ""
 
 
 def load_settings():
@@ -41,6 +76,7 @@ def load_settings():
         return {}
 
 
+FOLLOW_UP = 10.0   # seconds after a command during which the next one needs no wake phrase
 DWELL = 0.85  # seconds the lens sits on a target before the click, so you can say "stop" or move the mouse
 
 
@@ -49,11 +85,18 @@ class Steerer:
         self.args, self.listener, self.mouth = args, listener, mouth
         self.acted = False
         self.yielded = False
+        self.forced = None       # window a command named, for the length of that command
+        self.answer = None       # set while a yes/no is being waited for
+        self.restart = False     # set after a kept self-improvement
+        self.text_until = 0.0    # the bubble is showing words until this moment
+        self.last_click = 0.0    # when the last click happened, so a run of clicks goes quickly
 
     # ---- talking back
     def say(self, text, mood="heard"):
         print(f"   {text}")
-        zoomer.bubble(text, mood, ttl=6)
+        shown = max(4.0, min(14.0, len(text) / 11.0))      # long enough to read
+        self.text_until = time.monotonic() + shown          # the idle heartbeat leaves the words alone until then
+        zoomer.bubble(text, mood, ttl=shown + 12)
         if self.mouth and not self.args.quiet and load_settings().get("speak", True):
             self.mouth.say(text)
 
@@ -82,9 +125,16 @@ class Steerer:
             return True
         zoomer.bubble(f"{what}?  Say yes to confirm", "working", ttl=30)
         if self.listener:
-            self.say(f"{what}. Say yes to confirm.")
+            import queue
             from voice import YES
-            answer = self.listener.next(timeout=8) or ""
+            self.answer = queue.Queue()          # the main loop sees this and routes the next thing it hears here
+            try:
+                self.say(f"{what}. Say yes to confirm.", "working")
+                answer = self.answer.get(timeout=9)
+            except queue.Empty:
+                answer = ""
+            finally:
+                self.answer = None
             print(f"   heard: {answer!r}")
             return bool(YES.match(answer))
         try:
@@ -94,9 +144,200 @@ class Steerer:
 
     # ---- the window we act on
     def window(self):
+        if self.forced:
+            return self.forced            # the command named an app ("...in Claude"), so stay on it
         if self.args.window:
             return screen.find_window(self.args.window)
         return screen.foreground_window(behind=self.listener is None)
+
+    def header(self):
+        """What a model should know beyond the control list: which window this is and what else is open."""
+        hwnd = self.window()
+        others = [t for h, t in screen.list_windows() if h != hwnd][:8]
+        notes = ""
+        try:
+            with open(NOTES_FILE, encoding="utf-8") as f:
+                notes = "Notes (things the person has told you):\n" + f.read()[-2000:].strip() + "\n"
+        except OSError:
+            pass
+        return f"{notes}Active window: {screen.window_title(hwnd) if hwnd else 'none'}\nOther open windows: {', '.join(others) or 'none'}\n\n"
+
+    def open_app(self, name):
+        """Switch to an app if it is open, otherwise start it the way a person would: Start menu, type the name, Enter."""
+        if self.go_to(name):
+            return f"now in {screen.window_title(self.forced)}"
+        before = {h for h, _ in screen.list_windows()}
+        zoomer.bubble(f"Opening {name}", "working", ttl=30)
+        hands.press("win"); time.sleep(0.7); hands.type_text(name); time.sleep(1.3); hands.press("enter")
+        hwnd = None
+        for n in range(48):
+            time.sleep(0.25)
+            new = [h for h, _ in screen.list_windows() if h not in before]
+            hwnd = screen.match_window(name) or (new[0] if new and n > 6 else None)
+            if hwnd:
+                break
+        if not hwnd:
+            return "failed: nothing by that name opened"
+        time.sleep(0.8); screen.activate(hwnd); self.forced = hwnd
+        return f"opened {screen.window_title(hwnd)}"
+
+    def type_into_app(self, plain, text, send=False):
+        """Type into the main message box of the app self.forced points at. With send=True, ask first, then press Enter."""
+        elements = screen.read(self.forced)
+        box = screen.main_textbox(elements)
+        app = screen.window_title(self.forced)[:30]
+        if box is None:
+            self.say(f"I can't see anywhere to type in {app}.", "sad")
+            return
+        zoomer.bubble(plain, "heard", ttl=30)
+        for a in ({"do": "click", "id": box["id"], "risky": False}, {"do": "type", "text": text}):
+            if self.execute(a, elements).startswith(("cancelled", "failed")):
+                return
+        if send:
+            if self.confirm(f"Send that to {app}"):
+                hands.press("enter"); self.say("Sent.", "happy")
+            else:
+                self.say("Left it there for you, not sent.")
+            return
+        zoomer.bubble("", "happy", ttl=15)
+
+    def _app_then_text(self, rest):
+        """'claude to update the readme' -> ('claude', 'update the readme') when the first words name an open window."""
+        words = rest.split()
+        for n in (3, 2, 1):
+            if len(words) > n and screen.match_window(" ".join(words[:n])):
+                text = re.sub(r"^[\s:,]*(?:to |that |this |saying |say )?", "", " ".join(words[n:]), flags=re.I)
+                return " ".join(words[:n]), text
+        return None
+
+    def go_to(self, name):
+        """Switch to the open window someone named. Returns its handle, or None if nothing matches."""
+        hwnd = screen.match_window(name)
+        if hwnd:
+            screen.activate(hwnd)
+            time.sleep(0.25)
+            self.forced = hwnd
+        return hwnd
+
+    def route(self, plain):
+        """Commands that name an app: "switch to Claude", "type hello into Claude", "in Chrome, click Reload",
+        "what chats are in Claude". Switches to it, and returns what is left to do there (None when finished)."""
+        m = re.match(r"^(?:switch|go|change|jump|flip)(?: over| back)? to (?:the |my )?(.+?)(?: window| app)?$", plain, re.I) or \
+            re.match(r"^(?:bring up|focus(?: on)?|show me) (?:the |my )?(.+?)(?: window| app)?$", plain, re.I)
+        if m and self.go_to(m.group(1)):
+            self.say(f"Here's {screen.window_title(self.forced)[:40]}.", "happy")
+            return None
+        m = re.match(r"^(?:type|write|say|put|enter) (?:in|into|to|on|inside) (?:the |my )?(.+)$", plain, re.I)
+        hit = self._app_then_text(m.group(1)) if m else None
+        if hit and self.go_to(hit[0]):               # "type into Claude: update the readme"
+            self.type_into_app(plain, hit[1])
+            return None
+        m = re.match(r"^(?:tell|ask) (?:the |my )?(.+)$", plain, re.I)
+        hit = self._app_then_text(m.group(1)) if m else None
+        if hit and self.go_to(hit[0]):               # "ask Claude to update the readme": type it, then offer to send
+            self.type_into_app(plain, hit[1], send=True)
+            return None
+        m = re.match(r"^(?:type|write|enter|put|say) (.+?) (?:in|into|to|on|inside) (?:the |my )?(.+?)(?: window| app| box| field)?$", plain, re.I)
+        if m:
+            text, where = m.group(1), m.group(2)
+            if self.go_to(where):
+                self.type_into_app(plain, text)
+                return None
+            hwnd = self.window()
+            elements = screen.read(hwnd) if hwnd else []
+            el, score, _ = brain.match(where, [e for e in elements if e["role"] in ("edit", "document", "combobox")])
+            if el and score >= 0.8:          # a named field in the current window: "type bob into the name box"
+                zoomer.bubble(plain, "heard", ttl=30)
+                for a in ({"do": "click", "id": el["id"], "risky": False}, {"do": "type", "text": text}):
+                    if self.execute(a, elements).startswith(("cancelled", "failed")):
+                        return None
+                zoomer.bubble("", "happy", ttl=15)
+                return None
+            return plain                     # "type see you in an hour": the whole thing is the text
+        m = re.match(rf"^(?:in|on|inside|over in) (?:the |my )?(.+?),? ({VERB}\b.*)$", plain, re.I)
+        if m and self.go_to(m.group(1)):
+            return m.group(2)
+        m = re.match(rf"^({VERB}\b.*\S) (?:in|on|inside) (?:the |my )?([\w .-]{{2,30}}?)(?: window| app)?$", plain, re.I)
+        if m and self.go_to(m.group(2)):
+            return plain if QUESTION.match(plain) else m.group(1)   # a question keeps its wording for the model
+        return plain
+
+    def simple(self, part, hwnd=None):
+        """Can FreeFall carry out this instruction by itself, with no model? Returns (yes or no, the window it would leave us in)."""
+        hwnd = hwnd or self.window()
+        if OUR_SEARCH.match(part) or OUR_READBACK.match(part) or OUR_SETTINGS.match(part) or OUR_FAQ.match(part) or OUR_BUBBLE.match(part):
+            return True, hwnd
+        m = OUR_WINDOW.match(part)
+        if m:
+            return bool(m.group(2).strip() in ("", "it", "this", "that") or screen.match_window(m.group(2))), hwnd
+        m = re.match(r"^(?:switch|go|jump) (?:over |back )?to (?:the |my )?(.+?)(?: window| app)?$", part, re.I)
+        if m:
+            target = screen.match_window(m.group(1))
+            return bool(target), target or hwnd
+        if re.match(r"^(?:type|write|press|hit|scroll) ", part, re.I):
+            return True, hwnd
+        m = re.match(r"^(.*\S) (?:in|on|inside) (?:the |my )?([\w .-]{2,30}?)(?: window| app)?$", part, re.I)
+        if m and screen.match_window(m.group(2)):          # "click export in the test pad": judge it against that app
+            part, hwnd = m.group(1), screen.match_window(m.group(2))
+        return bool(hwnd) and brain.quick(part, screen.read(hwnd)) is not None, hwnd
+
+    def all_simple(self, parts):
+        hwnd = None
+        for part in parts:
+            ok, hwnd = self.simple(part, hwnd)     # each part is judged in the app the one before it left us in
+            if not ok:
+                return False
+        return True
+
+    def improve(self, request):
+        """Change FreeFall's own source at the person's request, check it, and keep it only on a yes."""
+        why_not = selfedit.available()
+        if why_not:
+            self.say(why_not, "sad")
+            return
+        if not request:
+            self.say("Tell me what to improve. For example: improve yourself so the bubble is bigger.")
+            return
+        print(f"   self-improvement: {request}")
+        backup = selfedit.snapshot()
+        zoomer.bubble(f"Working on myself: {request}", "working", ttl=120)
+        beat = [time.monotonic()]
+        def tick():
+            if time.monotonic() - beat[0] > 20:
+                beat[0] = time.monotonic(); zoomer.bubble(f"Working on myself: {request}", "working", ttl=120)
+            return self.stopped()
+        ok, said = selfedit.run_agent(request, load_settings(), tick)
+        changed, deleted = selfedit.changed_since(backup)
+        if not ok or not (changed or deleted):
+            selfedit.restore(backup)
+            self.say(said[:160] if said else "I couldn't make that change.", "sad" if not ok else "heard")
+            return
+        zoomer.bubble("Checking my work...", "working", ttl=120)
+        problem = selfedit.check(changed, deleted)
+        if problem:
+            selfedit.restore(backup)
+            selfedit.log(f"REJECTED {request!r}: {problem} files={changed + deleted}")
+            self.say(problem, "sad")
+            return
+        files = ", ".join(os.path.basename(f) for f in (changed + deleted)[:3])
+        print(f"   changed: {changed + deleted}\n   agent: {said[:300]}")
+        if not self.confirm(f"{said[:110] or 'Done'} ({files}). Keep it"):
+            selfedit.restore(backup)
+            self.say("Okay, I put it back.")
+            return
+        selfedit.log(f"KEPT {request!r}: {said[:200]} files={changed + deleted} backup={backup}")
+        self.say("Kept. Restarting so it takes effect.", "happy")
+        self.restart = True
+
+    def undo_improvement(self):
+        backup = selfedit.latest_backup()
+        if selfedit.available() or not backup:
+            self.say("There's nothing of mine to undo.", "heard")
+            return
+        n = selfedit.restore(backup)
+        selfedit.log(f"UNDO restored {n} file(s) from {backup}")
+        self.say("Put back. Restarting." if n else "Nothing had changed since then.", "happy" if n else "heard")
+        self.restart = bool(n)
 
     # ---- one action
     def execute(self, action, elements):
@@ -104,8 +345,19 @@ class Steerer:
         if self.stopped():
             return "cancelled by voice"
         if do == "say":
-            self.say(str(action.get("text", ""))[:200])
+            self.say(str(action.get("text", ""))[:320])
             return "ok"
+        if do == "wait":
+            time.sleep(max(0.2, min(5.0, float(action.get("seconds", 1)))))
+            return "waited"
+        if do == "confirm":
+            ok = self.confirm(str(action.get("question", "Go ahead"))[:140].rstrip("?. "))
+            return "confirmed: the person said yes" if ok else "cancelled: the person did not say yes"
+        if do == "open":
+            return self.open_app(str(action.get("name", "")))
+        if do == "window":
+            hwnd = self.go_to(str(action.get("title", "")))
+            return f"now in {screen.window_title(hwnd)}" if hwnd else "failed: no open window matches that"
         if do == "click":
             el = next((e for e in elements if e["id"] == action["id"]), None)
             if el is None:
@@ -118,7 +370,9 @@ class Steerer:
             print(f"   -> click {el['role']} \"{name}\"")
             zoomer.focus(rect=el["rect"], label=f"Clicking {name}", hold=DWELL + 12)
             hands.glide_to(cx, cy)
-            end = time.monotonic() + DWELL
+            quick_again = time.monotonic() - self.last_click < 3.0     # mid-job: the lens is already there, no need to linger
+            self.last_click = time.monotonic() + (0.3 if quick_again else DWELL)
+            end = time.monotonic() + (0.3 if quick_again else DWELL)
             while time.monotonic() < end:
                 time.sleep(0.03)
                 if self.stopped():
@@ -145,9 +399,24 @@ class Steerer:
             text = str(action["text"])
             print(f"   -> type {text!r}")
             zoomer.focus(x=mx, y=my, label=f"Typing: {text}", hold=1.2 + len(text) * 0.01)
-            if not self.args.dry_run:
-                hands.type_text(text)
+            if self.args.dry_run:
+                return "typed"
+            time.sleep(0.3)                           # a click needs a moment to put the cursor in the box, or the first letters are lost
+            hands.type_text(text)
             self.acted = True
+            # Check the work: read the box back and make sure what was asked for is really there.
+            time.sleep(0.2)
+            shown = screen.focused_text()
+            if shown and text not in shown and len(text) > 2:
+                for k in (1, 2, 3):                   # the usual slip: the box missed the first letter or two
+                    if shown.startswith(text[k:]):
+                        hands.press("home"); hands.type_text(text[:k]); hands.press("end")
+                        time.sleep(0.15)
+                        shown = screen.focused_text()
+                        break
+                if text not in shown:
+                    print(f"   (the box shows {shown[:60]!r})")
+                    return "typed, but the box does not show all of it: check before going on"
             return "typed"
         if do == "key":
             combo = str(action["combo"])
@@ -168,27 +437,116 @@ class Steerer:
         return "unknown action"
 
     # ---- one command
-    def handle(self, command):
+    def handle(self, command, keep_app=False):
         t0 = time.perf_counter()
         plain = command.strip().rstrip(".!?").strip()
+        plain = re.sub(r"^(?:(?:and|then|also|now|next|please|okay|ok)[\s,]+)+", "", plain, flags=re.I)   # "and then click..." is just "click..."
         self.yielded = False
+        if not keep_app:
+            self.forced = None      # each new command starts from whatever window is in front...
         for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, zoomer.panel_close)):
             if pattern.match(plain):
                 print(f"\n> {command}")
                 act()
                 return
+        m = OUR_SELF.match(plain)
+        if m:
+            print(f"\n> {command}")
+            self.improve(m.group(1).strip())
+            return
+        if OUR_UNDO.match(plain):
+            print(f"\n> {command}")
+            self.undo_improvement()
+            return
+        parts = [p.strip() for p in AND_SPLIT.split(plain) if p.strip()]
+        if len(parts) > 1 and self.all_simple(parts):
+            # Several plain instructions joined by "and": do them in order. (Anything subtler goes to the model whole.)
+            print(f"\n> {command}   ({len(parts)} parts)")
+            for n, part in enumerate(parts):
+                self.handle(part, keep_app=n > 0)   # ...but the parts of one sentence stay in the app the first one named
+                if self.yielded or self.stopped():
+                    break
+                time.sleep(0.4)
+            return
+        m = OUR_WINDOW.match(plain)
+        if m:
+            what = m.group(1).lower().replace("s", "z") if m.group(1).lower().startswith(("minimi", "maximi")) else m.group(1).lower()
+            name = m.group(2).strip()
+            hwnd = self.window() if name in ("", "it", "this", "that") else screen.match_window(name)
+            if hwnd:
+                print(f"\n> {command}")
+                title = screen.window_title(hwnd)[:30]
+                screen.window_action(hwnd, what)
+                self.say(f"{what.capitalize()}d {title}." if what.endswith("e") else f"{what.capitalize()}ed {title}.", "happy")
+                return
+        m = OUR_SEARCH.match(plain)
+        if m:
+            import urllib.parse
+            import webbrowser
+            print(f"\n> {command}")
+            webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote_plus(m.group(1).strip()))
+            self.say(f"Searching for {m.group(1).strip()[:60]}.", "happy")
+            return
+        m = OUR_BUBBLE.match(plain)
+        if m:
+            print(f"\n> {command}")
+            want = next(g for g in m.groups() if g).lower()
+            want = "clear" if want in ("light", "normal") or want.startswith("see") else want
+            cfg = load_settings(); cfg["bubble"] = want
+            os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+            self.say({"dark": "Dark bubble it is.", "clear": "Back to clear."}.get(want, f"{want.capitalize()} it is."), "happy")
+            return
+        m = OUR_REMEMBER.match(plain)
+        if m:
+            print(f"\n> {command}")
+            os.makedirs(os.path.dirname(NOTES_FILE), exist_ok=True)
+            with open(NOTES_FILE, "a", encoding="utf-8") as f:
+                f.write(f"- {m.group(1).strip()}\n")
+            self.say("Noted.", "happy")
+            return
+        if OUR_READBACK.match(plain):
+            print(f"\n> {command}")
+            text = " ".join(screen.focused_text().split())
+            if not text:
+                self.say("There's nothing in the box to read.", "heard")
+                return
+            print(f"   reading back {len(text)} characters")
+            shown = max(4.0, min(20.0, len(text) / 11.0))
+            self.text_until = time.monotonic() + shown
+            zoomer.bubble(text, "heard", ttl=shown + 12)
+            if self.mouth and load_settings().get("speak", True):
+                self.mouth.say(text[:1200])          # read back is always out loud when speech is on
+            return
+        if OUR_FORGET.match(plain):
+            print(f"\n> {command}")
+            if os.path.exists(NOTES_FILE):
+                os.remove(NOTES_FILE)
+            self.say("Forgotten.", "heard")
+            return
+        cfg = load_settings()
         if not self.args.model_given:
-            self.args.model = load_settings().get("model", brain.DEFAULT_MODEL)   # picked up per command
+            self.args.model = cfg.get("model", brain.DEFAULT_MODEL)   # picked up per command
+        if cfg.get("claude_key") and not os.environ.get("ANTHROPIC_API_KEY"):
+            key = unprotect(cfg["claude_key"])                        # set in the bubble menu
+            if key:
+                os.environ["ANTHROPIC_API_KEY"] = key
+        print(f"\n> {command}")
+        command = self.route(plain)     # deals with "switch to X", "type Y into X", "in X, ..."
+        if command is None:
+            return
         hwnd = self.window()
         if not hwnd:
-            self.say("I can't find that window.")
+            self.say("I can't find that window.", "sad")
             return
-        print(f"\n> {command}    [{screen.window_title(hwnd)[:60]}]")
-        zoomer.bubble(command, "heard", ttl=30)
-        elements = screen.read(hwnd)
+        print(f"   [{screen.window_title(hwnd)[:60]}]")
+        zoomer.bubble(plain, "heard", ttl=30)
+        asking = bool(QUESTION.match(command))
+        elements = screen.read(hwnd, rich=asking)     # a question needs the words on the page, not just the buttons
         t_read = time.perf_counter() - t0
         self.acted = False
-        actions = brain.quick(command, elements)
+        actions = None if asking else brain.quick(command, elements)
         if actions is not None:
             print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms, matched locally)")
             for a in actions:
@@ -206,29 +564,35 @@ class Steerer:
         if self.args.no_llm:
             self.say("I couldn't match that to anything on screen.", "sad")
             return
+        # Everything below is a job for a model: it looks, acts, and looks again until it is done.
+        observe = lambda: screen.read(self.window() or hwnd, rich=True)
+        progress = lambda n: zoomer.bubble(f"Thinking: {plain}" if n == 1 else f"Step {n}: {plain}", "working", ttl=240)
         other = self.args.brain_url or load_settings().get("brain_url")
+        said = None
         if other:
-            # Any OpenAI-compatible model plugged in as the brain (see README, "Plug in another AI").
+            # Any OpenAI-compatible model plugged in as the brain (see README, "Plug in any AI").
             cfg = load_settings()
             model = self.args.brain_model or cfg.get("brain_model", "")
             key = os.environ.get(self.args.brain_key_env or cfg.get("brain_key_env", "OPENAI_API_KEY"), "")
             print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms, asking {model or 'the plugged-in model'})")
-            zoomer.bubble(f"Thinking: {command}", "working", ttl=120)
-            self.run_plan(brain.plan_openai(command, elements, other, model, key), elements)
+            said = brain.run_loop(command, observe, self.execute, lambda prompt: brain.ask_openai(prompt, other, model, key), self.header, progress=progress)
+        else:
+            print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms, asking {self.args.model})")
+            progress(1)
+            try:
+                said = brain.run_api(command, observe, self.execute, model=self.args.model, header=self.header)
+            except Exception as e:  # no credentials, bad key, network: fall back unless we are mid-task
+                print(f"   (Claude API unavailable: {type(e).__name__}: {str(e)[:90]}; using the claude command-line tool, which is slower)")
+                if self.acted:
+                    self.say("I lost the connection partway through.", "sad")
+                    return
+                said = brain.run_loop(command, observe, self.execute, lambda prompt: brain.ask_cli(prompt, self.args.model), self.header, progress=progress)
+        if self.yielded:
             return
-        print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms, asking {self.args.model})")
-        zoomer.bubble(f"Thinking: {command}", "working", ttl=120)
-        try:
-            said = brain.run_api(command, lambda: screen.read(self.window() or hwnd), self.execute, model=self.args.model)
-            if not self.yielded:
-                self.say(said, "happy" if self.acted else "heard")
-            return
-        except Exception as e:  # no credentials, bad key, network: fall back unless we are mid-task
-            print(f"   (Claude API unavailable: {type(e).__name__}: {str(e)[:120]})")
-            if self.acted:
-                self.say("I lost the connection partway through.")
-                return
-        self.run_plan(brain.plan_cli(command, elements, model=self.args.model), elements)
+        if said is None:
+            self.say("I couldn't work that one out.", "sad")
+        else:
+            self.say(said, "happy" if self.acted and said != "Stopped." else "heard")
 
     def run_plan(self, plan, elements):
         if not plan:
@@ -286,50 +650,112 @@ def main():
                 zoomer.bubble_hide()
                 return
             s.handle(cmd)
+            if s.restart:
+                print("Restart FreeFall to use the change.")
+                zoomer.bubble_hide()
+                return
 
     import ctypes
+    import queue
+    import threading
     import winsound
     import voice
-    ctypes.windll.kernel32.CreateMutexW(None, False, "FreeFall.Steerer.Running")
+    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "FreeFall.Steerer.Running" + os.environ.get("FREEFALL_INSTANCE", ""))
     if ctypes.windll.kernel32.GetLastError() == 183:   # already running: one listener is plenty
         zoomer.bubble("Already here.", "heard", ttl=4)
         return
     print(f"Loading the speech model ({args.whisper})...")
-    listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=0xA3 if args.ptt else None)
+    listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=0xA3 if args.ptt else None, patience=float(saved.get("patience", 1.0)))
+    s = Steerer(args, listener, None)
+
+    def on_voice(started):
+        # The bubble shows the moment it is taking sound in (rings pulse out), unless it is busy showing something else.
+        if not listener.busy.is_set() and s.answer is None:
+            zoomer.bubble("", "hearing" if started else "heard", ttl=15)
+    listener.on_voice = on_voice
     listener.start()
-    s = Steerer(args, listener, voice.Mouth(listener))
     print('Listening. Hold Right Ctrl and speak.' if args.ptt else 'Listening. Say "Hey FreeFall, click Save".')
     print('Say "stop" while it is working to cancel, or just move the mouse. Ctrl+C quits.')
-    missed = 0
+
+    # Work happens on its own thread so the ears never close: you can add "and then..." or say "stop" while it is busy.
+    jobs = queue.Queue()
+    follow = [0.0]          # until this moment, a follow-up needs no wake phrase
+
+    def restart():
+        ctypes.windll.kernel32.CloseHandle(mutex)
+        zoomer._send({"cmd": "restart"})            # the lens reloads too, in case its file changed
+        time.sleep(1.5)
+        subprocess.Popen([sys.executable] + sys.argv, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+        os._exit(0)
+
+    def worker():
+        import comtypes
+        comtypes.CoInitialize()                      # screen reading and speech both use COM, on this thread
+        s.mouth = voice.Mouth(listener)
+        while True:
+            cmd = jobs.get()
+            listener.stop.clear()
+            try:
+                s.handle(cmd)
+            except Exception as e:
+                print(f"   (error: {type(e).__name__}: {e})")
+                zoomer.release()
+                zoomer.bubble("Something went wrong with that one.", "sad", ttl=8)
+            finally:
+                follow[0] = time.monotonic() + FOLLOW_UP
+                if jobs.empty():
+                    listener.busy.clear()
+                if s.restart:
+                    restart()
+
+    threading.Thread(target=worker, daemon=True).start()
+    missed, last_beat = 0, 0.0
     while True:
-        missed = 0 if zoomer.bubble("", "listening", ttl=15) else missed + 1   # idle: just the small clear bubble
-        if missed >= 2:
-            return   # OK Zoomer was closed (tray icon > Exit), so FreeFall goes too
-        heard = listener.next(timeout=8)   # the timeout doubles as the bubble's heartbeat
+        now = time.monotonic()
+        busy, attentive = listener.busy.is_set(), now < follow[0]
+        if not busy and now >= s.text_until and now - last_beat > 5:
+            last_beat = now                          # the bubble's heartbeat; lavender while it is still paying attention
+            missed = 0 if zoomer.bubble("", "heard" if attentive else "listening", ttl=15) else missed + 1
+            if missed >= 2:
+                return                               # OK Zoomer was closed (tray icon > Exit), so FreeFall goes too
+        heard = listener.next(timeout=1.0)
         if heard is None:
             continue
-        cmd, woke = (heard, True) if args.ptt else voice.strip_wake(heard)
-        if not woke:
+        if not heard:
+            last_beat = 0.0                          # just a noise: let the bubble relax again
             continue
-        if not cmd:
-            winsound.Beep(880, 70)
-            zoomer.bubble("Listening...", "heard", ttl=8)
-            cmd = listener.next(timeout=6) or ""
+        if s.answer is not None:
+            s.answer.put(heard)                      # a yes or no is being waited for
+            continue
+        cmd, woke = (heard, True) if args.ptt else voice.strip_wake(heard)
+        if not woke and (busy or attentive) and voice.COMMANDISH.match(heard):
+            cmd, woke = heard, True                  # a follow-up: no wake phrase needed
+        if not woke:
+            last_beat = 0.0                          # not for us: stop showing "hearing"
+            continue
+        # Don't act on half a sentence: if it trails off on "and", "into", a comma... wait for the rest.
+        while not busy and (not cmd or voice.UNFINISHED.search(cmd)):
+            if not cmd:
+                winsound.Beep(880, 70)
+            zoomer.bubble(f"{cmd} ..." if cmd else "Listening...", "heard", ttl=10)
+            more = listener.next(timeout=6)
+            if not more:
+                break
+            cmd = f"{cmd} {voice.strip_wake(more)[0]}".strip()
         cmd = cmd.strip()
-        if not cmd or voice.STOP.match(cmd):
+        if not cmd:
+            continue
+        if voice.STOP.match(cmd):
+            listener.stop.set()
             zoomer.release()
             continue
         if cmd.lower().rstrip(".!") in ("quit freefall", "exit freefall", "goodbye"):
-            s.say("Bye.")
+            zoomer.bubble("Bye.", "heard", ttl=3)
+            time.sleep(1.0)
             zoomer.bubble_hide()
             return
-        listener.stop.clear()
         listener.busy.set()
-        try:
-            s.handle(cmd)
-        finally:
-            listener.busy.clear()
-
+        jobs.put(cmd)
 
 if __name__ == "__main__":
     try:

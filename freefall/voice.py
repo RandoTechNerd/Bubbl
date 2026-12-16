@@ -18,6 +18,12 @@ WAKE = re.compile(r"^\W*(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*"
                   r"(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full|free[\s-]?foal|three[\s-]?fall|freefold|pre[\s-]?fall)\b[\s,.!?:]*",
                   re.I)
 STOP = re.compile(r"^\W*(?:stop|cancel|abort|never ?mind|hold on|wait)\b", re.I)
+# A sentence that stops on one of these is not finished: wait for the rest instead of acting on half of it.
+UNFINISHED = re.compile(r"(?:\b(?:and|then|to|into|in|on|the|a|an|my|with|for|of|type|click|press|open|say|that|also|plus)|,)\W*$", re.I)
+# While it is already working, or just after a command, speech that starts like this counts as the next instruction
+# without the wake phrase. Ordinary conversation in the room does not.
+COMMANDISH = re.compile(r"^\W*(?:and |then |also |now |next |please )*(?:click|press|hit|tap|type|write|scroll|open|close|switch|go|select|choose|"
+                        r"show|find|read|undo|save|copy|paste|search|improve)\b", re.I)   # questions still need the wake phrase
 YES = re.compile(r"^\W*(?:yes|yeah|yep|yup|confirm|do it|go ahead|sure|okay|ok)\b", re.I)
 
 
@@ -48,10 +54,12 @@ class Listener(threading.Thread):
     interrupt an action in progress without the wake phrase.
     """
 
-    def __init__(self, whisper, ptt_vk=None):
+    def __init__(self, whisper, ptt_vk=None, patience=1.0):
         super().__init__(daemon=True)
         self.whisper = whisper
         self.ptt_vk = ptt_vk          # hold this key to talk; None = always listening
+        self.patience = patience      # seconds of quiet that count as "finished talking"
+        self.on_voice = None          # called with True when speech starts and False when it stops, so the bubble can show it
         self.heard = queue.Queue()
         self.busy = threading.Event()
         self.stop = threading.Event()
@@ -77,7 +85,7 @@ class Listener(threading.Thread):
                 if self.ptt_vk is not None:
                     loud, end_after = self._held(), 1
                 else:
-                    loud, end_after = rms > max(0.012, floor * 3.5), 22  # ~650 ms of quiet ends an utterance
+                    loud, end_after = rms > max(0.012, floor * 3.5), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
                     if not talking:
                         floor = floor * 0.97 + rms * 0.03
                 if not talking:
@@ -85,15 +93,16 @@ class Listener(threading.Thread):
                     voiced = voiced + 1 if loud else 0
                     if voiced >= (1 if self.ptt_vk is not None else 3):
                         talking, buf, quiet = True, list(pre), 0
+                        if self.on_voice: self.on_voice(True)
                     continue
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
                 if quiet >= end_after or len(buf) > 500:  # 15 s cap
                     talking, voiced, pre = False, 0, []
-                    if len(buf) < 12:
-                        continue
-                    text = self.whisper.transcribe(np.concatenate(buf))
+                    text = self.whisper.transcribe(np.concatenate(buf)) if len(buf) >= 12 else ""
+                    if self.on_voice: self.on_voice(False)
                     if not text:
+                        self.heard.put("")      # a cough or a door: lets the app settle the bubble again
                         continue
                     if self.busy.is_set() and STOP.match(text):
                         self.stop.set()
