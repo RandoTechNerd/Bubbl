@@ -41,6 +41,17 @@ AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:cl
                        r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
 OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bubble(?: colou?r)?(?: to| into)? (?:be )?(?:a )?(dark|clear|light|normal|see.?through|"
                         r"blue|pink|purple|green|red|orange|yellow|gold|teal|white)(?: mode| colou?red?)?$|^(dark|light|clear) (?:mode )?bubble$|^bubble (dark|light|clear) mode$", re.I)
+OUR_SHOT = re.compile(r"^(?:take|grab|capture|save|snap) (?:a |an )?(?:screen ?shot|screen capture|picture of (?:the |my )?screen)(?: of (?:this|the|that|my) (window|screen|app))?$"
+                      r"|^screen ?shot(?: (?:this|the|that) (window|screen|app))?$", re.I)
+OUR_READ_SCREEN = re.compile(r"^(?:read|read out|read me) (?:the |my |this |what'?s on (?:the |my )?)?(?:screen|window|page)(?: out| aloud| to me| out loud)?$"
+                             r"|^what(?: does|'s| is) (?:on )?(?:the |my |this )?(?:screen|window|page)(?: say)?$", re.I)
+OUR_OPEN = re.compile(r"^(open|launch|start|run|go to|browse to|visit|pull up|bring up) (?:up )?(?:the |my |a )?(.+?)(?: app| website| site| page)?$", re.I)
+SITES = {"youtube": "https://www.youtube.com", "youtube music": "https://music.youtube.com", "gmail": "https://mail.google.com", "google": "https://www.google.com",
+         "google drive": "https://drive.google.com", "drive": "https://drive.google.com", "google maps": "https://maps.google.com", "maps": "https://maps.google.com",
+         "google calendar": "https://calendar.google.com", "calendar": "https://calendar.google.com", "github": "https://github.com", "reddit": "https://www.reddit.com",
+         "amazon": "https://www.amazon.com", "netflix": "https://www.netflix.com", "spotify": "https://open.spotify.com", "wikipedia": "https://www.wikipedia.org",
+         "claude": "https://claude.ai", "chatgpt": "https://chatgpt.com", "outlook": "https://outlook.live.com", "google docs": "https://docs.google.com",
+         "browser": "https://www.google.com", "web browser": "https://www.google.com", "internet": "https://www.google.com", "the web": "https://www.google.com"}
 QUESTION = re.compile(r"^(?:what|which|who|how many|how much|is there|are there|do i|did i|list|read|tell me|show me what)\b", re.I)
 VERB = r"(?:click|press|hit|tap|type|write|scroll|open|close|select|choose|find|read|list|tell|what|which|how|is|are|do)"
 OUR_CLOSE = re.compile(r"^close (?:the |that )?(?:menu|bubble|settings|faq|help)$", re.I)
@@ -224,7 +235,7 @@ class Steerer:
         "what chats are in Claude". Switches to it, and returns what is left to do there (None when finished)."""
         m = re.match(r"^(?:switch|go|change|jump|flip)(?: over| back)? to (?:the |my )?(.+?)(?: window| app)?$", plain, re.I) or \
             re.match(r"^(?:bring up|focus(?: on)?|show me) (?:the |my )?(.+?)(?: window| app)?$", plain, re.I)
-        if m and self.go_to(m.group(1)):
+        if m and not self.site_for(m.group(1)) and self.go_to(m.group(1)):      # "go to youtube.com" is a website, not a window
             self.say(f"Here's {screen.window_title(self.forced)[:40]}.", "happy")
             return None
         m = re.match(r"^(?:type|write|say|put|enter) (?:in|into|to|on|inside) (?:the |my )?(.+)$", plain, re.I)
@@ -262,11 +273,94 @@ class Steerer:
             return plain if QUESTION.match(plain) else m.group(1)   # a question keeps its wording for the model
         return plain
 
+    def site_for(self, name):
+        """A web address for a spoken name: a known site, or anything that already looks like an address."""
+        key = name.lower().strip()
+        if key in SITES:
+            return SITES[key]
+        squeezed = key.replace(" dot ", ".").replace(" ", "")
+        if re.match(r"^[a-z0-9-]+(\.[a-z0-9-]+)+(/\S*)?$", squeezed):
+            return "https://" + squeezed
+        return None
+
+    def open_thing(self, verb, name):
+        """"Open X": an app that is already open, a website, or an app to start. Returns True if it dealt with it."""
+        import webbrowser
+        going = verb.lower() in ("go to", "browse to", "visit")
+        url = self.site_for(name)
+        if name.lower().strip() in ("browser", "web browser", "internet", "the web"):
+            # "open the browser": use one that is already open, otherwise start the default one
+            for hwnd, title in screen.list_windows():
+                if title.endswith(("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera")):
+                    screen.activate(hwnd); self.forced = hwnd
+                    self.say("Here's your browser.", "happy")
+                    return True
+        elif not url and not going and self.go_to(name):
+            self.say(f"Here's {screen.window_title(self.forced)[:40]}.", "happy")
+            return True
+        if url:                                    # a website wins over a window that merely has the word in its title
+            if self.args.dry_run:
+                print(f"   would open {url}")
+            else:
+                webbrowser.open(url)
+            self.say(f"Opening {name}.", "happy")
+            return True
+        if going:
+            return False
+        result = self.open_app(name)
+        self.say(f"Opened {name}." if not result.startswith("failed") else f"I couldn't find {name}.", "happy" if not result.startswith("failed") else "sad")
+        return True
+
+    def screenshot(self, window_only):
+        """Save a picture of the screen (or just the active window) to Pictures\\FreeFall."""
+        from PIL import ImageGrab
+        folder = os.path.join(os.path.expanduser("~"), "Pictures", "FreeFall")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H.%M.%S.png"))
+        hwnd = self.window() if window_only else None
+        zoomer.release(); zoomer.bubble_hide(); time.sleep(0.35)          # keep the bubble out of the picture
+        try:
+            box = None
+            if hwnd:
+                l, t, r, b = screen._window_rect(hwnd); box = (max(0, l), max(0, t), r, b)
+            ImageGrab.grab(bbox=box, all_screens=box is None).save(path)
+        finally:
+            zoomer.bubble("", "listening", ttl=15)
+        print(f"   saved {path}")
+        self.say("Saved to Pictures, FreeFall folder.", "happy")
+        return path
+
+    def read_screen(self):
+        """Read out what the active window says: the text Windows knows about, or OCR when there is little of it."""
+        hwnd = self.window()
+        if not hwnd:
+            self.say("I can't find a window to read.", "sad")
+            return
+        zoomer.bubble("Reading...", "working", ttl=30)
+        lines = [e["name"] for e in screen.read(hwnd, rich=True) if e["role"] in ("text", "ocr", "document", "link", "listitem") and len(e["name"]) > 2]
+        if len(" ".join(lines)) < 80:                                    # hardly anything exposed: read the pixels
+            import ocr
+            lines = [l["text"] for l in ocr.read_rect(screen._window_rect(hwnd))]
+        text = " ".join(" ".join(lines).split())
+        if not text:
+            self.say("I can't make out any words there.", "sad")
+            return
+        print(f"   read {len(text)} characters from {screen.window_title(hwnd)[:40]}")
+        shown = max(5.0, min(20.0, len(text) / 11.0))
+        self.text_until = time.monotonic() + shown
+        zoomer.bubble(text, "heard", ttl=shown + 12)
+        if self.mouth and load_settings().get("speak", True):
+            self.mouth.say(text[:900])
+
     def simple(self, part, hwnd=None):
         """Can FreeFall carry out this instruction by itself, with no model? Returns (yes or no, the window it would leave us in)."""
         hwnd = hwnd or self.window()
-        if OUR_SEARCH.match(part) or OUR_READBACK.match(part) or OUR_SETTINGS.match(part) or OUR_FAQ.match(part) or OUR_BUBBLE.match(part):
+        if OUR_SEARCH.match(part) or OUR_READBACK.match(part) or OUR_SETTINGS.match(part) or OUR_FAQ.match(part) or OUR_BUBBLE.match(part) \
+                or OUR_SHOT.match(part) or OUR_READ_SCREEN.match(part):
             return True, hwnd
+        m = OUR_OPEN.match(part)
+        if m and (self.site_for(m.group(2)) or screen.match_window(m.group(2))):
+            return True, (None if self.site_for(m.group(2)) else screen.match_window(m.group(2))) or hwnd
         m = OUR_WINDOW.match(part)
         if m:
             return bool(m.group(2).strip() in ("", "it", "this", "that") or screen.match_window(m.group(2))), hwnd
@@ -487,6 +581,15 @@ class Steerer:
             webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote_plus(m.group(1).strip()))
             self.say(f"Searching for {m.group(1).strip()[:60]}.", "happy")
             return
+        m = OUR_SHOT.match(plain)
+        if m:
+            print(f"\n> {command}")
+            self.screenshot(window_only=any(g and g.lower() in ("window", "app") for g in m.groups()))
+            return
+        if OUR_READ_SCREEN.match(plain):
+            print(f"\n> {command}")
+            self.read_screen()
+            return
         m = OUR_BUBBLE.match(plain)
         if m:
             print(f"\n> {command}")
@@ -546,6 +649,10 @@ class Steerer:
         elements = screen.read(hwnd, rich=asking)     # a question needs the words on the page, not just the buttons
         t_read = time.perf_counter() - t0
         self.acted = False
+        m = OUR_OPEN.match(command)
+        if m and self.site_for(m.group(2)) and not any(e["name"].lower() == m.group(2).lower() for e in elements):
+            self.open_thing(m.group(1), m.group(2))     # "open YouTube Music" means the site, not a bookmark that says YouTube
+            return
         actions = None if asking else brain.quick(command, elements)
         if actions is not None:
             print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms, matched locally)")
@@ -560,6 +667,9 @@ class Steerer:
             return
         if re.match(r"^(?:open |show )?(?:the )?settings$", plain, re.I):
             zoomer.panel("settings")   # nothing called Settings on screen, so they mean ours
+            return
+        m = OUR_OPEN.match(command)
+        if m and self.open_thing(m.group(1), m.group(2)):   # no button by that name here: an open app, a website, or an app to start
             return
         if self.args.no_llm:
             self.say("I couldn't match that to anything on screen.", "sad")

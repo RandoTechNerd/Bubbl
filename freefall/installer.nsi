@@ -2,7 +2,7 @@
 ; Build:  makensis installer.nsi     (after PyInstaller has filled dist\FreeFall)
 Unicode true
 !define APP       "FreeFall"
-!define VERSION   "0.2.0"
+!define VERSION   "0.2.1"
 !define PUBLISHER "RandoTechNerd"
 !define SRC       "dist\FreeFall"
 !define UNKEY     "Software\Microsoft\Windows\CurrentVersion\Uninstall\FreeFall"

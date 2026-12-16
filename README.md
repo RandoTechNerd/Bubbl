@@ -39,6 +39,9 @@ card required; the speech model, about 140 MB, downloads the first time).
 | open my email, read the latest from Sam **and draft a reply** | A bigger job: it works step by step and stops before sending |
 | minimize Chrome **and** search for bubble tea | Several plain instructions in one breath, done in order |
 | **make the bubble** dark / pink / clear | Changes how the bubble looks |
+| **open** YouTube Music / **go to** github.com / **open** Notepad | Opens a website, switches to an open app, or starts one |
+| **take a screenshot** (of this window) | Saves it to Pictures\\FreeFall |
+| **read the screen** | Reads the active window aloud, using OCR when the app exposes no text |
 | **read that back** | Reads out what is in the box you are typing in |
 | **remember that** my email is Gmail in Chrome | Keeps a note it uses on later jobs |
 | **stop** | Cancels whatever it is doing |

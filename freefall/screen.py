@@ -110,7 +110,7 @@ def match_window(name):
         elif want in words: s = 0.9 - 0.001 * len(words)      # a whole word of the title; shorter titles win ties
         elif t.startswith(want) or t.endswith(want): s = 0.8
         elif len(want) >= 4 and want in t: s = 0.7
-        elif any(len(w) >= 4 and w in words for w in want.split()): s = 0.6      # "claude code" still finds the window titled "Claude"
+        elif len(want.split()[0]) >= 4 and want.split()[0] in words: s = 0.6     # "claude code" still finds the window titled "Claude"
         else: s = 0.0
         if s > score:
             best, score = hwnd, s
