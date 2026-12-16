@@ -5,6 +5,7 @@ test pad: it starts OK Zoomer and a small test window, moves the mouse and types
     python tests/run_tests.py --unit     part 1 only (safe to run anywhere)
 """
 import http.server
+import re
 import json
 import os
 import subprocess
@@ -16,6 +17,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(ROOT))      # magnifier.py lives one folder up
 
 import brain  # noqa: E402
 import hands  # noqa: E402
@@ -40,6 +42,13 @@ def fake_ai(reply_steps):
             seen.append(body)
             out = json.dumps({"choices": [{"message": {"content": "Here you go:\n" + json.dumps(reply_steps)}}]}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+
+        def do_GET(self):          # "which models do you have?", as every OpenAI-style server answers it
+            seen.append({"get": self.path, "auth": self.headers.get("Authorization", "")})
+            ok = self.headers.get("Authorization", "") != "Bearer wrong"
+            out = json.dumps({"data": [{"id": "test"}, {"id": "other-model"}]} if ok else {"error": "bad key"}).encode()
+            self.send_response(200 if ok else 401); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
 
         def log_message(self, *a):
@@ -97,6 +106,146 @@ def unit_source():
           and brain._parse_plan('[{"do":"read","start":0}]', []) == [{"do": "read", "start": 0}])
 
 
+def unit_show():
+    """Pointing things out, diagrams, and the keys for other screens: the parts that need no screen."""
+    import freefall
+    spot = lambda t: (freefall.OUR_SPOT.match(t) or [None, None])[1]
+    check("show: 'highlight the save button' names its target", spot("highlight the save button") == "save" and spot("where is export") == "export"
+          and spot("show me save and export") == "save and export")
+    check("show: 'clear the highlight' and 'close the diagram'", all(freefall.OUR_SPOT_CLEAR.match(t) for t in ("clear the highlight", "close the diagram", "clear that"))
+          and not freefall.OUR_SPOT_CLEAR.match("close the window"))
+    key = lambda t: next((combo for rx, combo, _ in freefall.OUR_SCREENS if rx.match(t)), None)
+    check("screens: cast is Windows+K", key("cast my screen") == "win+k" and key("connect to a wireless display") == "win+k" and hands.parse_combo("win+k") == [0x5B, ord("K")])
+    check("screens: move this to the other screen", key("move this to the other screen") == "win+shift+right" and key("send it to the left monitor") == "win+shift+left"
+          and key("extend my display") == "win+p" and key("move the file to the folder") is None)
+    check("screens: 'press windows k' is a key press", brain.quick("press windows k", []) == [{"do": "key", "combo": "windows k", "risky": False}])
+    els = [{"id": 0, "role": "button", "name": "Save", "rect": (0, 0, 10, 10), "value": ""}]
+    check("show: a model can point and draw", brain._tool_to_action("point_out", {"id": 0, "text": "Saves it"}) == {"do": "point", "id": 0, "text": "Saves it"}
+          and brain._tool_to_action("show_diagram", {"title": "T", "nodes": [{"id": "a", "label": "A", "note": ""}], "links": []})["do"] == "diagram"
+          and brain._parse_plan('[{"do":"point","id":0,"text":"x"},{"do":"diagram","title":"T","nodes":[{"id":"a","label":"A"}],"links":[]}]', els) is not None
+          and len(brain._parse_plan('[{"do":"point","id":7,"text":"x"}]', els)) == 0)
+    check("show: every tool the model is offered is wired up", all(brain._tool_to_action(t["name"], {"id": 0, "text": "", "combo": "a", "direction": "up", "notches": 1, "title": "", "how": "right",
+          "from_id": 0, "to_id": 0, "name": "", "seconds": 1, "question": "", "start": 0, "nodes": [], "links": [], "risky": False}) is not None for t in brain.TOOLS if t["name"] != "finish"))
+
+
+def unit_talk():
+    """Dictation words, topics, token sums and misheard app names: the parts that need no screen."""
+    import freefall, screen, topics
+    check("dictation: send, done, scratch and fix are commands, ordinary words are not",
+          all(rx.match(t) for rx, t in ((freefall.DICT_SEND, "send it"), (freefall.DICT_SEND, "okay send"), (freefall.DICT_DONE, "done"), (freefall.DICT_DONE, "stop dictating"),
+                                        (freefall.DICT_SCRATCH, "scratch that"), (freefall.DICT_FIX, "fix that"), (freefall.DICT_CLEAR, "start over")))
+          and not any(rx.match("send me the report when you are done") for rx in (freefall.DICT_SEND, freefall.DICT_DONE)))
+    check("names: 'Clod' is heard as Claude", screen.HEARD_AS.get("clod") == "claude" and screen.HEARD_AS.get("cloud") == "claude")
+    check("topics: one hundred, each with its icon file", len(topics.TOPICS) == 100 and all(os.path.exists(os.path.join(topics.ICONS, i + ".svg")) for _, i, _ in topics.TOPICS))
+    about = lambda t: (topics.topic_for(t) or [None])[0]
+    check("topics: requests find theirs", (about("open my email"), about("play some music"), about("what's the weather"), about("xyzzy")) == ("Email", "Music", "Weather", None))
+    check("tokens: 'token usage' and 'how much have I spent' ask for it", bool(freefall.OUR_USAGE.match("token usage")) and bool(freefall.OUR_USAGE.match("how much have i spent today"))
+          and not freefall.OUR_USAGE.match("use the token"))
+    check("tokens: cost comes from the model's price", freefall.PRICES["claude-opus-5-5"] == (4.0, 20.0) and freefall.money(0.018) == "1.8 cents" and freefall.money(2.5) == "$2.50")
+    check("speech: made-up endings are dropped, real words kept", voice.tidy("can you open my most recent email? We'll see you in the next video.") == "can you open my most recent email?"
+          and voice.tidy("Email. you.") == "Email." and voice.tidy("send it to you.") == "send it to you." and voice.tidy("click save") == "click save")
+    els2 = [{"id": 0, "role": "button", "name": "Save", "rect": (0, 0, 9, 9), "value": ""}, {"id": 0, "role": "edit", "name": "Notes", "rect": (0, 20, 9, 29), "value": ""}]
+    ids = {}; first = brain._keyed([dict(e) for e in els2], ids); later = brain._keyed([dict(els2[1], value="hi"), {"id": 0, "role": "button", "name": "OK", "rect": (5, 5, 8, 8), "value": ""}], ids)
+    delta = brain._changes(first, later)
+    check("speed: later looks send only what changed, with the same ids", [e["id"] for e in first] == [0, 1] and [e["id"] for e in later] == [1, 2]
+          and 'button "OK"' in delta and 'value="hi"' in delta and "Gone" in delta and brain._changes(first, first) == "Nothing on screen changed.")
+    check("keys: a pasted key says whose it is", [next((k[1] for k in __import__("magnifier").KEY_KINDS if key.startswith(k[0])), None) for key in ("sk-ant-abc", "sk-or-v1-abc", "AIzaSyabc", "sk-proj-abc", "gsk_abc")]
+          == ["Claude", "OpenRouter", "Google Gemini", "OpenAI", "Groq"])
+    # Any provider's key: checked against a stand-in server, with the settings file left alone.
+    url, seen = fake_ai([{"do": "say", "text": "ok"}]); saved = {}
+    real = (freefall.load_settings, freefall.save_settings, freefall.unprotect)
+    try:
+        freefall.save_settings = saved.update; freefall.unprotect = lambda hexed: hexed
+        freefall.load_settings = lambda: {"brain_url": url, "brain_model": "test", "brain_key": "sk-or-good"}
+        good = freefall.check_brain()
+        freefall.load_settings = lambda: {"brain_url": url, "brain_model": "", "brain_key": "sk-or-good"}
+        unnamed = freefall.check_brain()
+        freefall.load_settings = lambda: {"brain_url": url, "brain_model": "test", "brain_key": "wrong"}
+        bad = freefall.check_brain()
+        freefall.load_settings = lambda: {"brain_url": "http://127.0.0.1:9/v1", "brain_model": "test"}
+        dead = freefall.check_brain()
+        freefall.load_settings = lambda: {"brain_url": url, "brain_model": "test", "brain_key": "sk-or-good"}
+        sent = brain.ask_openai("hello", *freefall.other_brain())
+    finally:
+        freefall.load_settings, freefall.save_settings, freefall.unprotect = real
+    check("keys: another provider's key is sent to it and verified", good == (True, "test") and seen[0]["auth"] == "Bearer sk-or-good" and sent is not None, f"{good} {seen[:1]}")
+    check("keys: it says what is missing or wrong", unnamed[0] is False and "other-model" in unnamed[1] and bad == (False, "the key was not accepted") and dead == (False, "nothing answered at that address"), f"{unnamed} {bad} {dead}")
+    import mapper
+    key = lambda t: freefall.local_key(freefall.normalize(t))
+    check("local: politeness is stripped", freefall.normalize("Can you minimize this for me please?") == "minimize this" and freefall.normalize("OK so I want you to open notepad and type hello") == "open notepad and type hello")
+    check("local: everyday requests are just keys", (key("could you turn the volume up"), key("go back"), key("new tab"), key("copy that"), key("please close this tab now"), key("undo that for me"), key("show the desktop"))
+          == (("volumeup", 4), ("alt+left", 1), ("ctrl+t", 1), ("ctrl+c", 1), ("ctrl+w", 1), ("ctrl+z", 1), ("win+d", 1)) and key("what time is it") is None and key("copy the file to the folder") is None)
+    check("local: dictation is asked for in many ways", all(freefall.DICT_ASK.match(freefall.normalize(t)) for t in ("type in Declod for me", "I want to type something into Claude", "Can you put into cloud",
+          "I want you to transcribe what I'm saying into the quad chat box", "Enter the following text into the Cloud Prompt box")) and not freefall.DICT_ASK.match("type hello into claude"))
+    check("local: names are matched by sound", screen._bones("claude") == screen._bones("clod") == screen._bones("cloud") and screen._bones("claude") in screen._bones("declod"))
+    els3 = [{"id": n, "role": r, "name": nm, "rect": rc, "value": ""} for n, (r, nm, rc) in enumerate((("button", "Orders", (0, 0, 150, 90)), ("button", "Delete everything", (160, 0, 310, 90)),
+            ("button", "Save", (0, 100, 60, 130)), ("tab", "Open", (0, 140, 60, 170)), ("tab", "Closed", (70, 140, 130, 170)), ("header", "Order", (0, 180, 60, 200)), ("header", "Customer", (70, 180, 130, 200))))]
+    stops = [(s_["kind"], s_["name"]) for s_ in mapper._stops(els3)]; d = mapper.describe(els3)
+    check("map: tiles and tabs are visited, action buttons never", stops == [("tile", "Orders"), ("tab", "Open"), ("tab", "Closed")], str(stops))
+    check("map: columns are listed left to right", d["columns"] == [["Order", "Customer"]] and d["tabs"] == ["Open", "Closed"])
+    check("map: 'map this app' and 'click through all the tabs' ask for it", all(freefall.OUR_MAP.match(t) for t in ("map this app", "map outlook", "click through all the windows", "survey the test pad"))
+          and not freefall.OUR_MAP.match("click save"))
+    import numpy as np
+    rng = np.random.default_rng(1); sound = lambda parts: np.concatenate([rng.normal(0, lvl, int(sec * 16000)).astype(np.float32) for sec, lvl in parts])
+    said = sound([(0.9, 0.035), (0.75, 0.004), (1.4, 0.035)])
+    check("setup: the gate sits between the room and the voice", 0.004 * 3 < freefall.pick_gate(0.004, freefall.speech_level(said)) < freefall.speech_level(said) * 0.5)
+    check("setup: the wait is longer than your own pause", 0.7 < freefall.longest_pause(said, 0.016) < 0.8 and freefall.pick_patience(0.75) > 0.75 and freefall.pick_patience(5) == 2.2 and freefall.pick_patience(0.1) == 0.9)
+    check("setup: it learns how you say a name, not a different app", freefall.alias_for("Clod.", "Claude") == "clod" and freefall.alias_for("Claude.", "Claude") is None and freefall.alias_for("Outlook.", "Notepad") is None)
+    old_favs = list(freefall.FAVOURITES); freefall.FAVOURITES[:] = ["Claude", "Chrome", "Outlook"]
+    check("setup: an unclear name means an app you use", (freefall.favourite("cloud"), freefall.favourite("Declod"), freefall.favourite("crome"), freefall.favourite("save")) == ("Claude", "Claude", "Chrome", None))
+    freefall.FAVOURITES[:] = old_favs
+    check("setup: 'run setup' and 'open my email' are understood", bool(freefall.OUR_SETUP.match("run setup")) and bool(freefall.OUR_SETUP.match("calibrate my microphone")) and freefall.OUR_MINE.match("open my email").group(1) == "email")
+    tail = lambda t: (freefall.DICT_TAIL.match(t) or [None, None])[1]
+    check("dictation: 'send' at the end is obeyed, not typed", tail("Those would be two great additions. Send. Send the message.") == "Those would be two great additions."
+          and bool(freefall.DICT_SEND.match("Send the message")) and tail("I will send the report tomorrow.") is None and tail("Make sure you send.") is None)
+    check("send: mail and buying always ask, chats may send when you finish", all(freefall.CAREFUL_PLACES.search(t) for t in ("Mail - Me - Outlook", "Inbox - Gmail - Google Chrome", "Checkout - Amazon.com", "Your cart"))
+          and not any(freefall.CAREFUL_PLACES.search(t) for t in ("Claude", "Slack", "Untitled - Notepad")) and bool(freefall.CHAT_PLACES.search("Claude")) and bool(freefall.CHAT_PLACES.search("Prompt"))
+          and not freefall.CHAT_PLACES.search("Untitled - Notepad") and bool(freefall.DICT_HOLD.match("wait")) and bool(freefall.DICT_HOLD.match("not yet")))
+    grp = lambda t: freefall.OUR_BRIGHT.match(freefall.normalize(t))
+    check("brightness: dim, brighten and set are understood", all(grp(t) for t in ("dim my screen", "can you dim the computer screen", "set brightness to 70", "brighter", "full brightness"))
+          and grp("dim the screen to 40 percent").group(3) == "40" and not grp("dim the lights"))
+    check("microphone: listing and choosing by voice", bool(freefall.OUR_MICS.match("do you have a mic picker")) and freefall.OUR_MIC.match("use microphone two").group(1) == "two"
+          and freefall.OUR_MIC.match("use the headset microphone").group(2) == "headset" and freefall.NUMS["two"] == 2)
+    check("modes: basic and AI are switched by voice, and each brain has its colour", bool(freefall.OUR_BASIC.match("basic mode")) and bool(freefall.OUR_AI.match("turn the ai back on"))
+          and [freefall.brain_kind(c) for c in ({"ai": False, "claude_key": "x"}, {"claude_key": "x"}, {"brain_url": "https://api.openai.com/v1"}, {"brain_url": "http://localhost:11434/v1"})] == ["basic", "claude", "openai", "local"]
+          and len({freefall.BRAIN_TINT[k] for k in ("basic", "claude", "openai", "local")}) == 4)
+    import apps
+    check("apps: two hundred or so everyday apps are known by name", len(apps.APPS) >= 200 and apps.find("word") == ("Word", "winword") and apps.find("power point")[0] == "PowerPoint"
+          and apps.find("exel")[0] == "Excel" and apps.find("the calculator app")[0] == "Calculator" and apps.find("frobnicator") is None and apps.find("save") is None)
+    slide = lambda t: next((k for rx, k in freefall.OUR_SLIDES if rx.match(freefall.normalize(t))), None)
+    check("slides: a presentation is run by voice", (slide("next slide"), slide("can you go to the next slide please"), slide("previous slide"), slide("start the presentation"), slide("end the presentation"),
+          slide("last slide"), slide("first slide"), slide("black screen")) == ("right", "right", "left", "f5", "escape", "end", "home", "b") and freefall.OUR_SLIDE_N.match("go to slide 7").group(1) == "7")
+    check("slides: 'next' is no longer swallowed as filler", re.sub(r"^(?:(?:and|then|also|now|next(?=,)|please|okay|ok)[\\s,]+)+", "", "next slide") == "next slide")
+    dm = freefall.OUR_DRAW.match("draw three blue circles")
+    check("drawing: shapes, counts, colours and labels", dm.group(2) == "circle" and "three" in dm.group(1) and "blue" in dm.group(1) and freefall.OUR_DRAW.match("draw a big red triangle labelled warning").group(3) == "warning"
+          and bool(freefall.OUR_DRAW_OPEN.match("open the drawing")) and bool(freefall.OUR_DRAW_CHAIN.match("draw a diagram of hear, match, act and check")) and not freefall.OUR_DRAW.match("click the square button"))
+    check("models: a 3D model is asked of BREPcode", next(g for g in freefall.OUR_MODEL.match("make a phone stand in brepcode").groups() if g) == "phone stand"
+          and next(g for g in freefall.OUR_MODEL.match("3d model of a cable clip").groups() if g) == "cable clip" and not freefall.OUR_MODEL.match("make it bigger"))
+    check("key help: asking how to get a key is answered locally", all(freefall.OUR_KEYHELP.search(freefall.normalize(t)) for t in ("how do I get an API key", "where can I get a key", "I need an API key", "help me set up my Claude key"))
+          and not any(freefall.OUR_KEYHELP.search(freefall.normalize(t)) for t in ("press the windows key", "click save", "type hello", "what is on this page")))
+    tut = lambda t: ("show" if freefall.NO_CLICK.search(t) else "do") if freefall.TUTOR.search(t) else None
+    check("tutor mode: 'show me how' does it by default, and only shows when told not to click", (tut("show me how to export this"), tut("walk me through saving a copy"), tut("how do i change the font"),
+          tut("show me how to export but don't click anything"), tut("show me how to export without clicking"), tut("just show me how to do it, I'll do it myself"), tut("click save"), tut("show me what is on this page"))
+          == ("do", "do", "do", "show", "show", "show", None, None) and bool(freefall.OUR_KEYHELP.search("walk me through getting a claude key")))
+    mv = lambda t: (lambda m: m and (m.group(1), m.group(2), m.group(3)))(freefall.OUR_MOVE.match(freefall.normalize(t)))
+    check("windows: a window is moved to a named part of the screen", mv("drag this window to the left half") == ("", "left", None) and mv("move powerpoint to the top right") == ("powerpoint", "top", "right")
+          and mv("put the notepad window on the right side of the screen") == ("notepad", "right", None) and mv("click save") is None)
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as _d:
+        os.makedirs(os.path.join(_d, "Talks", "BREP and SDF")); open(os.path.join(_d, "Talks", "BREP and SDF", "BREP vs SDF shaders.pptx"), "w").close(); open(os.path.join(_d, "Talks", "notes on brep.txt"), "w").close()
+        check("folders and files: found by spoken name, the right kind of file", os.path.basename(freefall.find_place("talks", [_d]) or "") == "Talks"
+              and os.path.basename(freefall.find_place("brep", [_d], folders=False, exts=freefall.KINDS_OF_FILE["deck"]) or "") == "BREP vs SDF shaders.pptx"
+              and freefall.find_place("holiday photos", [_d]) is None and freefall.OUR_FILE.match("open the brep deck").group(2) == "deck"
+              and bool(freefall.OUR_HOME.match("open my documents")) and (freefall.OUR_FOLDER.match("open the talks folder").group(1) == "talks"))
+    check("pop-ups: only buttons that dismiss are ever pressed", all(freefall.DISMISS.match(t) for t in ("Not now", "No thanks", "Close", "Skip", "Got it", "Cancel", "Maybe later"))
+          and not any(freefall.DISMISS.match(t) for t in ("OK", "Yes", "Install update", "Don't save", "Delete", "Allow", "Accept", "No")) and bool(freefall.OUR_POPUP.match("close the popup")))
+    check("mute: only the wake phrase plus 'unmute' brings it back", all(freefall.OUR_UNMUTE.match(t) for t in ("unmute", "un-mute", "on mute", "unmute yourself", "wake up"))
+          and voice.strip_wake("OK FreeFall, unmute")[1] and voice.strip_wake("Hey FreeFall unmute")[1] and not voice.strip_wake("unmute")[1] and not freefall.OUR_UNMUTE.match("click delete"))
+    check("mute: 'mute' is FreeFall, 'mute the sound' is the PC", bool(freefall.OUR_MUTE.match("mute")) and bool(freefall.OUR_MUTE.match("stop listening")) and bool(freefall.OUR_UNMUTE.match("unmute"))
+          and freefall.local_key("mute the sound") == ("volumemute", 1) and freefall.local_key("mute") is None)
+    check("connection: 'are you connected' asks for a check", bool(freefall.OUR_LINK.match("are you connected")) and bool(freefall.OUR_LINK.match("test the connection")))
+
+
 def unit():
     print("Part 1: logic")
     w = voice.strip_wake
@@ -132,6 +281,8 @@ def unit():
     check("plug-in AI: it was sent the control list", bool(seen) and '"Save As"' in seen[0]["messages"][0]["content"])
     check("plug-in AI: dead server fails quietly", brain.plan_openai("x", els, "http://127.0.0.1:9/v1", "m") is None)
     unit_source()
+    unit_show()
+    unit_talk()
 
 
 # ------------------------------------------------------------------ part 2: the real thing
@@ -152,7 +303,7 @@ def live_source(screen):
     d = tempfile.mkdtemp(prefix="freefall_src_")
     page = os.path.join(d, "long.html")
     with open(page, "w", encoding="utf-8") as f:
-        f.write("<title>FreeFall Long Page</title><h1>Top of the page</h1>" + "".join(f"<p>Paragraph {n} of filler.</p>" for n in range(400))
+        f.write("<title>FreeFall Long Page</title><h1>Top of the page</h1>" + "".join(f"<p>Paragraph {n} of filler.</p>" for n in range(200))
                 + "<p>The bottom line says pineapple.</p>")
     pdf = os.path.join(d, "FreeFall Manual.pdf")
     make_pdf(pdf, [f"Page {n}.\nThe word on page {n} is walrus{n}." for n in range(1, 31)])
@@ -254,6 +405,23 @@ def live():
         ff("--once", "save my work and then open the settings", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test")
         tail = read().splitlines()[-2:]
         check("plug-in AI: two-step command carried out", read().count("CLICK") == before + 2 and "Save" in tail[0] and "Settings" in tail[1], str(tail))
+        # showing, not doing
+        before = read().count("CLICK")
+        out = ff("--once", "highlight save as", *pad_args); time.sleep(0.5)
+        check("show: 'highlight Save As' lights it up", bool((zoomer.ping() or {}).get("spot")) and "spotlight on Save As" in out, out.strip()[-80:])
+        ff("--once", "where is export and settings", *pad_args); time.sleep(0.5)
+        check("show: two things at once, nothing clicked", bool((zoomer.ping() or {}).get("spot")) and read().count("CLICK") == before)
+        ff("--once", "clear the highlight", *pad_args); time.sleep(0.6)
+        check("show: 'clear the highlight' puts the screen back", not (zoomer.ping() or {}).get("spot"))
+        url, _ = fake_ai({"steps": [{"do": "point", "id": next(e["id"] for e in seen_by_model if e["name"] == "Notes"), "text": "Type here first."},
+                                    {"do": "point", "id": next(e["id"] for e in seen_by_model if e["name"] == "Save" and e["role"] == "button"), "text": "Then press Save."}],
+                          "done": True, "say": "Two steps."})
+        ff("--once", "show me how to save a note", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test"); time.sleep(0.5)
+        check("show: a model walks through steps without clicking", bool((zoomer.ping() or {}).get("spot")) and read().count("CLICK") == before)
+        ok = zoomer.diagram("How it works", [{"id": "a", "label": "Hear"}, {"id": "b", "label": "Match"}, {"id": "c", "label": "Act"}], [["a", "b", ""], ["b", "c", "found"], ["c", "a", "again"]], ttl=8)
+        time.sleep(0.8); check("show: a diagram goes up", bool(ok and ok.get("ok")) and bool((zoomer.ping() or {}).get("spot")))
+        ff("--once", "click save", *pad_args); time.sleep(0.5)
+        check("show: acting clears what was being shown", not (zoomer.ping() or {}).get("spot") and read().count("CLICK") == before + 1)
         live_source(screen)
         # bubble, menu, splash
         check("bubble: shows", bool(zoomer.bubble("", "listening", ttl=20))); time.sleep(0.8)
@@ -268,8 +436,9 @@ def live():
         zoomer.bubble("", "listening", ttl=20); time.sleep(0.8)
         cx, cy = zoomer.ping()["bubble"]             # the bubble can be anywhere the person dragged it
         hands.glide_to(cx, cy, 0.1); hands.click(); time.sleep(0.06); hands.click(); time.sleep(0.8)
-        check("menu: opens on double-clicking the bubble", screen.find_window("FreeFall Menu") is not None)
-        zoomer.panel_close()
+        check("mute: double-clicking the bubble mutes it", freefall.load_settings().get("muted") is True)
+        hands.click(); time.sleep(0.06); hands.click(); time.sleep(0.8)
+        check("mute: and again brings it back", not freefall.load_settings().get("muted"))
         check("splash: plays", bool(zoomer.splash("FreeFall"))); time.sleep(1.7)
         # holding the zoom key takes the lens back
         el = next(e for e in els if e["name"] == "Save")

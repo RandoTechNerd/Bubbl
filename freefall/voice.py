@@ -35,16 +35,82 @@ def strip_wake(text):
     return text[m.end():].strip(), True
 
 
+# Words the recogniser makes up over silence at the end of a sentence. They are never something someone said to FreeFall.
+MADE_UP = re.compile(r"(?:\s*(?:we'?ll see you [^.!?]{0,40}|i'?ll see you (?:next|in the next)[^.!?]{0,30}|thanks?(?: you)?(?: so much)? for watching[^.!?]*"
+                     r"|(?:please )?(?:like and )?subscribe[^.!?]*|see you next time)[.!?]*\s*$)|(?:(?<=[.!?])\s+(?:you|people|bye|okay|so)[.!?]*\s*$)|(?:(?:\s*\.){2,}\s*$)", re.I)
+
+
+STRAY = re.compile(r"(?<=[.!?])\s+[a-z][a-z' ]{0,12}[.!?]*$")      # a few lower-case words tacked on after the sentence ended ("... into Claude. a lot")
+
+
+def tidy(text):
+    for _ in range(3):
+        text = STRAY.sub("", MADE_UP.sub("", text).strip()).strip()
+    return text
+
+
 class Whisper:
     def __init__(self, size="base.en"):
         from faster_whisper import WhisperModel
         self.model = WhisperModel(size, device="cpu", compute_type="int8")
+        self.prompt = "Hey FreeFall, type into Claude. OK FreeFall, click Save."     # what it expects to hear; the app names on screen are added as they change
         self.detail = False        # True: also keep each word with its timing and how sure the model was
         self.last = {}
+        self.lock = threading.Lock()     # one transcription at a time: the live preview must never hold up the real one for long
+        # A second, much smaller model just for the words shown while you are still talking: three times quicker, a little
+        # less exact. What FreeFall acts on always comes from the main model. Loaded in the background (it is fetched once,
+        # about 75 MB); until it is ready, or if it cannot be had, the main model does both jobs.
+        self.fast = None; self.fast_lock = threading.Lock()
+        # And a third, larger one for when the words themselves matter: text being dictated, or a request about to go to an AI.
+        # About three times slower than the main model and noticeably more exact. Fetched once (about 460 MB), in the background.
+        self.best = None; self.best_lock = threading.Lock()
+        if size != "tiny.en":
+            threading.Thread(target=self._load_fast, daemon=True).start()
+        if size in ("base.en", "tiny.en"):
+            threading.Thread(target=self._load_best, daemon=True).start()
+
+    def _load_best(self):
+        try:
+            from faster_whisper import WhisperModel
+            self.best = WhisperModel("small.en", device="cpu", compute_type="int8")
+        except Exception:
+            self.best = None
+
+    def careful(self, audio):
+        """The same sound again through the larger model. None if that model is not available."""
+        if self.best is None:
+            return None
+        with self.best_lock:
+            segments, _ = self.best.transcribe(audio, language="en", beam_size=1, vad_filter=False, condition_on_previous_text=False, without_timestamps=True,
+                                               initial_prompt=self.prompt)
+            return tidy(" ".join(seg.text.strip() for seg in segments).strip())
+
+    def _load_fast(self):
+        try:
+            from faster_whisper import WhisperModel
+            self.fast = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+        except Exception:
+            self.fast = None
+
+    def quick(self, audio):
+        """A fast first guess at what is being said, for showing while the person is still talking. None if busy."""
+        model, lock = (self.fast, self.fast_lock) if self.fast is not None else (self.model, self.lock)
+        if not lock.acquire(blocking=False):
+            return None
+        try:
+            segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False, condition_on_previous_text=False, without_timestamps=True,
+                                           initial_prompt=self.prompt)
+            return tidy(" ".join(seg.text.strip() for seg in segments).strip())
+        finally:
+            lock.release()
 
     def transcribe(self, audio):
+        with self.lock:
+            return tidy(self._transcribe(audio))
+
+    def _transcribe(self, audio):
         segments, _ = self.model.transcribe(audio, language="en", beam_size=1, vad_filter=False, condition_on_previous_text=False,
-                                            word_timestamps=self.detail, initial_prompt="Hey FreeFall, click Save. OK FreeFall, scroll down.")
+                                            word_timestamps=self.detail, initial_prompt=self.prompt)
         segments = list(segments)
         if self.detail:
             self.last = {"words": [{"w": w.word.strip(), "from": round(w.start, 2), "to": round(w.end, 2), "sure": round(w.probability, 2)}
@@ -65,7 +131,16 @@ class Listener(threading.Thread):
         self.whisper = whisper
         self.ptt_vk = ptt_vk          # hold this key to talk; None = always listening
         self.patience = patience      # seconds of quiet that count as "finished talking"
-        self.on_voice = None          # called with True when speech starts and False when it stops, so the bubble can show it
+        self.on_voice = None          # called with True when sound starts, "voice" once it has gone on long enough to be speech, False when it stops
+        self.on_level = None          # called with the loudness, 0..1, several times a second while sound is coming in
+        self.on_partial = None        # called with the words so far, while the person is still talking
+        self.talking = False          # True from the moment sound starts until that utterance has been turned into words
+        self.off = threading.Event()  # set: the microphone is closed and nothing is heard (mute, with "stop listening completely" on)
+        self.sounds = {}              # the last few things heard, with their sound, so one can be listened to again more carefully
+        self.marks = {}               # and when each began and ended (seconds, on the monotonic clock)
+        self.gate = 0.012             # sound quieter than this is never speech; the setup chat sets it for the room and the voice
+        self.floor = 0.004            # how loud the room is when nobody is talking, kept up to date
+        self._previewing = False
         self.on_utterance = None      # called with (text, audio, detail) for everything it transcribes, command or not
         self.heard = queue.Queue()
         self.busy = threading.Event()
@@ -80,11 +155,28 @@ class Listener(threading.Thread):
         return bool(ctypes.windll.user32.GetAsyncKeyState(self.ptt_vk) & 0x8000)
 
     def run(self):
+        while True:
+            if self.off.is_set():
+                time.sleep(0.2)                   # switched right off: the microphone is closed, nothing is heard at all
+                continue
+            self._listen()
+
+    def _listen(self):
         import sounddevice as sd
-        with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio):
+        with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio, device=getattr(self, "device", None)):
             floor, pre, buf, voiced, quiet, talking = 0.004, [], [], 0, 0, False
             while True:
-                frame = self._frames.get()
+                try:
+                    frame = self._frames.get(timeout=0.5)
+                except queue.Empty:
+                    frame = None
+                if self.off.is_set():
+                    self.talking = False
+                    while not self._frames.empty():
+                        self._frames.get_nowait()
+                    return                        # leaving this block closes the microphone
+                if frame is None:
+                    continue
                 if self.muted.is_set():
                     pre, buf, voiced, quiet, talking = [], [], 0, 0, False
                     continue
@@ -92,22 +184,46 @@ class Listener(threading.Thread):
                 if self.ptt_vk is not None:
                     loud, end_after = self._held(), 1
                 else:
-                    loud, end_after = rms > max(0.012, floor * 3.5), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
+                    loud, end_after = rms > max(self.gate, floor * 3.5), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
                     if not talking:
-                        floor = floor * 0.97 + rms * 0.03
+                        floor = floor * 0.97 + rms * 0.03; self.floor = floor
                 if not talking:
                     pre = (pre + [frame])[-10:]
                     voiced = voiced + 1 if loud else 0
                     if voiced >= (1 if self.ptt_vk is not None else 3):
                         talking, buf, quiet = True, list(pre), 0
+                        self.talking = True; began = time.monotonic() - 0.09; spoke = began
                         if self.on_voice: self.on_voice(True)
                     continue
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
+                if loud: spoke = time.monotonic()
+                if len(buf) % 2 == 0 and self.on_level:
+                    self.on_level(min(1.0, (rms / 0.09) ** 0.6))
+                if len(buf) == 22 and quiet < 4 and self.on_voice:      # about a third of a second of it, still going: a voice, not a cough or a door
+                    self.on_voice("voice")
+                if self.on_partial and len(buf) >= 17 and len(buf) % 6 == 0 and quiet < 6 and not self._previewing and hasattr(self.whisper, "quick"):
+                    # Show the words as they come: the first guess a fifth of a second in, then again as fast as the recogniser
+                    # can turn them round (it is asked every 0.18 s and skipped while still busy), on its own thread.
+                    self._previewing = True
+                    snap = np.concatenate(buf)
+
+                    def preview(audio=snap):
+                        try:
+                            text = self.whisper.quick(audio)
+                            if text and self.on_partial:
+                                self.on_partial(text)
+                        except Exception:
+                            pass
+                        finally:
+                            self._previewing = False
+                    threading.Thread(target=preview, daemon=True).start()
                 if quiet >= end_after or len(buf) > 500:  # 15 s cap
                     talking, voiced, pre = False, 0, []
-                    audio = np.concatenate(buf) if len(buf) >= 12 else None
+                    keep = len(buf) - max(0, quiet - 9)          # drop the silence that ended it (all but a quarter second): quicker, and
+                    audio = np.concatenate(buf[:keep]) if keep >= 12 else None   # silence is where the recogniser makes words up
                     text = self.whisper.transcribe(audio) if audio is not None else ""
+                    self.talking = False
                     if self.on_voice: self.on_voice(False)
                     if self.on_utterance and audio is not None:
                         try: self.on_utterance(text, audio, dict(getattr(self.whisper, "last", {}) or {}))
@@ -115,10 +231,18 @@ class Listener(threading.Thread):
                     if not text:
                         self.heard.put("")      # a cough or a door: lets the app settle the bubble again
                         continue
+                    self.sounds[text] = audio; self.marks[text] = (began, spoke)
+                    for old in list(self.sounds)[:-6]:
+                        del self.sounds[old]; self.marks.pop(old, None)
                     if self.busy.is_set() and STOP.match(text):
                         self.stop.set()
                     else:
                         self.heard.put(text)
+
+    def better(self, text):
+        """What was heard as `text`, listened to again with the larger model. None if it cannot be done."""
+        audio = self.sounds.get(text)
+        return self.whisper.careful(audio) if audio is not None and hasattr(self.whisper, "careful") else None
 
     def next(self, timeout=None):
         try:

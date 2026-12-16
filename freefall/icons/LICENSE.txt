@@ -1,0 +1,7 @@
+The icons in this folder are Material Symbols (Rounded, filled) by Google.
+https://github.com/google/material-design-icons
+
+Licensed under the Apache License, Version 2.0. You may obtain a copy of the License at
+http://www.apache.org/licenses/LICENSE-2.0
+
+They are used unmodified. FreeFall tints them when it draws them.

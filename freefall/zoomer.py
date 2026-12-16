@@ -6,6 +6,8 @@ import subprocess
 import sys
 import time
 
+tint = None      # the colour of the brain in use, (r, g, b): shown when it connects and while it is thinking
+topic = None     # name of the icon for what the current request is about (see topics.py); the bubble shows it until this is cleared
 PORT = int(os.environ.get("FREEFALL_PORT", 47800))   # the same variable moves OK Zoomer, so a test copy can run beside an installed one
 
 
@@ -30,10 +32,34 @@ def splash(label="FreeFall"):
     return _send({"cmd": "splash", "label": label})
 
 
-def bubble(text="", state="idle", ttl=15):
+def bubble(text="", state="idle", ttl=15, at=None, avoid=None):
     """FreeFall's home bubble. No text: a small clear bubble. Text: it stretches and tints dark to show it.
     ttl is seconds until it hides on its own, so a crashed steerer never leaves it on screen."""
-    return _send({"cmd": "bubble", "text": text, "state": state, "ttl": ttl})
+    msg = {"cmd": "bubble", "text": text, "state": state, "ttl": ttl}
+    if topic:
+        msg["icon"] = topic
+    if tint and state in ("thinking", "linked"):
+        msg["tint"] = [int(v) for v in tint]
+    if avoid is not None and text:
+        msg["avoid"] = [int(v) for v in avoid]     # a text box on screen that the words must not cover
+    if at is not None:
+        msg["at"] = [int(at[0]), int(at[1])]       # park the bubble at this spot on screen until bubble_home()
+    return _send(msg)
+
+
+def bubble_home():
+    """Send a parked bubble back to where it lives."""
+    return _send({"cmd": "bubble", "text": "", "state": "listening", "ttl": 15, "unpin": True})
+
+
+def level(v):
+    """How loud the microphone is right now, 0..1. Sent many times a second while someone is talking, so it does not wait for an answer."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.sendto(json.dumps({"cmd": "level", "v": round(float(v), 3)}).encode("utf-8"), ("127.0.0.1", PORT))
+        s.close()
+    except OSError:
+        pass
 
 
 def bubble_hide():
@@ -63,6 +89,37 @@ def focus(rect=None, x=None, y=None, label="", zoom=None, hold=2.5, color=None, 
     if ripple:
         msg["ripple"] = True
     return _send(msg)
+
+
+def spot(items, ttl=14, dim=0.62):
+    """Show, don't do: dim the screen and light up rectangles. items: [{"rect": [l, t, r, b], "text": "a few words", "n": step number or 0}]."""
+    return _send({"cmd": "spot", "items": [{"rect": [int(v) for v in i["rect"]], "text": str(i.get("text", "")), "n": int(i.get("n", 0))} for i in items][:8],
+                  "ttl": ttl, "dim": dim})
+
+
+def wrap(rect, label="", ttl=20):
+    """Wrap the bubble round a box on screen (raw pixels), with a few words on a tab above it. Clear it with spot_clear()."""
+    return _send({"cmd": "wrap", "rect": [int(v) for v in rect], "label": label, "ttl": ttl})
+
+
+def sketch(op="open", shapes=(), text="", ttl=600):
+    """The drawing bubble: a card of simple shapes that the lens keeps. op is open, add (shapes: [{"kind", "colour", "size", "label"}]),
+    label (text), undo, clear or close."""
+    return _send({"cmd": "sketch", "op": op, "shapes": list(shapes)[:12], "text": text, "ttl": ttl}, timeout=0.5)
+
+
+def showing():
+    """What the big overlay is showing right now: "sketch", "diagram", "spot", "cover" or ""."""
+    return (ping() or {}).get("showing", "")
+
+
+def spot_clear():
+    return _send({"cmd": "spot", "clear": True})
+
+
+def diagram(title, nodes, links=(), ttl=60):
+    """An explainer diagram on screen. nodes: [{"id", "label", "note"}], links: [[from id, to id, label]]. No links means steps in order."""
+    return _send({"cmd": "diagram", "title": title, "nodes": list(nodes)[:12], "links": [list(l) for l in links][:24], "ttl": ttl})
 
 
 def release():

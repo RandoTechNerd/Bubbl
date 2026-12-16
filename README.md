@@ -8,7 +8,28 @@ magnifying lens so you can see exactly what it is about to do, and clicks.
 
 > "Hey FreeFall, click Save As."
 
-![FreeFall zooming in on a button before clicking it](docs/hero.png)
+![Six real screenshots of FreeFall at work: the lens before a click, dictation, asking before Delete, mapping an app, tutor steps, and a fold-out coat hook in BREPcode. The bubble in the corner says what it is doing in each.](docs/overview.png)
+
+<details>
+<summary><b>See each screenshot full size</b></summary>
+
+| | |
+|---|---|
+| ![The lens zooming in on Save As before clicking it](docs/shot-click.png) | ![Dictating into a text box, with the words in the bubble](docs/shot-dictate.png) |
+| ![The lens on Delete while the bubble asks for a yes](docs/shot-ask.png) | ![An app being mapped tab by tab](docs/shot-map.png) |
+| ![Numbered tutor steps beside two buttons](docs/shot-tutor.png) | ![BREPcode showing a fold-out coat hook built from code](docs/shot-brepcode.png) |
+| ![The drawing bubble with simple shapes](docs/feature-draw.png) | ![An explainer diagram](docs/feature-diagram.png) |
+
+</details>
+
+**New in this version**
+
+- **Tutor mode.** "Show me how to export" lights up each step and does it for you. Add "don't click" and it only shows you.
+- **Windows.** "Drag this window to the left half", "move PowerPoint to the top right".
+- **Folders and files.** "Open the talks folder", "go into BREP and SDF", "open the budget spreadsheet".
+- **About 240 apps by name**, presentations ("start the slide show", "next slide"), a drawing bubble, and pop-ups closed for you.
+- **"How do I get an API key?"** opens the page and walks you through it. It never types or reads your key.
+- **Long replies scroll** inside the bubble, and several lines go into a chat as one message.
 
 Status: early (0.1.0). It works, it is tested, and it will have rough edges.
 
@@ -45,6 +66,13 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **read the screen** | Reads the active window aloud, using OCR when the app exposes no text |
 | **read this page** / **article** / **PDF** / **document** | Reads the whole thing from the source, not just the part on screen |
 | **double click** / **right click** Notes | The other kinds of click |
+| **highlight** Save / **where is** Export / **show me** Save **and** Export | Dims the screen and lights those up, each with a bubble beside it. Nothing is clicked |
+| **show me how to** export this | A numbered walk-through: each step lit up with a few words (needs a model) |
+| **draw a diagram of** how this works | An explainer diagram on screen: boxes and arrows (needs a model) |
+| **clear the highlight** / **close the diagram** | Puts the screen back |
+| **are you connected** / **test the connection** | Checks the AI model is really reachable and says which one |
+| **cast my screen** / **press Windows K** | Opens Cast to connect a wireless display |
+| **move this to the other screen** / **extend my display** | Sends the window to your other monitor, or opens the projection choices |
 | **drag** the file **to** the folder | Press on one thing, release on another |
 | **press** down **five times** | Repeats a key |
 | **fast mode** / **slow mode** | Barely pauses before clicking, or goes back to showing you each one first |
@@ -108,6 +136,62 @@ when you call it. And when FreeFall starts, a drop hits the screen:
 
 ![The opening splash](docs/splash-wake.png)
 
+What the bubble is telling you:
+
+- **A light fizz** of small bubbles rising through it: it hears a sound.
+- **Dark glass with a waveform** that follows your voice: it has picked up speech.
+- **It clouds over milky, goes dark and shows an icon:** what your request is about, from a hundred everyday topics
+  (mail, music, print, search and so on).
+- **Orange for a moment:** an AI model has just connected. Orange and moving: the model is thinking.
+- **Drag it** anywhere; it stretches like goo and wobbles to rest. **Right-click it** for quick changes: colour, fast
+  mode, rest in the taskbar, spoken replies, token use. **Double-click** for the full menu.
+
+**Dictation.** Say "type this into Claude" (or any app with a message box) and just talk. The bubble shows your words
+as you say them, then carries each phrase over to the box and leaves it there, for as long as you keep going. Say
+"send it", on its own or as the last sentence of what you dictate, and it sends. "Scratch that" takes the last phrase
+out, "fix that" has the model correct mishearings, "done" leaves it unsent.
+
+**Sending.** In a chat or prompt box, dictation sends by itself a few seconds after you finish a sentence; the bubble
+warns you first, and "wait" holds it. In mail, or anywhere to do with buying, it never sends by itself and always
+asks for a spoken yes, even when you say "send it".
+
+**Mute.** Double-click the bubble, or say "mute". It shows a crossed-out microphone and hears nothing except
+"Hey FreeFall, unmute". Double-click again to bring it back. The menu is on the right-click.
+
+**It shows it is hearing you.** Your words appear in the bubble while you are still speaking. After a request the
+conversation stays open for about 25 seconds, so follow-ups need no wake phrase; say "that's all" to close it. Both
+the stay-open behaviour and the fast lane below can be switched off from the right-click menu.
+
+**A one-minute setup, by voice.** On first run (or any time: say "run setup") FreeFall listens to the room, then to
+you, and sets how loud a sound has to be to count as speech. It hears how long you pause mid-sentence and waits a
+little longer than that before acting. It learns how your app names come out of the recogniser, which apps "my email"
+and "my browser" mean, and which apps you use most, so an unclear word like "cloud" is taken to mean Claude.
+
+**Three speech models, all on your PC.** A tiny one shows your words as you say them, the main one handles commands,
+and a larger one listens again when the exact words matter: dictated text, and anything about to go to an AI.
+
+**Local first.** Everyday requests never reach an AI: clicking and typing, window moves, opening apps, dictation, and
+about fifty things that are really just a key ("go back", "new tab", "copy that", "volume up", "show the desktop").
+Politeness is stripped ("can you ... for me please") and app names are matched by sound, so "cloud" still finds
+Claude. Only what is left goes to the model, and when it was heard without the wake phrase the model may decide
+it was not a request and stay silent.
+
+**Map an app.** Say "map this app" and FreeFall clicks through its tiles and tabs, saves a picture of each screen,
+and writes `map.md` listing the tiles, the tabs and every table's columns in order, in Pictures\FreeFall\maps. It
+uses no AI, sends nothing anywhere, types nothing, and never clicks a button that sounds like an action.
+
+**Fast lane.** With a Claude key, short plain requests go to the fastest model and longer ones to the model you
+chose. Each step after the first sends only what changed on screen, and the rest is cached.
+
+**Any provider's key.** Paste a key into the menu and FreeFall recognises whose it is: Claude (recommended, and the
+only one it is tested on), OpenAI, OpenRouter, Google Gemini, Groq or xAI. Other providers also need a model name;
+a model on your own PC needs only its address. FreeFall checks the connection and says if anything is wrong.
+
+**Token use.** Ask "token usage" or "how much have I spent", or turn on "Show token use after each answer" in the
+right-click menu. Costs are estimates from list prices. Simple commands use no tokens at all.
+
+The topic icons are Material Symbols by Google, under the Apache License 2.0 (`freefall/icons/LICENSE.txt`).
+
 ## You stay in charge
 
 - **Move the mouse and it backs off.** It lets go, floats home and says something like "Do your thang."
@@ -150,8 +234,9 @@ For hosted services put the key in an environment variable and name it with `--b
 `brain_model` and `brain_key_env`.
 
 **3. The other way round: let any AI agent use FreeFall as its hands.** `freefall/mcp_server.py`
-is a Model Context Protocol server with five tools: `read_screen`, `click`, `type_text`,
-`press_keys` and `scroll`. Every action still shows in the lens, the mouse still cancels it, and
+is a Model Context Protocol server with tools for seeing (`read_screen`, `read_page`), acting (`click`, `special_click` for right and
+double clicks, `drag`, `type_text`, `press_keys`, `scroll`) and showing (`highlight`, `clear_highlight`,
+`show_diagram`). Every action still shows in the lens, the mouse still cancels it, and
 risky clicks are refused because nobody is there to say yes.
 
 There is also a tiny local protocol for driving just the lens and bubble from your own programs.
@@ -159,7 +244,13 @@ See [freefall/README.md](freefall/README.md).
 
 ## Improve it by talking to it
 
-Run FreeFall from source and it can change its own code:
+Run FreeFall from source and it can change its own code. You need three things:
+
+1. **The source, not the installer.** Download or clone this repository and follow "Run from source" below.
+   The installed app refuses to edit itself, because there is no source there to edit.
+2. **A coding agent on your PC.** By default that is the `claude` command-line tool, signed in. To use a
+   different one, set `self_edit_cmd` in `%APPDATA%\FreeFall\settings.json`.
+3. **A microphone, or `--text` mode.** Then just ask:
 
 > "Hey FreeFall, improve yourself so the bubble is a little bigger."
 
@@ -240,6 +331,17 @@ milliseconds to understand, and "click Save" needs no AI at all.
   little for FreeFall to find. A vision fallback is on the list.
 - Long jobs across several apps are new. They work on well-labelled apps and need patience elsewhere.
 - The installer is not code-signed yet.
+
+## Contributing
+
+If you use FreeFall and make it better, please send the change back. Fixes, new local commands, app names it
+should know, and reports of things it misheard all help the next person, and many of the people this is built
+for cannot easily patch it themselves.
+
+- Open an issue for a bug or an idea, with what you said and what it did.
+- Open a pull request for a change. Run `python freefall/tests/run_tests.py --unit` first.
+- A change FreeFall made to itself ("improve yourself so...") is a normal change: review it, then send it.
+- Keep the things that keep people in charge: the pause before risky clicks, the mouse takeover, password privacy.
 
 ## License
 

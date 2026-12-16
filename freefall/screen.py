@@ -26,7 +26,7 @@ P_RECT, P_TYPE, P_NAME, P_ENABLED, P_PASSWORD, P_OFFSCREEN, P_VALUE = 30001, 300
 ROLES = {
     50000: "button", 50002: "checkbox", 50003: "combobox", 50004: "edit", 50005: "link",
     50007: "listitem", 50011: "menuitem", 50013: "radio", 50015: "slider", 50019: "tab",
-    50024: "treeitem", 50029: "dataitem", 50030: "document", 50031: "splitbutton",
+    50024: "treeitem", 50029: "dataitem", 50030: "document", 50031: "splitbutton", 50034: "header",
 }
 NAMELESS_OK = {"edit", "document", "combobox"}
 MAX_ELEMENTS = 300
@@ -109,11 +109,66 @@ def list_windows():
     return out
 
 
+# Names the speech recogniser gets wrong. Only tried when nothing on screen matches what it wrote.
+HEARD_AS = {"clod": "claude", "cloud": "claude", "claud": "claude", "clawed": "claude", "clawd": "claude", "clode": "claude", "klaud": "claude", "cloth": "claude",
+            "crome": "chrome", "krome": "chrome", "note pad": "notepad", "out look": "outlook", "bamboo": "bambu", "bamboo studio": "bambu studio"}
+
+
 def match_window(name):
     """The open window someone means by a spoken name ('claude', 'chrome', 'notepad'), or None."""
     want = "".join(ch for ch in name.lower() if ch.isalnum() or ch == " ").strip()
+    hit = _match_window(want)
+    if hit is None and want in HEARD_AS:
+        hit = _match_window(HEARD_AS[want])
+    return hit
+
+
+def _bones(word):
+    """A word boiled down to how it sounds: "claude", "clod", "cloud" and "declod" all come out much alike."""
+    w = "".join(ch for ch in word.lower() if ch.isalpha())
+    for a, b in (("ph", "f"), ("ck", "k"), ("qu", "k"), ("q", "k"), ("c", "k"), ("z", "s"), ("x", "ks"), ("w", "")):
+        w = w.replace(a, b)
+    out = ""
+    for ch in w:
+        if ch not in "aeiouyh" and (not out or out[-1] != ch):
+            out += ch
+    return out
+
+
+def guess_window(spoken):
+    """The open window a mangled name most likely meant ("Declod", "quad", "the cloud prompt" -> Claude), or None.
+    Each word said is compared, by sound, with the first word of every open window's title."""
+    import difflib
+    said = [w for w in "".join(ch if ch.isalnum() else " " for ch in spoken.lower()).split() if len(w) >= 3]
+    best, top, second = None, 0.0, 0.0
+    for hwnd, title in list_windows():
+        words = "".join(ch if ch.isalnum() else " " for ch in title.lower()).split()
+        names = {w for w in (words[:1] + words[-1:]) if len(w) >= 4}          # "Claude", or the "Chrome" in "... - Google Chrome"
+        score = 0.0
+        for name in names:
+            nb = _bones(name)
+            for w in said:
+                wb = _bones(w)
+                if len(nb) < 2 or len(wb) < 2:
+                    continue
+                s = max(difflib.SequenceMatcher(None, w, name).ratio(), difflib.SequenceMatcher(None, wb, nb).ratio() * 0.95, 0.86 if (len(nb) >= 3 and nb in wb) else 0.0)
+                score = max(score, s)
+        if score > top:
+            best, top, second = hwnd, score, top
+        elif score > second:
+            second = score
+    return best if top >= 0.72 and top - second >= 0.04 else None
+
+
+def _match_window(want):
+    return window_score(want)[0]
+
+
+def window_score(want):
+    """(window, how well its title fits the name: 1 exact, 0.9 a whole word, down to 0.6 for just the first word, 0 none)."""
+    want = "".join(ch for ch in want.lower() if ch.isalnum() or ch == " ").strip()
     if len(want) < 2:
-        return None
+        return None, 0.0
     best, score = None, 0.0
     for hwnd, title in list_windows():
         t = title.lower(); words = "".join(ch if ch.isalnum() else " " for ch in t).split()
@@ -125,7 +180,7 @@ def match_window(name):
         else: s = 0.0
         if s > score:
             best, score = hwnd, s
-    return best
+    return best, score
 
 
 def activate(hwnd):
@@ -228,7 +283,7 @@ def _read_one(hwnd, out, seen, rich=False):
             name = (el.CachedName or "").strip()
             if not name and role not in NAMELESS_OK:
                 continue
-            if role == "text" and (len(name) < 2 or sum(1 for e in out if e["role"] == "text") >= 220):
+            if role == "text" and (len(name) < 2 or sum(1 for e in out if e["role"] == "text") >= 90):
                 continue
             r = el.CachedBoundingRectangle
             rect = (r.left, r.top, r.right, r.bottom)
@@ -243,9 +298,36 @@ def _read_one(hwnd, out, seen, rich=False):
             value = ""
             if role in ("edit", "combobox"):
                 value = str(el.GetCachedPropertyValue(P_VALUE) or "")[:80]
-            out.append({"id": len(out), "role": role, "name": name[:320 if role == "text" else 80], "rect": rect, "value": value})
+            out.append({"id": len(out), "role": role, "name": name[:140 if role == "text" else 80], "rect": rect, "value": value})
         except comtypes.COMError:
             continue
+
+
+def _read_window(hwnd):
+    """The controls of one window, by itself."""
+    out, seen = [], set()
+    _read_one(hwnd, out, seen, False)
+    return out
+
+
+def popups(hwnd):
+    """Other windows the same program has open over this one: dialogs, prompts, "what's new" boxes. [(handle, title)]"""
+    pid = _pid(hwnd); order = _top_windows(); ml, mt, mr, mb = _window_rect(hwnd); out = []
+    mine = order.index(hwnd) if hwnd in order else len(order)
+    for i, h in enumerate(order):
+        if h == hwnd or _pid(h) != pid:
+            continue
+        l, t, r, b = _window_rect(h)
+        if r - l < 60 or b - t < 40:
+            continue
+        owned = _user32.GetWindow(wintypes.HWND(h), 4) == hwnd                       # GW_OWNER: a dialog this very window put up
+        dialog = _class(h) == "#32770"
+        # Otherwise it only counts if it sits in front of the window, inside it, and is clearly smaller: a second document
+        # window, a slide show, or a tool palette of the same program is not a pop-up, and must never be "dismissed".
+        small_on_top = i < mine and (r - l) * (b - t) < 0.5 * max(1, (mr - ml) * (mb - mt)) and ml <= (l + r) / 2 <= mr and mt <= (t + b) / 2 <= mb
+        if owned or dialog or small_on_top:
+            out.append((h, window_title(h)))
+    return out[:4]
 
 
 def read(hwnd, rich=False):

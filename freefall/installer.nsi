@@ -2,7 +2,7 @@
 ; Build:  makensis installer.nsi     (after PyInstaller has filled dist\FreeFall)
 Unicode true
 !define APP       "FreeFall"
-!define VERSION   "0.2.1"
+!define VERSION   "0.3.0"
 !define PUBLISHER "RandoTechNerd"
 !define SRC       "dist\FreeFall"
 !define UNKEY     "Software\Microsoft\Windows\CurrentVersion\Uninstall\FreeFall"
@@ -37,7 +37,10 @@ Section "Install"
   ; an older copy may be running (the steerer and its lens are the same exe): close it first
   nsExec::Exec 'taskkill /F /IM FreeFall.exe'
   Pop $0
-  Sleep 900
+  Sleep 1500
+  nsExec::Exec 'taskkill /F /IM FreeFall.exe'   ; once more: the lens restarts itself if only the steerer went first
+  Pop $0
+  Sleep 1500
 
   RMDir /r "$INSTDIR\_internal"
   SetOutPath "$INSTDIR"

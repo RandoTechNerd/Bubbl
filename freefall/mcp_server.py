@@ -56,6 +56,40 @@ def click(id: int) -> str:
 
 
 @mcp.tool()
+def special_click(id: int, how: str = "right") -> str:
+    """Right-click or double-click a control by id. how is "right" or "double"."""
+    return _steer.execute({"do": "click", "id": id, "risky": False, "how": "double" if how == "double" else "right"}, _last)
+
+
+@mcp.tool()
+def drag(from_id: int, to_id: int) -> str:
+    """Press on one control and release on another."""
+    return _steer.execute({"do": "drag", "from": from_id, "to": to_id}, _last)
+
+
+@mcp.tool()
+def highlight(id: int, text: str = "") -> str:
+    """Show the person a control without touching it: the screen dims, the control is lit, and a bubble beside it carries
+    your words. Call again to add numbered steps. clear_highlight removes them."""
+    return _steer.execute({"do": "point", "id": id, "text": text}, _last)
+
+
+@mcp.tool()
+def clear_highlight() -> str:
+    """Remove highlights or a diagram from the screen."""
+    _steer.points = []
+    zoomer.spot_clear()
+    return "cleared"
+
+
+@mcp.tool()
+def show_diagram(title: str, nodes: list[dict], links: list[list[str]] | None = None) -> str:
+    """An explainer diagram on the person's screen. nodes: [{"id", "label", "note"}]; links: [[from id, to id, label]].
+    No links means steps in order."""
+    return _steer.execute({"do": "diagram", "title": title, "nodes": nodes, "links": links or []}, _last)
+
+
+@mcp.tool()
 def type_text(text: str) -> str:
     """Type text into whatever has keyboard focus. Click a field first."""
     return _steer.execute({"do": "type", "text": text}, _last)

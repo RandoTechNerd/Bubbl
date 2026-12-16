@@ -86,26 +86,80 @@ def scroll(notches):
     _send(_mouse(MOUSEEVENTF_WHEEL, int(notches) * 120))
 
 
-def type_text(text):
-    """Types as fast as Windows will take it: whole runs of characters go in as one batch."""
-    batch = []
+SLOW_READERS = ("Notepad", "ApplicationFrameWindow", "Windows.UI.Core.CoreWindow", "WordPadClass", "OpusApp")   # window classes that need about 80 characters a second
 
-    def flush():
-        if batch:
-            _send(*batch)
-            batch.clear()
-            time.sleep(0.002)
+
+def _clip_text():
+    import win32clipboard as wc
+    try:
+        wc.OpenClipboard()
+        try: return wc.GetClipboardData(wc.CF_UNICODETEXT) if wc.IsClipboardFormatAvailable(wc.CF_UNICODETEXT) else None
+        finally: wc.CloseClipboard()
+    except Exception:
+        return None
+
+
+def _clip_set(fmt, data):
+    import win32clipboard as wc
+    for _ in range(6):                       # another program may hold the clipboard for a moment
+        try:
+            wc.OpenClipboard()
+            try: wc.EmptyClipboard(); wc.SetClipboardData(fmt, data); return True
+            finally: wc.CloseClipboard()
+        except Exception:
+            time.sleep(0.05)
+    return False
+
+
+def paste_text(text):
+    """Put text in with one paste, so a block of several lines arrives whole. (Typed line by line, each Enter would send a
+    chat message on its own.) Whatever text was on the clipboard before is put back afterwards."""
+    import win32clipboard as wc
+    before = _clip_text()
+    if not _clip_set(wc.CF_UNICODETEXT, text.replace("\r\n", "\n").replace("\n", "\r\n")):
+        return False
+    time.sleep(0.05); press("ctrl+v"); time.sleep(0.45)
+    if before is not None:
+        _clip_set(wc.CF_UNICODETEXT, before)
+    return True
+
+
+def paste_image(image):
+    """Paste a picture (a PIL image) into whatever has the keyboard: a chat box, a document, an email."""
+    import io as _io
+    import win32clipboard as wc
+    buf = _io.BytesIO(); image.convert("RGB").save(buf, "BMP")
+    if not _clip_set(wc.CF_DIB, buf.getvalue()[14:]):       # a clipboard picture is a BMP without its 14-byte file header
+        return False
+    time.sleep(0.05); press("ctrl+v"); time.sleep(0.8)
+    return True
+
+
+def type_text(text):
+    """Types the way a keyboard does: each character as the real key for it, with Shift where it needs it, about 300 a second.
+    (Sending characters as "packets" is quicker, but several apps, the Windows 11 Notepad among them, scramble them at speed.)
+    Characters with no key on this keyboard layout still go as packets, slowly enough to arrive intact."""
+    text = text.replace("\r\n", "\n")
+    if "\n" in text.strip("\n") and paste_text(text):        # several lines: one paste, never a string of Enters
+        return
+    scan = ctypes.windll.user32.VkKeyScanW
+    # Most apps take keys as fast as they come. A few are slow readers and drop letters unless given time.
+    name = ctypes.create_unicode_buffer(64); ctypes.windll.user32.GetClassNameW(ctypes.windll.user32.GetForegroundWindow(), name, 64)
+    gap = 0.012 if name.value in SLOW_READERS else 0.007 if name.value.startswith("Chrome_") else 0.004      # browsers and web-based apps drop letters at full speed
     for ch in text:
         if ch == "\n":
-            flush(); press("enter")
+            press("enter"); time.sleep(0.004)
             continue
         code = ord(ch)
         if code > 0xFFFF:
             continue
-        batch.append(_key(scan=code, flags=KEYEVENTF_UNICODE)); batch.append(_key(scan=code, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-        if len(batch) >= 48:
-            flush()
-    flush()
+        hit = scan(ctypes.c_wchar(ch)) & 0xFFFF
+        vk, mods = hit & 0xFF, (hit >> 8) & 0xFF
+        if hit != 0xFFFF and vk and mods in (0, 1):
+            keys = ([_key(vk=0x10)] if mods else []) + [_key(vk=vk), _key(vk=vk, flags=KEYEVENTF_KEYUP)] + ([_key(vk=0x10, flags=KEYEVENTF_KEYUP)] if mods else [])
+            _send(*keys); time.sleep(gap)
+        else:
+            _send(_key(scan=code, flags=KEYEVENTF_UNICODE), _key(scan=code, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)); time.sleep(0.012)
 
 
 VK = {
@@ -115,6 +169,8 @@ VK = {
     "pageup": 0x21, "pagedown": 0x22, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
 }
 VK.update({f"f{n}": 0x6F + n for n in range(1, 13)})
+VK.update({"volumeup": 0xAF, "volumedown": 0xAE, "volumemute": 0xAD, "playpause": 0xB3, "nexttrack": 0xB0, "prevtrack": 0xB1,
+           "plus": 0xBB, "minus": 0xBD, "printscreen": 0x2C, "insert": 0x2D})
 
 
 def parse_combo(combo):
