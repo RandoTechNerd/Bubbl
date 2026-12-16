@@ -43,6 +43,7 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **bring** Chrome **here** | Pulls a window onto the screen you are looking at (minimised and off-screen windows come back too) |
 | **take a screenshot** (of this window) | Saves it to Pictures\\FreeFall |
 | **read the screen** | Reads the active window aloud, using OCR when the app exposes no text |
+| **read this page** / **article** / **PDF** / **document** | Reads the whole thing from the source, not just the part on screen |
 | **double click** / **right click** Notes | The other kinds of click |
 | **drag** the file **to** the folder | Press on one thing, release on another |
 | **press** down **five times** | Repeats a key |
@@ -75,6 +76,10 @@ write text for you.
 - **Drafts stay drafts.** Asked to write a reply, it types it and tells you it is ready to review.
 - **It reads apps that don't describe themselves.** Where a program exposes no text (3D tools, slicers,
   canvases), it falls back to the OCR built into Windows and can click what it reads.
+- **It reads the source, not the screen, when it can.** A browser tab hands over its address and every word on the
+  page in about 50 milliseconds, including what is scrolled out of view. A PDF, Word document or text file is
+  traced back to the file on disk and read from there. So "what does this article say about pricing" or
+  "summarise this PDF" takes one look instead of scrolling a screenful at a time.
 - **It checks its typing.** After typing it reads the box back, repairs a dropped first letter, and tells you
   if the text still isn't right.
 - **You can teach it your setup.** "Remember that the print button in my slicer is called Print plate."
@@ -120,6 +125,9 @@ when you call it. And when FreeFall starts, a drop hits the screen:
   (the same information a screen reader uses).
 - Simple commands never leave your PC at all. Only when a command needs planning does the list of
   button names go to the AI model you chose.
+- When you ask about a page or document you have open, its text goes to that model too, along with the page's
+  address with everything after the "?" removed. Reading the page or file itself happens on your PC and makes
+  no network request. Password fields are never read.
 
 ## Plug in any AI
 
@@ -217,6 +225,7 @@ opens the menu and checks the animation frame rate. Keep your hands off the mous
 |---|---|---|
 | Ears | `freefall/voice.py` | Microphone, wake phrase, local Whisper speech recognition |
 | Eyes | `freefall/screen.py` | Reads the active window through Windows UI Automation |
+| Source | `freefall/source.py` | The page or file behind a window, read directly: browser tabs, PDFs, Word and text files |
 | Brain | `freefall/brain.py` | Instant local matching first, an AI model for the rest |
 | Hands | `freefall/hands.py` | Mouse and keyboard |
 | Face | `magnifier.py` | The lens, bubble, splash and menu (built on [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer)) |

@@ -13,6 +13,7 @@ from mcp.server.mcpserver import MCPServer
 
 import freefall
 import screen
+import source
 import zoomer
 
 mcp = MCPServer("freefall")
@@ -36,6 +37,16 @@ def read_screen(window: str = "") -> str:
     zoomer.ensure_running()
     _last = screen.read(hwnd)
     return f"Window: {screen.window_title(hwnd)}\n{screen.as_text(_last)}"
+
+
+@mcp.tool()
+def read_page(window: str = "", start: int = 0) -> str:
+    """The full text of the web page, PDF or document a window is showing, read from the source rather than the screen:
+    every word, including what is scrolled out of view. start is a character offset for long documents."""
+    hwnd = _window(window)
+    if not hwnd:
+        return "No such window."
+    return source.excerpt(source.behind(hwnd), start)
 
 
 @mcp.tool()
