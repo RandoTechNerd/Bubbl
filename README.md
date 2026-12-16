@@ -40,6 +40,7 @@ card required; the speech model, about 140 MB, downloads the first time).
 | minimize Chrome **and** search for bubble tea | Several plain instructions in one breath, done in order |
 | **make the bubble** dark / pink / clear | Changes how the bubble looks |
 | **open** YouTube Music / **go to** github.com / **open** Notepad | Opens a website, switches to an open app, or starts one |
+| **bring** Chrome **here** | Pulls a window onto the screen you are looking at (minimised and off-screen windows come back too) |
 | **take a screenshot** (of this window) | Saves it to Pictures\\FreeFall |
 | **read the screen** | Reads the active window aloud, using OCR when the app exposes no text |
 | **read that back** | Reads out what is in the box you are typing in |

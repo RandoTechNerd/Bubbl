@@ -52,12 +52,12 @@ def _pid(hwnd):
     return pid.value
 
 
-def _top_windows():
+def _top_windows(minimised=False):
     out = []
     proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     def cb(hwnd, _):
-        if _user32.IsWindowVisible(hwnd) and not _user32.IsIconic(hwnd):
+        if _user32.IsWindowVisible(hwnd) and (minimised or not _user32.IsIconic(hwnd)):
             out.append(int(hwnd))
         return True
 
@@ -91,7 +91,7 @@ OURS = ("FreeFall Bubble", "FreeFall Menu", "OKZoomerLive", "OK Zoomer Live Sett
 def list_windows():
     """Titles of the windows a person would call 'open', front to back."""
     out = []
-    for hwnd in _top_windows():
+    for hwnd in _top_windows(minimised=True):      # a minimised app is still "open" to the person asking for it
         t = window_title(hwnd)
         if t and t not in OURS and t not in [x[1] for x in out]:
             out.append((hwnd, t))
@@ -131,6 +131,38 @@ def activate(hwnd):
         _user32.SetForegroundWindow(wintypes.HWND(hwnd))
     finally:
         _user32.AttachThreadInput(mine, theirs, False)
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+def bring_here(hwnd, force=False):
+    """Make sure a window is actually on a screen the person can see. force=True moves it to the screen the mouse
+    is on even if it was fine where it was ("bring Chrome here"). Returns True if it had to move."""
+    if _user32.IsIconic(wintypes.HWND(hwnd)):
+        _user32.ShowWindow(wintypes.HWND(hwnd), 9)                     # SW_RESTORE
+    pt = wintypes.POINT(); _user32.GetCursorPos(ctypes.byref(pt))
+    _user32.MonitorFromPoint.restype = ctypes.c_void_p; _user32.MonitorFromWindow.restype = ctypes.c_void_p
+    here = _user32.MonitorFromPoint(pt, 2)                             # nearest monitor to the mouse
+    info = _MONITORINFO(); info.cbSize = ctypes.sizeof(_MONITORINFO)
+    _user32.GetMonitorInfoW(ctypes.c_void_p(here), ctypes.byref(info))
+    wl, wt, wr, wb = info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom
+    l, t, r, b = _window_rect(hwnd)
+    seen = max(0, min(r, wr) - max(l, wl)) * max(0, min(b, wb) - max(t, wt))       # how much of it is on this screen
+    elsewhere = _user32.MonitorFromWindow(wintypes.HWND(hwnd), 2) != here
+    lost = seen < 0.25 * max(1, (r - l) * (b - t)) and _user32.MonitorFromWindow(wintypes.HWND(hwnd), 0) is None   # off every screen
+    if not (lost or (force and (elsewhere or seen < 0.6 * max(1, (r - l) * (b - t))))):
+        return False
+    was_max = bool(_user32.IsZoomed(wintypes.HWND(hwnd)))
+    if was_max:
+        _user32.ShowWindow(wintypes.HWND(hwnd), 9)
+        l, t, r, b = _window_rect(hwnd)
+    w, h = min(r - l, wr - wl), min(b - t, wb - wt)
+    _user32.SetWindowPos(wintypes.HWND(hwnd), None, wl + (wr - wl - w) // 2, wt + (wb - wt - h) // 2, w, h, 0x0004 | 0x0010)   # centred on this screen
+    if was_max:
+        _user32.ShowWindow(wintypes.HWND(hwnd), 3)
+    return True
 
 
 def window_action(hwnd, what):

@@ -221,10 +221,12 @@ class Steerer:
                 return " ".join(words[:n]), text
         return None
 
-    def go_to(self, name):
-        """Switch to the open window someone named. Returns its handle, or None if nothing matches."""
+    def go_to(self, name, here=False):
+        """Switch to the open window someone named. Returns its handle, or None if nothing matches.
+        A window that is minimised or has drifted off every screen is pulled back; here=True moves it to this screen."""
         hwnd = screen.match_window(name)
         if hwnd:
+            screen.bring_here(hwnd, force=here)
             screen.activate(hwnd)
             time.sleep(0.25)
             self.forced = hwnd
@@ -237,6 +239,12 @@ class Steerer:
             re.match(r"^(?:bring up|focus(?: on)?|show me) (?:the |my )?(.+?)(?: window| app)?$", plain, re.I)
         if m and not self.site_for(m.group(1)) and self.go_to(m.group(1)):      # "go to youtube.com" is a website, not a window
             self.say(f"Here's {screen.window_title(self.forced)[:40]}.", "happy")
+            return None
+        m = re.match(r"^(?:bring|pull|move|drag|put|get) (?:the |my )?(.+?)(?: window| app)? (?:here|over here|over|up|forward|to the front|back|"
+                     r"on(?:to)? (?:this |the |my )?screen|to (?:this|the|my) (?:screen|monitor|display))$", plain, re.I) or \
+            re.match(r"^(?:open|show|switch to|go to) (?:the |my )?(.+?)(?: window| app)? (?:here|on(?:to)? this screen|on this (?:monitor|display))$", plain, re.I)
+        if m and self.go_to(m.group(1), here=True):      # "bring Chrome here", "pull Notepad onto this screen"
+            self.say(f"{screen.window_title(self.forced)[:40]} is here.", "happy")
             return None
         m = re.match(r"^(?:type|write|say|put|enter) (?:in|into|to|on|inside) (?:the |my )?(.+)$", plain, re.I)
         hit = self._app_then_text(m.group(1)) if m else None
