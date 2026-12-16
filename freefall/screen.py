@@ -65,14 +65,25 @@ def _top_windows(minimised=False):
     return out  # top of the z-order first
 
 
+TERMINALS = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "mintty", "VirtualConsoleClass")
+
+
+def _class(hwnd):
+    buf = ctypes.create_unicode_buffer(128)
+    _user32.GetClassNameW(wintypes.HWND(hwnd), buf, 128)
+    return buf.value
+
+
 def foreground_window(behind=False):
-    """The window the person is working in. behind=True returns the one under it instead,
-    for typed mode, where the foreground window is the terminal FreeFall is running in."""
+    """The window the person is working in. With behind=True (typed mode), a terminal in front is skipped,
+    because that is just where the command was typed. Any other window in front is the target as it stands:
+    guessing "the one behind" once sent keystrokes to the wrong app."""
     fg = int(_user32.GetForegroundWindow() or 0)
-    if fg and not behind and window_title(fg) not in OURS:
+    in_terminal = behind and fg and _class(fg) in TERMINALS
+    if fg and not in_terminal and window_title(fg) not in OURS:
         return fg
     for hwnd in _top_windows():
-        if hwnd != fg and window_title(hwnd) and window_title(hwnd) not in OURS:   # never our own bubble or menu
+        if hwnd != fg and window_title(hwnd) and window_title(hwnd) not in OURS and _class(hwnd) not in TERMINALS:
             return hwnd
     return fg
 

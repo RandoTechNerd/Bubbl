@@ -658,7 +658,8 @@ class Steerer:
         t_read = time.perf_counter() - t0
         self.acted = False
         m = OUR_OPEN.match(command)
-        if m and self.site_for(m.group(2)) and not any(e["name"].lower() == m.group(2).lower() for e in elements):
+        going = bool(m) and m.group(1).lower() in ("go to", "browse to", "visit")       # "go to Gmail" always means the website
+        if m and self.site_for(m.group(2)) and (going or not any(e["name"].lower() == m.group(2).lower() for e in elements)):
             self.open_thing(m.group(1), m.group(2))     # "open YouTube Music" means the site, not a bookmark that says YouTube
             return
         actions = None if asking else brain.quick(command, elements)
