@@ -122,3 +122,4 @@ def press(combo):
     _send(*[_key(vk=k) for k in keys])
     _send(*[_key(vk=k, flags=KEYEVENTF_KEYUP) for k in reversed(keys)])
     return True
+

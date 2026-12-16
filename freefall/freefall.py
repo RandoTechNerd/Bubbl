@@ -41,6 +41,7 @@ AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:cl
                        r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
 OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bubble(?: colou?r)?(?: to| into)? (?:be )?(?:a )?(dark|clear|light|normal|see.?through|"
                         r"blue|pink|purple|green|red|orange|yellow|gold|teal|white)(?: mode| colou?red?)?$|^(dark|light|clear) (?:mode )?bubble$|^bubble (dark|light|clear) mode$", re.I)
+OUR_LOG = re.compile(r"^(?:open|show|show me|pull up) (?:the |my |your |today'?s )?(?:log|logs|recordings|session log)$", re.I)
 OUR_SHOT = re.compile(r"^(?:take|grab|capture|save|snap) (?:a |an )?(?:screen ?shot|screen capture|picture of (?:the |my )?screen)(?: of (?:this|the|that|my) (window|screen|app))?$"
                       r"|^screen ?shot(?: (?:this|the|that) (window|screen|app))?$", re.I)
 OUR_READ_SCREEN = re.compile(r"^(?:read|read out|read me) (?:the |my |this |what'?s on (?:the |my )?)?(?:screen|window|page)(?: out| aloud| to me| out loud)?$"
@@ -89,6 +90,62 @@ def load_settings():
 
 FOLLOW_UP = 10.0   # seconds after a command during which the next one needs no wake phrase
 DWELL = 0.85  # seconds the lens sits on a target before the click, so you can say "stop" or move the mouse
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SESSIONS = os.path.join(HERE, "sessions")      # where request recordings go (never committed)
+KEEP_REQUESTS = 300
+
+
+class Tee:
+    """Sends everything printed during a request to the usual place and into a list, so the recording has it."""
+    def __init__(self, real):
+        self.real, self.lines = real, []
+
+    def write(self, text):
+        if self.real:
+            try:
+                self.real.write(text)
+            except Exception:
+                pass
+        self.lines.append(text)
+
+    def flush(self):
+        if self.real:
+            try:
+                self.real.flush()
+            except Exception:
+                pass
+
+
+def grab_screen(path):
+    """Save a reduced picture of the whole screen. Good enough to see what happened, small enough to keep hundreds."""
+    try:
+        from PIL import ImageGrab
+        im = ImageGrab.grab(all_screens=False).convert("RGB")
+        im.thumbnail((1700, 1700))
+        im.save(path, "JPEG", quality=72)
+        return os.path.basename(path)
+    except Exception:
+        return None
+
+
+def log_note(text):
+    """A line in today's readable log that is not a request: speech it ignored, a reload, a start."""
+    try:
+        day = os.path.join(SESSIONS, time.strftime("%Y-%m-%d"))
+        os.makedirs(day, exist_ok=True)
+        with open(os.path.join(day, "log.md"), "a", encoding="utf-8") as f:
+            f.write(f"*{time.strftime('%H:%M:%S')}  {text}*\n\n")
+    except OSError:
+        pass
+
+
+def watched_files():
+    """The source files that make up FreeFall. If one changes while it is running in dev mode, it reloads."""
+    files = [os.path.join(HERE, n) for n in os.listdir(HERE) if n.endswith(".py")]
+    files.append(os.path.join(os.path.dirname(HERE), "magnifier.py"))
+    return {f: os.path.getmtime(f) for f in files if os.path.exists(f)}
 
 
 class Steerer:
@@ -364,7 +421,7 @@ class Steerer:
         """Can FreeFall carry out this instruction by itself, with no model? Returns (yes or no, the window it would leave us in)."""
         hwnd = hwnd or self.window()
         if OUR_SEARCH.match(part) or OUR_READBACK.match(part) or OUR_SETTINGS.match(part) or OUR_FAQ.match(part) or OUR_BUBBLE.match(part) \
-                or OUR_SHOT.match(part) or OUR_READ_SCREEN.match(part):
+                or OUR_SHOT.match(part) or OUR_READ_SCREEN.match(part) or OUR_LOG.match(part):
             return True, hwnd
         m = OUR_OPEN.match(part)
         if m and (self.site_for(m.group(2)) or screen.match_window(m.group(2))):
@@ -539,6 +596,47 @@ class Steerer:
         return "unknown action"
 
     # ---- one command
+    def run(self, command, heard=None):
+        """Carry out one request. When recording is on, also keep a picture of the screen before and after,
+        what was heard, what it did and how long it took, so a request can be looked at afterwards."""
+        if not self.args.record:
+            return self.handle(command)
+        import contextlib
+        day = os.path.join(SESSIONS, time.strftime("%Y-%m-%d"))
+        os.makedirs(day, exist_ok=True)
+        stem = time.strftime("%H%M%S")
+        before = grab_screen(os.path.join(day, f"{stem}_1_before.jpg"))
+        tee, t0, error = Tee(sys.stdout), time.perf_counter(), None
+        try:
+            with contextlib.redirect_stdout(tee):
+                self.handle(command)
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+            raise
+        finally:
+            time.sleep(0.9)                                    # let the screen settle so "after" shows the result
+            after = grab_screen(os.path.join(day, f"{stem}_2_after.jpg"))
+            entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "heard": heard if heard is not None else command, "command": command,
+                     "seconds": round(time.perf_counter() - t0, 2), "what_it_did": [l.strip() for l in "".join(tee.lines).splitlines() if l.strip()],
+                     "error": error, "before": before, "after": after}
+            with open(os.path.join(day, "requests.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+            with open(os.path.join(day, "log.md"), "a", encoding="utf-8") as f:      # the same thing, for people to read
+                f.write(f"## {entry['time'][11:]}  {command}\n\n")
+                if heard is not None and heard != command:
+                    f.write(f"- Heard: \"{heard}\"\n")
+                f.write(f"- Took {entry['seconds']} s" + (f", error: {error}" if error else "") + "\n")
+                for line in entry["what_it_did"][1:]:
+                    f.write(f"- {line}\n")
+                f.write(f"- Screen: [before]({before}) / [after]({after})\n\n")
+            shots = sorted(p for d in os.listdir(SESSIONS) for p in [os.path.join(SESSIONS, d)] if os.path.isdir(p)
+                           for p in [os.path.join(p, n) for n in os.listdir(p) if n.endswith(".jpg")])
+            for old in shots[:-KEEP_REQUESTS * 2]:             # keep the recordings from growing without limit
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+
     def handle(self, command, keep_app=False):
         t0 = time.perf_counter()
         plain = command.strip().rstrip(".!?").strip()
@@ -588,6 +686,15 @@ class Steerer:
             print(f"\n> {command}")
             webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote_plus(m.group(1).strip()))
             self.say(f"Searching for {m.group(1).strip()[:60]}.", "happy")
+            return
+        if OUR_LOG.match(plain):
+            print(f"\n> {command}")
+            path = os.path.join(SESSIONS, time.strftime("%Y-%m-%d"))
+            if os.path.isdir(path):
+                os.startfile(path)                       # the folder: log.md plus the before and after pictures
+                self.say("Here's today's log.", "happy")
+            else:
+                self.say("Nothing recorded today. Recording is on in dev mode.", "heard")
             return
         m = OUR_SHOT.match(plain)
         if m:
@@ -744,17 +851,23 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="zoom and outline but don't click or type")
     ap.add_argument("--yes", action="store_true", help="skip the confirmation on risky clicks (testing only)")
     ap.add_argument("--quiet", action="store_true", help="don't speak replies")
+    ap.add_argument("--record", action="store_true", help="keep a before and after screenshot and a log line for every request (in sessions/)")
+    ap.add_argument("--dev", action="store_true", help="working on FreeFall itself: record every request, and reload when a source file changes")
     args = ap.parse_args()
     saved = load_settings()   # choices made in OK Zoomer > Settings > FreeFall; flags on the command line win
     args.model_given = args.model is not None
     args.model = args.model or saved.get("model", brain.DEFAULT_MODEL)
     args.ptt = args.ptt or saved.get("mode") == "ptt"
+    args.record = args.record or args.dev or bool(saved.get("record"))
+    if sys.stdout is None and args.dev:              # started without a console: keep the running commentary in a file
+        os.makedirs(SESSIONS, exist_ok=True)
+        sys.stdout = sys.stderr = open(os.path.join(SESSIONS, "freefall.log"), "a", encoding="utf-8", buffering=1)
 
     if not zoomer.ensure_running():
         print("OK Zoomer isn't answering on its AI Follow port. Close the old OK Zoomer Live.exe (tray icon > Exit)\n"
               "so this version can start, and check Settings > Controls > AI Follow is ticked.")
     if args.once:
-        Steerer(args).handle(args.once)
+        Steerer(args).run(args.once)
         time.sleep(1.4)   # let the pointer bubble drift home before the bubble goes
         zoomer.bubble_hide()
         return
@@ -768,7 +881,7 @@ def main():
             if not cmd:
                 zoomer.bubble_hide()
                 return
-            s.handle(cmd)
+            s.run(cmd)
             if s.restart:
                 print("Restart FreeFall to use the change.")
                 zoomer.bubble_hide()
@@ -812,10 +925,10 @@ def main():
         comtypes.CoInitialize()                      # screen reading and speech both use COM, on this thread
         s.mouth = voice.Mouth(listener)
         while True:
-            cmd = jobs.get()
+            cmd, heard = jobs.get()
             listener.stop.clear()
             try:
-                s.handle(cmd)
+                s.run(cmd, heard)
             except Exception as e:
                 print(f"   (error: {type(e).__name__}: {e})")
                 zoomer.release()
@@ -829,9 +942,35 @@ def main():
 
     threading.Thread(target=worker, daemon=True).start()
     missed, last_beat = 0, 0.0
+    stamps, last_look, bad = (watched_files() if args.dev else {}), 0.0, None
+    if args.dev:
+        print(f"Dev mode: recording every request to {SESSIONS}, reloading when the code changes.")
+    if args.record:
+        log_note("FreeFall started" + (" (dev mode)" if args.dev else ""))
     while True:
         now = time.monotonic()
         busy, attentive = listener.busy.is_set(), now < follow[0]
+        if args.dev and not busy and now - last_look > 1.5:
+            last_look = now
+            current = watched_files()
+            changed = [f for f, m in current.items() if stamps.get(f) != m]
+            if changed and current != bad:
+                time.sleep(0.6)                              # an edit may still be landing: let it finish
+                import py_compile
+                try:
+                    for f in changed:
+                        py_compile.compile(f, doraise=True)
+                except py_compile.PyCompileError as e:
+                    bad = watched_files()                    # broken edit: keep running the old code, say so once
+                    print(f"   (not reloading: {os.path.basename(f)} does not compile: {str(e)[:160]})")
+                    zoomer.bubble(f"My new code has a mistake in {os.path.basename(f)}, so I'm staying on the old one.", "sad", ttl=10)
+                    s.text_until = time.monotonic() + 8
+                else:
+                    print(f"   reloading: {', '.join(os.path.basename(f) for f in changed)} changed")
+                    log_note(f"reloaded because {', '.join(os.path.basename(f) for f in changed)} changed")
+                    zoomer.bubble("Updating myself...", "working", ttl=20)
+                    time.sleep(0.8)
+                    restart()
         if not busy and now >= s.text_until and now - last_beat > 5:
             last_beat = now                          # the bubble's heartbeat; lavender while it is still paying attention
             missed = 0 if zoomer.bubble("", "heard" if attentive else "listening", ttl=15) else missed + 1
@@ -851,6 +990,8 @@ def main():
             cmd, woke = heard, True                  # a follow-up: no wake phrase needed
         if not woke:
             last_beat = 0.0                          # not for us: stop showing "hearing"
+            if args.record:
+                log_note(f"heard, but no wake phrase: \"{heard[:120]}\"")
             continue
         # Don't act on half a sentence: if it trails off on "and", "into", a comma... wait for the rest.
         while not busy and (not cmd or voice.UNFINISHED.search(cmd)):
@@ -874,7 +1015,7 @@ def main():
             zoomer.bubble_hide()
             return
         listener.busy.set()
-        jobs.put(cmd)
+        jobs.put((cmd, heard))
 
 if __name__ == "__main__":
     try:

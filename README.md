@@ -163,6 +163,18 @@ Then it restarts with the change. **"Undo your last change"** restores the previ
 you ask, it will not weaken the things that keep you in charge (the risky-click pause, password
 privacy, the mouse takeover). A log of every change is kept in `%APPDATA%\FreeFall\self_edits.log`.
 
+## Working on FreeFall
+
+`Start FreeFall (dev).bat` (or `freefall.py --dev`) runs it from source in a mode made for improving it:
+
+- **It reloads itself** a moment after any source file changes. A change that doesn't compile is refused, and
+  it stays on the old code and says so.
+- **Every request is recorded** in `freefall/sessions/<date>/`: a picture of the screen before and after,
+  what it heard, what it did and how long it took. `log.md` is the readable version, including speech it
+  heard but ignored. Say "show me the log" to open the folder.
+
+The recordings stay on your PC and are never committed. `--record` turns on just the recording.
+
 ## Run from source
 
 ```powershell

@@ -6,3 +6,4 @@ dist/
 *.spec
 *.log
 OK_ZOOMER_LOG.txt
+sessions/
