@@ -170,8 +170,11 @@ privacy, the mouse takeover). A log of every change is kept in `%APPDATA%\FreeFa
 - **It reloads itself** a moment after any source file changes. A change that doesn't compile is refused, and
   it stays on the old code and says so.
 - **Every request is recorded** in `freefall/sessions/<date>/`: a picture of the screen before and after,
-  what it heard, what it did and how long it took. `log.md` is the readable version, including speech it
-  heard but ignored. Say "show me the log" to open the folder.
+  what it heard, what it did and how long it took, plus a **filmstrip**: twelve timestamped frames of the
+  request in one picture. `log.md` is the readable version. Say "show me the log" to open the folder.
+- **Everything the microphone picks up is logged** in `heard.jsonl`, word by word with timings and how sure
+  the recogniser was, whether or not it was a command. In dev mode the sound clip of each utterance is kept
+  too (the newest 250), so a mishearing can be studied.
 
 The recordings stay on your PC and are never committed. `--record` turns on just the recording.
 

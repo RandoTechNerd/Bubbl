@@ -130,6 +130,71 @@ def grab_screen(path):
         return None
 
 
+class Filmstrip:
+    """The nearest thing to a video of a request: frames of the screen taken a few times a second while it runs,
+    laid out in one picture with the time on each, so the whole action can be seen at a glance."""
+
+    def __init__(self, every=0.3, limit=120):
+        import threading
+        self.frames, self.every, self.limit, self.t0 = [], every, limit, time.perf_counter()
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self._shoot, daemon=True)
+        self.thread.start()
+
+    def _shoot(self):
+        from PIL import ImageGrab
+        while not self.done.is_set() and len(self.frames) < self.limit:
+            try:
+                im = ImageGrab.grab(all_screens=False).convert("RGB")
+                im.thumbnail((640, 640))
+                self.frames.append((time.perf_counter() - self.t0, im))
+            except Exception:
+                pass
+            self.done.wait(self.every)
+
+    def save(self, path, tiles=12):
+        self.done.set(); self.thread.join(2)
+        if not self.frames:
+            return None
+        try:
+            from PIL import Image, ImageDraw
+            n = min(tiles, len(self.frames)); picks = [self.frames[round(i * (len(self.frames) - 1) / max(1, n - 1))] for i in range(n)]
+            w, h = picks[0][1].size; cols = 4; rows = (n + cols - 1) // cols
+            sheet = Image.new("RGB", (w * cols, h * rows), (6, 8, 12)); d = ImageDraw.Draw(sheet)
+            for i, (t, im) in enumerate(picks):
+                x, y = (i % cols) * w, (i // cols) * h
+                sheet.paste(im, (x, y)); d.rectangle((x, y, x + 78, y + 22), fill=(6, 8, 12)); d.text((x + 6, y + 4), f"{t:5.1f} s", fill=(238, 243, 249))
+            sheet.save(path, "JPEG", quality=70)
+            return os.path.basename(path)
+        except Exception:
+            return None
+
+
+def log_utterance(text, audio, detail, keep_audio=True):
+    """Everything the microphone picked up and how it was understood, word by word. The sound itself is kept too
+    (dev mode only), so a mishearing can be re-examined later."""
+    try:
+        import wave
+        import numpy as np
+        day = os.path.join(SESSIONS, time.strftime("%Y-%m-%d")); heard = os.path.join(day, "heard")
+        os.makedirs(heard, exist_ok=True)
+        stem = time.strftime("%H%M%S")
+        level = float(np.sqrt(np.mean(audio * audio))); clip = None
+        if keep_audio:
+            clip = f"heard/{stem}.wav"
+            with wave.open(os.path.join(day, clip), "wb") as f:
+                f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000)
+                f.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+            old = sorted(n for n in os.listdir(heard) if n.endswith(".wav"))
+            for n in old[:-250]:
+                os.remove(os.path.join(heard, n))
+        with open(os.path.join(day, "heard.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.strftime("%H:%M:%S"), "text": text, "seconds": round(len(audio) / 16000, 2), "loudness": round(level, 4),
+                                "words": detail.get("words", []), "no_speech": detail.get("no_speech"), "audio": clip}) + "\n")
+    except Exception:
+        pass
+
+
 def log_note(text):
     """A line in today's readable log that is not a request: speech it ignored, a reload, a start."""
     try:
@@ -606,6 +671,7 @@ class Steerer:
         os.makedirs(day, exist_ok=True)
         stem = time.strftime("%H%M%S")
         before = grab_screen(os.path.join(day, f"{stem}_1_before.jpg"))
+        film = Filmstrip()
         tee, t0, error = Tee(sys.stdout), time.perf_counter(), None
         try:
             with contextlib.redirect_stdout(tee):
@@ -616,7 +682,8 @@ class Steerer:
         finally:
             time.sleep(0.9)                                    # let the screen settle so "after" shows the result
             after = grab_screen(os.path.join(day, f"{stem}_2_after.jpg"))
-            entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "heard": heard if heard is not None else command, "command": command,
+            strip = film.save(os.path.join(day, f"{stem}_3_filmstrip.jpg"))
+            entry = {"filmstrip": strip, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "heard": heard if heard is not None else command, "command": command,
                      "seconds": round(time.perf_counter() - t0, 2), "what_it_did": [l.strip() for l in "".join(tee.lines).splitlines() if l.strip()],
                      "error": error, "before": before, "after": after}
             with open(os.path.join(day, "requests.jsonl"), "a", encoding="utf-8") as f:
@@ -628,7 +695,7 @@ class Steerer:
                 f.write(f"- Took {entry['seconds']} s" + (f", error: {error}" if error else "") + "\n")
                 for line in entry["what_it_did"][1:]:
                     f.write(f"- {line}\n")
-                f.write(f"- Screen: [before]({before}) / [after]({after})\n\n")
+                f.write(f"- Screen: [before]({before}) / [after]({after}) / [filmstrip]({strip})\n\n")
             shots = sorted(p for d in os.listdir(SESSIONS) for p in [os.path.join(SESSIONS, d)] if os.path.isdir(p)
                            for p in [os.path.join(p, n) for n in os.listdir(p) if n.endswith(".jpg")])
             for old in shots[:-KEEP_REQUESTS * 2]:             # keep the recordings from growing without limit
@@ -905,6 +972,9 @@ def main():
         if not listener.busy.is_set() and s.answer is None:
             zoomer.bubble("", "hearing" if started else "heard", ttl=15)
     listener.on_voice = on_voice
+    if args.record:
+        listener.whisper.detail = True
+        listener.on_utterance = lambda text, audio, detail: log_utterance(text, audio, detail, keep_audio=args.dev)
     listener.start()
     print('Listening. Hold Right Ctrl and speak.' if args.ptt else 'Listening. Say "Hey FreeFall, click Save".')
     print('Say "stop" while it is working to cancel, or just move the mouse. Ctrl+C quits.')

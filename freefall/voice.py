@@ -39,12 +39,18 @@ class Whisper:
     def __init__(self, size="base.en"):
         from faster_whisper import WhisperModel
         self.model = WhisperModel(size, device="cpu", compute_type="int8")
+        self.detail = False        # True: also keep each word with its timing and how sure the model was
+        self.last = {}
 
     def transcribe(self, audio):
-        segments, _ = self.model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
-                                            condition_on_previous_text=False,
-                                            initial_prompt="Hey FreeFall, click Save. OK FreeFall, scroll down.")
-        return " ".join(s.text.strip() for s in segments).strip()
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=1, vad_filter=False, condition_on_previous_text=False,
+                                            word_timestamps=self.detail, initial_prompt="Hey FreeFall, click Save. OK FreeFall, scroll down.")
+        segments = list(segments)
+        if self.detail:
+            self.last = {"words": [{"w": w.word.strip(), "from": round(w.start, 2), "to": round(w.end, 2), "sure": round(w.probability, 2)}
+                                   for seg in segments for w in (seg.words or [])],
+                         "no_speech": round(max((seg.no_speech_prob for seg in segments), default=0.0), 2)}
+        return " ".join(seg.text.strip() for seg in segments).strip()
 
 
 class Listener(threading.Thread):
@@ -60,6 +66,7 @@ class Listener(threading.Thread):
         self.ptt_vk = ptt_vk          # hold this key to talk; None = always listening
         self.patience = patience      # seconds of quiet that count as "finished talking"
         self.on_voice = None          # called with True when speech starts and False when it stops, so the bubble can show it
+        self.on_utterance = None      # called with (text, audio, detail) for everything it transcribes, command or not
         self.heard = queue.Queue()
         self.busy = threading.Event()
         self.stop = threading.Event()
@@ -99,8 +106,12 @@ class Listener(threading.Thread):
                 quiet = 0 if loud else quiet + 1
                 if quiet >= end_after or len(buf) > 500:  # 15 s cap
                     talking, voiced, pre = False, 0, []
-                    text = self.whisper.transcribe(np.concatenate(buf)) if len(buf) >= 12 else ""
+                    audio = np.concatenate(buf) if len(buf) >= 12 else None
+                    text = self.whisper.transcribe(audio) if audio is not None else ""
                     if self.on_voice: self.on_voice(False)
+                    if self.on_utterance and audio is not None:
+                        try: self.on_utterance(text, audio, dict(getattr(self.whisper, "last", {}) or {}))
+                        except Exception: pass
                     if not text:
                         self.heard.put("")      # a cough or a door: lets the app settle the bubble again
                         continue
