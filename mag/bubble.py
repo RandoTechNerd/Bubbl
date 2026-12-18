@@ -13,7 +13,45 @@ from mag.paint import (
     BUBBLE_COLORS, MOODS, goo_blend, goo_path, metaball, oil_glare, paint_oil, pane_glint, pastel_text,
     shadow_text, topic_icon)
 from mag.base import (
-    FF_CLICKS, FF_CLICK_DEFAULTS, FF_PRESENCE, INK, INK_TEXT, QUICK_QSS, ff_dir, ff_load, ff_save, log_msg)
+    FF_CLICKS, FF_CLICK_DEFAULTS, FF_PRESENCE, INK, INK_TEXT, QUICK_QSS, INSTANCE, ff_dir, ff_load, ff_save, log_msg)
+
+
+SIZE_MIN, SIZE_MAX = 60, 200        # bubble_size in the settings file: a percentage of the bubble's own size, on top of the screen's
+SIZE_STEPS = (60, 80, 100, 125, 150, 175, 200)
+HEARD_DARK, HEARD_CLEAR = (154, 160, 170), (176, 183, 194)     # the words it heard: muted grey on the dark bubble, a touch lighter on the clearer one
+
+
+def auto_base(scr):
+    """How much bigger to draw the bubble on this screen, so it looks about the same size in real life whatever Windows'
+    display scale is: about 10.5 mm across. Never smaller than its plain size, never more than half as big again."""
+    try:
+        g = scr.geometry(); mm = scr.physicalSize()
+        if g.width() <= 0 or mm.width() < 50: return 1.0           # a projector or a screen that does not say how big it is
+        per = mm.width() / float(g.width())                          # millimetres per logical pixel
+        if not 0.08 < per < 0.6: return 1.0
+        return round(max(1.0, min(1.5, 10.5 / (50.0 * per))), 3)
+    except Exception:
+        return 1.0
+
+
+def size_pct(cfg):
+    """The person's own bubble size, 60 to 200 (percent); 100 unless they chose."""
+    try: return max(SIZE_MIN, min(SIZE_MAX, int(round(float(cfg.get("bubble_size", 100))))))
+    except (TypeError, ValueError): return 100
+
+
+def mic_glyph(p, x, y, s, col, fill=0.0):
+    """A small microphone, drawn (not a font glyph): capsule, cradle, stem and foot, s pixels tall, top-left at x, y.
+    fill 0..1 lights the capsule from the bottom, for the live level."""
+    p.save(); pen = QPen(col, max(1.1, s * 0.11), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    cw, ch = s * 0.42, s * 0.58; cx = x + s / 2.0; cap = QRectF(cx - cw / 2, y, cw, ch)
+    if fill > 0.02:
+        p.setPen(Qt.PenStyle.NoPen); p.setBrush(col); clip = QPainterPath(); clip.addRoundedRect(cap, cw / 2, cw / 2)
+        p.setClipPath(clip); p.drawRect(QRectF(cap.left(), cap.bottom() - ch * fill, cw, ch * fill)); p.setClipping(False)
+    p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush); p.drawRoundedRect(cap, cw / 2, cw / 2)
+    arc = QRectF(cx - s * 0.34, y + s * 0.18, s * 0.68, s * 0.56); p.drawArc(arc, 200 * 16, 140 * 16)
+    p.drawLine(QPointF(cx, y + s * 0.74), QPointF(cx, y + s * 0.92)); p.drawLine(QPointF(cx - s * 0.2, y + s * 0.94), QPointF(cx + s * 0.2, y + s * 0.94))
+    p.restore()
 
 
 class HomeBubble(QWidget):
@@ -48,15 +86,83 @@ class HomeBubble(QWidget):
         sm = owner.settings_manager
         try: self._off = QPoint(int(str(sm.value("home_dx", "0"))), int(str(sm.value("home_dy", "0"))))
         except: self._off = QPoint(0, 0)
+        self._home_scr = str(sm.value("home_screen", "") or "")                      # which screen the home is on (several screens)
         self._font = QFont("Century Gothic", 11); self._font.setWeight(QFont.Weight.DemiBold)
         self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
+        self._heard = ""; self._heard_at = 0.0                                        # what the person said: a grey line with a microphone, above the reply
+        self.k = 0.0; self.H0 = HomeBubble.H; self.TALL = HomeBubble.TALL; self._rescale()
+        # Auto-sense: a screen plugged in or out, a new resolution, the taskbar moved, Windows' display scale changed. Each
+        # of those puts the bubble back on the screen at the right size (a moment later, once Windows has finished).
+        self._sense = QTimer(self); self._sense.setSingleShot(True); self._sense.timeout.connect(self._screens_changed)
+        app = QGuiApplication.instance(); self._watched = set()
+        if app is not None:
+            app.screenAdded.connect(lambda scr: (self._watch(scr), self._sense.start(300)))
+            app.screenRemoved.connect(lambda *_: self._sense.start(300)); app.primaryScreenChanged.connect(lambda *_: self._sense.start(300))
+            for scr in app.screens(): self._watch(scr)
+
+    def _watch(self, scr):
+        if id(scr) in self._watched: return
+        self._watched.add(id(scr))
+        for sig in (scr.geometryChanged, scr.availableGeometryChanged, scr.logicalDotsPerInchChanged, scr.physicalDotsPerInchChanged):
+            sig.connect(lambda *_: self._sense.start(300))
+
+    def _screens_changed(self):
+        """The screens changed under us: size the bubble for the screen it is on now, keep its home on that screen, put it
+        (and the menu, if open) back in view."""
+        try:
+            scr = self._home_screen(); g = scr.availableGeometry()
+            log_msg(f"SCREEN CHANGED: {scr.name()} {g.width()}x{g.height()} at {scr.devicePixelRatio():g}x, bubble base {auto_base(scr):g}")
+            self._rescale(force=True); self._place()
+            panel = getattr(self.owner, "panel", None)
+            if panel is not None and panel.isVisible() and hasattr(panel, "fit_screen"): panel.fit_screen()
+            self._run(12)
+        except Exception as e: log_msg(f"SCREEN CHANGE ERROR: {e}")
+
+    def _home_screen(self):
+        """The screen the bubble lives on: the one it was put on, else the main one."""
+        app = QGuiApplication.instance(); scrs = app.screens() if app is not None else []
+        return next((s_ for s_ in scrs if s_.name() == self._home_scr), None) or QGuiApplication.primaryScreen()
+
+    def _rescale(self, cfg=None, force=False):
+        """Size everything for the screen and the person's own size: the bubble, its words, its window. True if it changed."""
+        cfg = cfg if cfg is not None else ff_load(); scr = self._home_screen()
+        base = auto_base(scr) if scr is not None else 1.0; k = round(base * size_pct(cfg) / 100.0, 3)
+        if abs(k - self.k) < 0.004 and not force: return False
+        self.k = k; self.R = 25.0 * k; big = max(1.0, k)
+        self.W = int(HomeBubble.W * big); self.H0 = int(HomeBubble.H * big); self.BASE = int(HomeBubble.BASE * big); self.TALL = int(HomeBubble.TALL * big)
+        tall = bool(getattr(self, "_media", None)) or bool(getattr(self, "_read", None) and self._read.get("h", 0) > 200)
+        self.H = self.TALL if tall else self.H0; self.setFixedSize(self.W, self.H)
+        self._font.setPointSizeF(11.0 * k)
+        if self._text:
+            self._wrap_w = self._room(); self._all = self._wrap(self._text, max_w=self._wrap_w, max_lines=400); self._lines = self._all[:self.ROWS]
+        if getattr(self, "_read", None): self._read_layout()
+        if self.isVisible(): self._place()
+        else: self._c = QPointF(self.W / 2.0, self.H - self.BASE)
+        return True
+
+    def _room(self):
+        """How wide a line of words may be: the bubble's own limit, or what is on screen."""
+        return int(max(160.0 * self.k, min(680.0 * self.k, self._vis[1] - self._vis[0] - 16.0 - 96.0 * self.k)))
+
+    def reset_home(self):
+        """Back to where it starts: the middle of the screen, just above the taskbar."""
+        self._off = QPoint(0, 0); self._home_scr = QGuiApplication.primaryScreen().name(); self._pin = None
+        self._save_home("reset"); self._place(); self._ring = max(self._ring, 0.6); self._run(12)
+
+    def _save_home(self, why):
+        sm = self.owner.settings_manager
+        sm.setValue("home_dx", str(self._off.x())); sm.setValue("home_dy", str(self._off.y())); sm.setValue("home_screen", self._home_scr)
+        log_msg(f"HOME SAVED ({why}): {self._off.x()}, {self._off.y()} on {self._home_scr or 'main screen'}, copy {INSTANCE or 'main'} port {os.environ.get('FREEFALL_PORT', '47800')}")
 
     def _place(self):
         """Keep this window wholly on screen and put the bubble where it belongs inside it. Near an edge the bubble
         sits toward that side of the window, so its text has the whole window to grow into, away from the edge."""
-        scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry(); m = int(self.R) + 8
+        scr = self._home_screen(); a = scr.availableGeometry(); m = int(self.R) + 8
         ax = max(a.left() + m, min(a.right() - m, a.center().x() + self._off.x()))          # where the bubble itself is, on screen
         ay = max(a.top() + m, min(a.bottom() + 30 - 62, a.bottom() - 32 + self._off.y()))
+        kept = QPoint(ax - a.center().x(), ay - (a.bottom() - 32))
+        if kept != self._off and self._pin is None and abs(kept.x() - self._off.x()) + abs(kept.y() - self._off.y()) > 2:
+            self._off = kept; self._save_home("kept on screen")                         # a home off the screen (a smaller screen, a new scale) comes back onto it
         if self._pin is not None:
             scr = QGuiApplication.screenAt(self._pin) or scr; a = scr.availableGeometry()
             ax = max(a.left() + m, min(a.right() - m, self._pin.x())); ay = max(a.top() + m, min(a.bottom() - m, self._pin.y()))
@@ -89,8 +195,9 @@ class HomeBubble(QWidget):
         if not self.isVisible(): self._pop = 0.0; self._last = time.monotonic(); self._place(); self.show()
         self.raise_(); self._run(12)
 
-    def set(self, text, state, ttl, icon=None, tint=None):
-        own = str(ff_load().get("name") or "").strip()
+    def set(self, text, state, ttl, icon=None, tint=None, heard=None):
+        cfg = ff_load(); self._rescale(cfg)
+        own = str(cfg.get("name") or "").strip()
         if text and own and own.lower() not in ("bubbl", "bubble"):
             text = re.sub(r"\b(Hey|OK) Bubbl\b", lambda m: f"{m.group(1)} {own}", text)         # their name for it
         now = time.monotonic(); state = state if state in MOODS else "idle"
@@ -104,22 +211,28 @@ class HomeBubble(QWidget):
         media = getattr(self, "_media", None)
         if media and media.get("kind") != "busy" and text and state in ("hearing", "voice", "thinking", "working"): self._media_clear(); media = None   # a new request: the picture steps aside
         if media or getattr(self, "_read", None): text = ""     # while a picture or a read-along is in the bubble, replies are spoken, not printed over it
-        calm = not text and state in ("idle", "listening")
+        if heard is not None:
+            heard = " ".join(str(heard).split())
+            if heard != self._heard: self._heard = heard; self._heard_at = now
+            elif heard: self._heard_at = now
+        elif not text and state in ("idle", "listening"): self._heard = ""      # back at rest: what was said goes with the reply
+        calm = not text and state in ("idle", "listening") and not self._heard_on()
         if not calm: self._idle_since = None
         elif self._idle_since is None: self._idle_since = now
         self._text = text; self._state = state; self._until = (now + ttl) if ttl else 0.0
         if media: self._until = 0.0
         if text:
             if text != self._shown_text or not getattr(self, "_all", None): self._scroll_t0 = now       # new words: start at the top
-            self._shown_text = text; self._wrap_w = int(max(160.0, min(680.0, self._vis[1] - self._vis[0] - 16.0 - 96.0))); self._all = self._wrap(text, max_w=self._wrap_w, max_lines=400)
+            self._shown_text = text; self._wrap_w = self._room(); self._all = self._wrap(text, max_w=self._wrap_w, max_lines=400)
             self._lines = self._all[:self.ROWS]             # the bubble is sized for this many lines; more than that scroll through it
             extra = len(self._all) - self.ROWS
             if extra > 0 and self._until: self._until = max(self._until, self._scroll_t0 + self.LEAD + extra * self.PER_LINE + 5.0)
-        cfg = ff_load(); self._rest_taskbar = cfg.get("rest") == "taskbar"; self._theme = str(cfg.get("bubble", "clear")).lower()
+        if not text: self._shown_text = ""; self._all = []; self._lines = [""]
+        self._rest_taskbar = cfg.get("rest") == "taskbar"; self._theme = str(cfg.get("bubble", "clear")).lower()
         self._logo = bool(cfg.get("bubble_logo"))                              # logo shots: the words sit tight against the glare lines
         fam = str(cfg.get("bubble_font") or "Century Gothic")                 # Bubbl's lettering (the logo's); "bubble_font" in the settings file changes it
         if fam != self._font.family():
-            self._font = QFont(fam, 11); self._font.setWeight(QFont.Weight.Bold if "Rounded" in fam else QFont.Weight.DemiBold)
+            self._font = QFont(fam); self._font.setPointSizeF(11.0 * self.k); self._font.setWeight(QFont.Weight.Bold if "Rounded" in fam else QFont.Weight.DemiBold)
         self._linked = cfg.get("ai", True) and (bool(cfg.get("brain_url")) or cfg.get("key_ok") is True)
         if not self.alive: self.alive = True; self.wake()
         elif not calm or not self.docked: self.wake()
@@ -158,6 +271,30 @@ class HomeBubble(QWidget):
 
     ROWS, LEAD, PER_LINE = 4, 3.2, 2.3       # lines on show, seconds before a long reply starts to move, seconds a line
 
+    def _heard_on(self):
+        """Is the heard line showing? With a reply under it, while the reply shows; on its own, for a few seconds."""
+        if not self._heard: return False
+        age = time.monotonic() - self._heard_at
+        return age < 60.0 and (bool(self._text) or self._state in ("voice", "hearing", "heard", "thinking", "working") or age < 8.0)
+
+    def _hfont(self):
+        f = QFont(self._font); f.setPointSizeF(max(6.0, self._font.pointSizeF() - 1.0)); f.setWeight(QFont.Weight.Normal); return f
+
+    def _heard_rows(self, max_w):
+        """The heard words in at most two lines that fit (the start is dropped while it runs on: the newest words matter)."""
+        if not self._heard_on(): return []
+        fm = QFontMetrics(self._hfont()); words = self._heard.split(); lines, cur = [], ""
+        for word in words:
+            trial = f"{cur} {word}".strip()
+            if fm.horizontalAdvance(trial) <= max_w or not cur: cur = trial
+            else: lines.append(cur); cur = word
+        if cur: lines.append(cur)
+        if len(lines) > 2: lines = [fm.elidedText(" ".join(lines[:-1]), Qt.TextElideMode.ElideLeft, int(max_w)), lines[-1]]
+        return [fm.elidedText(l, Qt.TextElideMode.ElideRight, int(max_w)) for l in lines]
+
+    def _heard_h(self, rows):
+        return len(rows) * QFontMetrics(self._hfont()).lineSpacing() + (6.0 * self.k if rows else 0.0)
+
     def _wrap(self, text, max_w=680, max_lines=4):
         """Break text into lines that fit. The last line is cut with an ellipsis if there is still more."""
         fm = QFontMetrics(self._font); lines, cur = [], ""
@@ -170,7 +307,7 @@ class HomeBubble(QWidget):
         return [fm.elidedText(l, Qt.TextElideMode.ElideRight, max_w) for l in lines]
 
     # ---- a picture or video Bubbl made, shown inside the bubble itself (it grows round it), with small icon actions under it
-    MEDIA_W, MEDIA_H, MPAD, CAP, ICON, TALL = 380.0, 290.0, 12.0, 40.0, 30.0, 600
+    MEDIA_W, MEDIA_H, MPAD, CAP, ICON, TALL = 380.0, 290.0, 12.0, 40.0, 30.0, 600     # TALL is per bubble once sized (self.TALL)
     MEDIA_ACTS = (("save", "Save a copy"), ("copy", "Copy"), ("window", "Open in a window"), ("ref", "Use as a reference"), ("close", "Close"))
 
     def _media_size(self):
@@ -182,7 +319,7 @@ class HomeBubble(QWidget):
 
     def _grow(self, on):
         """The window is taller while a picture is in the bubble, so the bubble can grow upward round it."""
-        want = self.TALL if on else HomeBubble.H
+        want = self.TALL if on else self.H0
         if self.H != want: self.H = want; self.setFixedSize(self.W, self.H); self._place()
 
     def show_media(self, kind, path="", prompt="", note=""):
@@ -324,7 +461,7 @@ class HomeBubble(QWidget):
         if not pill.isVisible(): pill.show(); pill.raise_()
 
     def _read_fonts(self):
-        big = QFont(self._font); big.setPointSizeF(12.5); small = QFont("Segoe UI"); small.setPointSizeF(9.0); return big, small
+        big = QFont(self._font); big.setPointSizeF(12.5 * self.k); small = QFont("Segoe UI"); small.setPointSizeF(9.0 * self.k); return big, small
 
     def _flow(self, words, fm, max_w, lead=0.0):
         """Lay words out in lines: [(x, line, word, state)] and the widest line."""
@@ -394,24 +531,29 @@ class HomeBubble(QWidget):
         if not tag: return
         now = time.monotonic()
         if now > tag[1]: self._tag = None; return
-        a = min(1.0, (tag[1] - now) / 1.2); f = QFont("Segoe UI"); f.setPointSizeF(8.0); fm = QFontMetrics(f); tw = fm.horizontalAdvance(tag[0]) + 18
-        lo, hi = self._vis; x = max(lo + 6, min(hi - 6 - tw, c.x() - tw / 2)); y = top + max(h, R * 2) + 8
-        if y + 20 > self.height(): y = top - 26                 # no room under it: above it
-        p.setOpacity(a * 0.92); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(16, 22, 32, 200)); p.drawRoundedRect(QRectF(x, y, tw, 18), 9, 9)
-        p.setFont(f); p.setPen(QColor(176, 188, 206)); p.drawText(QRectF(x, y, tw, 18), Qt.AlignmentFlag.AlignCenter, tag[0]); p.setOpacity(1.0)
+        k = self.k; a = min(1.0, (tag[1] - now) / 1.2); f = QFont("Segoe UI"); f.setPointSizeF(8.0 * k); fm = QFontMetrics(f); tw = fm.horizontalAdvance(tag[0]) + 18 * k; th = max(18.0 * k, fm.height() + 4)
+        lo, hi = self._vis; x = max(lo + 6, min(hi - 6 - tw, c.x() - tw / 2)); y = top + max(h, R * 2) + 8 * k
+        if y + th + 2 > self.height(): y = top - th - 8 * k     # no room under it: above it
+        p.setOpacity(a * 0.92); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(16, 22, 32, 200)); p.drawRoundedRect(QRectF(x, y, tw, th), th / 2, th / 2)
+        p.setFont(f); p.setPen(QColor(176, 188, 206)); p.drawText(QRectF(x, y, tw, th), Qt.AlignmentFlag.AlignCenter, tag[0]); p.setOpacity(1.0)
 
     def _target_w(self):
         if getattr(self, "_read", None) and not getattr(self, "_media", None): return min(self.W - 60.0, self._vis[1] - self._vis[0] - 16.0, self._read["w"])
         if getattr(self, "_media", None): return min(self.W - 60.0, self._vis[1] - self._vis[0] - 16.0, self._media_size()[0] + 2 * self.MPAD)
-        if not self._text: return self.R * 2
+        hr = self._heard_rows(self._room() - 22.0 * self.k)
+        if not self._text and not hr: return self.R * 2
         fm = QFontMetrics(self._font); room = self._vis[1] - self._vis[0] - 16.0        # what is actually on screen, not the whole window
-        return min(self.W - 60.0, room, max(fm.horizontalAdvance(l) for l in (getattr(self, "_all", None) or self._lines)) + (90.0 if self._icon else 46.0 if getattr(self, "_logo", False) else 78.0))
+        widest = max([fm.horizontalAdvance(l) for l in (getattr(self, "_all", None) or self._lines)] + [0])
+        hw = max([QFontMetrics(self._hfont()).horizontalAdvance(l) for l in hr] + [0]) + (22.0 * self.k if hr else 0.0)   # and the microphone in front of the heard words
+        return min(self.W - 60.0, room, max(widest, hw) + (90.0 if self._icon else 46.0 if getattr(self, "_logo", False) else 78.0) * self.k)
 
     def _target_h(self):
         if getattr(self, "_read", None) and not getattr(self, "_media", None): return self._read["h"]
         if getattr(self, "_media", None): return self._media_size()[1] + 2 * self.MPAD + 6 + self.CAP + self.ICON
-        if not self._text or len(self._lines) < 2: return self.R * 2
-        return len(self._lines) * QFontMetrics(self._font).lineSpacing() + 24.0
+        hr = self._heard_rows(self._room() - 22.0 * self.k)
+        if not hr and (not self._text or len(self._lines) < 2): return self.R * 2
+        body = (len(self._lines) * QFontMetrics(self._font).lineSpacing()) if self._text else 0.0
+        return max(self.R * 2, body + self._heard_h(hr) + 22.0 * self.k)
 
     def _tick(self):
         now = time.monotonic(); steps = max(0.25, min(6.0, (now - self._last) * 60.0)); self._last = now; ease = lambda r: 1 - (1 - r) ** steps
@@ -421,8 +563,9 @@ class HomeBubble(QWidget):
         talking = self._state in ("voice", "hearing"); since = now - self._icon_t0
         showing = self._icon is not None and since > 0.14 and not talking        # the first moment is the milky cloud; then it goes dark
         media = getattr(self, "_media", None) or getattr(self, "_read", None)
-        if not media and self.H != HomeBubble.H and self._h < self.R * 2 + 6 and self._w < self.R * 2 + 6: self._grow(False)    # back to its small window once it has shrunk
-        tw = self._target_w(); th = self._target_h(); td = 1.0 if (self._text or talking or showing or media) else (0.9 if self._theme == "dark" else 0.0)
+        if not media and self.H != self.H0 and self._h < self.R * 2 + 6 and self._w < self.R * 2 + 6: self._grow(False)    # back to its small window once it has shrunk
+        words = bool(self._text) or self._heard_on()
+        tw = self._target_w(); th = self._target_h(); td = 1.0 if (words or talking or showing or media) else (0.9 if self._theme == "dark" else 0.0)
         self._ib += ((1.0 if (self._icon is not None and not talking) else 0.0) - self._ib) * ease(0.22)
         self._lvs += (self._lv - self._lvs) * ease(0.4); self._lv *= 0.94 ** steps; self._vb += ((1.0 if talking else 0.0) - self._vb) * ease(0.25)
         self._pop += (self._want_pop - self._pop) * ease(0.16); self._w += (tw - self._w) * ease(0.2); self._h += (th - self._h) * ease(0.2); self._dark += (td - self._dark) * ease(0.18)
@@ -431,7 +574,7 @@ class HomeBubble(QWidget):
         # Heavy liquid, with the VidShrink bubble's own numbers: a firm spring while it is held, a lazier one once let go.
         ks, cs = (80.0, 12.0) if self._drag is not None else (42.0, 7.0); R = self.R; lb = self._lobe
         tx = ty = 0.0; self._near = False
-        if self._drag is None and not self._text and self._trav is None and self._pin is None and self._pop > 0.9:
+        if self._drag is None and not words and self._trav is None and self._pin is None and self._pop > 0.9:
             # No grabbing needed: it stretches out toward a nearby pointer, as far as it can without tearing.
             cur = QCursor.pos(); dx = cur.x() - (self.x() + self._c.x()); dy = cur.y() - (self.y() + self._c.y()); pd = math.hypot(dx, dy)
             if 1.0 < pd < R * 2.9:
@@ -449,11 +592,12 @@ class HomeBubble(QWidget):
         still = abs(self._s[0]) + abs(self._s[1]) < 0.25 and abs(self._sv[0]) + abs(self._sv[1]) < 3.0 and out < 0.4 and abs(lb[2]) + abs(lb[3]) < 2.0 and self._ring < 0.02 and not self._near
         if abs(self._s[0]) + abs(self._s[1]) < 0.25 and abs(self._sv[0]) + abs(self._sv[1]) < 3.0: self._s = [0.0, 0.0]; self._sv = [0.0, 0.0]
         settled = abs(self._want_pop - self._pop) < 0.004 and abs(tw - self._w) < 0.4 and abs(th - self._h) < 0.4 and abs(td - self._dark) < 0.01 and self._trav is None and self._kick is None and self._state not in ("hearing", "voice", "sound", "thinking", "working") and self._vb < 0.02 and still and self._drag is None and (self._icon is None or since > 1.0) and abs(self._ib - (1.0 if self._icon else 0.0)) < 0.02
-        want = int(max(160.0, min(680.0, self._vis[1] - self._vis[0] - 16.0 - 96.0)))
+        want = self._room()
         if self._text and getattr(self, "_wrap_w", want) != want:        # the room on screen changed after the words were laid out: lay them out again
             self._wrap_w = want; self._all = self._wrap(self._text, max_w=want, max_lines=400); self._lines = self._all[:self.ROWS]
         scrolling = bool(self._text) and len(getattr(self, "_all", ())) > self.ROWS
         if getattr(self, "_tag", None): settled = False                 # the tag fades out on its own
+        if self._heard and not self._text and time.monotonic() - self._heard_at < 9.0: settled = False   # a heard line on its own fades away
         moving_media = bool(media) and (media.get("kind") in ("busy", "video") or bool(media.get("listening")))
         self.timer.setInterval(16 if (scrolling or moving_media) else 40 if settled else 12)    # the idle bubble only needs to breathe
         self.update()
@@ -559,15 +703,29 @@ class HomeBubble(QWidget):
             self._paint_tag(p, c, top, h, R)
             if getattr(self, "_media", None) and w > R * 2 + 30: self._paint_media(p, left, top, w, h, R)
             elif getattr(self, "_read", None) and w > R * 2 + 30: self._paint_read(p, left, top, w, h, R)
-            elif self._shown_text and self._dark > 0.25 and w > R * 2 + 30:
-                fm = QFontMetrics(self._font); inset = 58 if ic is not None else 22 if getattr(self, "_logo", False) else 46; tx = left + inset; tw = w - inset - (16 if ic is not None else 16); rows = getattr(self, "_all", None) or self._lines
-                p.setOpacity(min(1.0, (self._dark - 0.25) / 0.5)); p.setFont(self._font); p.setPen(QColor(INK_TEXT))
-                if len(rows) <= self.ROWS:
+            elif (self._shown_text or self._heard_on()) and self._dark > 0.25 and w > R * 2 + 30:
+                k = self.k; fm = QFontMetrics(self._font); inset = (58 if ic is not None else 22 if getattr(self, "_logo", False) else 46) * k; tx = left + inset; tw = w - inset - 16 * k
+                rows = (getattr(self, "_all", None) or self._lines) if self._shown_text else []
+                fade = min(1.0, (self._dark - 0.25) / 0.5); hr = self._heard_rows(tw - 22.0 * k); hh = self._heard_h(hr)
+                if hr:
+                    # What it heard: its own line above the reply, a small microphone, muted grey, a point smaller.
+                    hf = self._hfont(); hfm = QFontMetrics(hf); hls = hfm.lineSpacing(); body_h = len(rows[:self.ROWS]) * fm.lineSpacing() if rows else 0.0
+                    hy = top + max(8.0 * k, (h - hh - body_h) / 2.0) if len(rows) <= self.ROWS else top + 8.0 * k
+                    col = QColor(*(HEARD_DARK if self._theme == "dark" else HEARD_CLEAR)); live = self._state in ("voice", "hearing")
+                    age = time.monotonic() - self._heard_at; alone = 1.0 if self._text else max(0.0, min(1.0, (9.0 - age) / 1.0)) if self._state not in ("voice", "hearing", "thinking", "working") else 1.0
+                    p.setOpacity(fade * alone); ms = hfm.ascent() * 0.95
+                    mic_glyph(p, tx, hy + (hls - ms) / 2.0, ms, col, fill=min(1.0, self._lvs * 1.6) if live else 0.0)
+                    p.setFont(hf); p.setPen(col)
+                    for i, l in enumerate(hr): p.drawText(QRectF(tx + ms + 7.0 * k, hy + i * hls, tw - ms - 7.0 * k, hls), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, l)
+                    bottom = top + h; top = hy + hh - 4.0 * k; h = max(0.0, bottom - top)
+                p.setOpacity(fade); p.setFont(self._font); p.setPen(QColor(INK_TEXT))
+                if not rows: pass
+                elif len(rows) <= self.ROWS:
                     shown = "\n".join(fm.elidedText(l, Qt.TextElideMode.ElideRight, int(tw)) for l in rows)   # every line fits inside
-                    shadow_text(p, QRectF(tx, top, tw, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, shown, 0.9)
+                    shadow_text(p, QRectF(tx, top, tw, h if not hr else len(rows) * fm.lineSpacing()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, shown, 0.9)
                 else:
                     # A long reply: the bubble stays where it is and the words roll up through it at reading pace, to the end.
-                    ls = fm.lineSpacing(); box = QRectF(tx, top + 10.0, tw, self.ROWS * ls + 4.0); extra = len(rows) - self.ROWS
+                    ls = fm.lineSpacing(); box = QRectF(tx, top + (10.0 * k if not hr else 2.0), tw, self.ROWS * ls + 4.0); extra = len(rows) - self.ROWS
                     off = max(0.0, min(float(extra), (time.monotonic() - self._scroll_t0 - self.LEAD) / self.PER_LINE))
                     p.save(); p.setClipRect(box)
                     for i, l in enumerate(rows):
@@ -590,7 +748,7 @@ class HomeBubble(QWidget):
             if i >= 0: self._media_act(self._mhits[i][1]); self.update(); return       # an icon under the picture
         if e.button() == Qt.MouseButton.LeftButton and time.monotonic() - getattr(self, "_dbl_at", 0.0) < QApplication.doubleClickInterval() / 1000.0 + 0.05:
             return self.triple_click()                                        # a third click straight after a double-click
-        if e.button() == Qt.MouseButton.LeftButton: self._drag = e.globalPosition().toPoint() - self.pos(); self._moved = False; self._ring = max(self._ring, 0.8); self._st = time.monotonic(); self._run(12)   # a poke: it wobbles
+        if e.button() == Qt.MouseButton.LeftButton: self._press = e.globalPosition().toPoint(); self._drag = self._press - self.pos(); self._moved = False; self._ring = max(self._ring, 0.8); self._st = time.monotonic(); self._run(12)   # a poke: it wobbles
         elif e.button() == Qt.MouseButton.RightButton: self.quick_menu(e.globalPosition().toPoint())
         elif e.button() == Qt.MouseButton.MiddleButton: self.click_do(ff_load().get("click_middle", FF_CLICK_DEFAULTS["click_middle"]))
     def mouseMoveEvent(self, e):
@@ -601,6 +759,8 @@ class HomeBubble(QWidget):
                 if i >= 0: QToolTip.showText(e.globalPosition().toPoint(), self._mhits[i][2], self)
                 else: QToolTip.hideText()
         if self._drag is not None and (e.buttons() & Qt.MouseButton.LeftButton):
+            if not self._moved and (e.globalPosition().toPoint() - getattr(self, "_press", e.globalPosition().toPoint())).manhattanLength() < max(6, QApplication.startDragDistance()):
+                return                                                        # a click with a shaky hand is still a click: it never moves the bubble
             was = self.pos(); self.move(e.globalPosition().toPoint() - self._drag); self._moved = True
             d = self.pos() - was                                              # the window jumped; the jelly stays behind for a moment
             sx2, sy2 = self._s[0] - d.x(), self._s[1] - d.y(); far = math.hypot(sx2, sy2); k = min(1.0, 44.0 / far) if far > 0 else 1.0
@@ -608,20 +768,25 @@ class HomeBubble(QWidget):
 
     def quick_menu(self, pos):
         """Right-click: the handful of things worth changing without opening the full menu."""
-        cfg = ff_load(); m = QMenu(); m.setStyleSheet(QUICK_QSS); self._menu = m      # no parent: this window never takes focus, and a menu needs it
+        qss = QUICK_QSS.replace("font-size:10.5pt", f"font-size:{10.5 * max(0.8, min(1.6, self.k)):.1f}pt")   # the menu grows with the bubble
+        cfg = ff_load(); m = QMenu(); m.setStyleSheet(qss); self._menu = m      # no parent: this window never takes focus, and a menu needs it
         m.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         def pick(changes): ff_save(changes); self._theme = str(ff_load().get("bubble", "clear")).lower(); self._rest_taskbar = ff_load().get("rest") == "taskbar"; self._idle_since = None; self.wake()
         now = str(cfg.get("bubble", "clear")).lower()
         a = m.addAction("Dark bubble"); a.setCheckable(True); a.setChecked(now == "dark"); a.triggered.connect(lambda checked: pick({"bubble": "dark" if checked else "clear"}))
-        col = m.addMenu("Bubble colour"); col.setStyleSheet(QUICK_QSS)
+        col = m.addMenu("Bubble colour"); col.setStyleSheet(qss)
         for name in ["clear", "dark"] + list(BUBBLE_COLORS):
             a = col.addAction(name.capitalize()); a.setCheckable(True); a.setChecked(name == now); a.triggered.connect(lambda _, n=name: pick({"bubble": n}))
-        clk = m.addMenu("Bubble clicks"); clk.setStyleSheet(QUICK_QSS)
+        size = m.addMenu("Bubble size"); size.setStyleSheet(qss); pct = size_pct(cfg)
+        for v in SIZE_STEPS:
+            a = size.addAction(f"{v}%" + ("  (normal)" if v == 100 else "")); a.setCheckable(True); a.setChecked(v == pct); a.triggered.connect(lambda _, n=v: (ff_save({"bubble_size": n}), self._rescale(force=True), self.set(f"Bubble size {n}%.", "happy", 4.0)))
+        m.addAction("Reset bubble position").triggered.connect(lambda: (self.reset_home(), self.set("Back in my usual spot.", "happy", 4.0)))
+        clk = m.addMenu("Bubble clicks"); clk.setStyleSheet(qss)
         for key, name in (("click_double", "Double-click"), ("click_triple", "Triple-click"), ("click_middle", "Middle-click")):
-            sub = clk.addMenu(name); sub.setStyleSheet(QUICK_QSS); now_c = cfg.get(key, FF_CLICK_DEFAULTS[key])
+            sub = clk.addMenu(name); sub.setStyleSheet(qss); now_c = cfg.get(key, FF_CLICK_DEFAULTS[key])
             for label, act in FF_CLICKS:
                 a = sub.addAction(label); a.setCheckable(True); a.setChecked(act == now_c); a.triggered.connect(lambda _, k=key, v=act: pick({k: v}))
-        vis = m.addMenu("How visible I am"); vis.setStyleSheet(QUICK_QSS)
+        vis = m.addMenu("How visible I am"); vis.setStyleSheet(qss)
         try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
         except (TypeError, ValueError): lvl = 2
         for n, text in enumerate(FF_PRESENCE):
@@ -652,9 +817,11 @@ class HomeBubble(QWidget):
     def mouseReleaseEvent(self, e):
         if self._drag is not None and self._moved:
             bx, by = int(self.x() + self._c.x()), int(self.y() + self._c.y())       # where the bubble was dropped
-            scr = QGuiApplication.screenAt(QPoint(bx, by)) or QGuiApplication.primaryScreen(); a = scr.availableGeometry()
-            self._off = QPoint(bx - a.center().x(), by - (a.bottom() - 32))
-            sm = self.owner.settings_manager; sm.setValue("home_dx", str(self._off.x())); sm.setValue("home_dy", str(self._off.y())); self._place()
+            scr = QGuiApplication.screenAt(QPoint(bx, by)) or QGuiApplication.primaryScreen(); a = scr.availableGeometry(); m = int(self.R) + 8
+            bx = max(a.left() + m, min(a.right() - m, bx)); by = max(a.top() + m, min(a.bottom() - m, by))      # dropped half off a screen: home is on it
+            self._off = QPoint(bx - a.center().x(), by - (a.bottom() - 32)); self._home_scr = scr.name()
+            if self._rescale(): pass                                                 # a screen of another size or scale: sized for it
+            self._save_home("dragged"); self._place()
             self._ring = max(self._ring, 0.55)                                     # set down: it settles with a wobble
         self._drag = None; self._run(12)
     def triple_click(self):

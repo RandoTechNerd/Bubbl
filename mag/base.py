@@ -22,7 +22,11 @@ OKZ_REPO = "https://github.com/RandoTechNerd/OK-Zoomer-Pointer"
 APP_ID = "RandoTechNerd.OKZoomer.Live.V4"
 
 
-LOG_FILE = "OK_ZOOMER_LOG.txt"
+# A test copy (its own FREEFALL_PORT or FREEFALL_INSTANCE) keeps its own log and its own registry settings, so a test run
+# never writes the person's bubble home, sizes or anything else into the copy they are using.
+INSTANCE = os.environ.get("FREEFALL_INSTANCE", "") or ("" if os.environ.get("FREEFALL_PORT", "47800") in ("", "47800") else "port" + os.environ.get("FREEFALL_PORT", ""))
+LOG_FILE = "OK_ZOOMER_LOG.txt" if not INSTANCE else f"OK_ZOOMER_LOG_{INSTANCE}.txt"
+SETTINGS_SCOPE = ("RTN", "OK_Zoomer_Supreme_V3" + (f"_{INSTANCE}" if INSTANCE else ""))
 
 
 VERSION = "v4.0"

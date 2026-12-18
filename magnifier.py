@@ -22,7 +22,7 @@ from mag.base import (
     VK_4, VK_8, VK_NUM0, VK_NUM1, VK_NUM2, VK_NUM3, VK_NUM4, VK_NUM8, STYLE_NORMAL, STYLE_LASER, STYLE_CROSSHAIR,
     CAP_STEALTH, CAP_PRESENTATION, CAP_LIVE, SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_RECTANGLE, REMOTE_PORT, BUD_TIME,
     AI_LAG, AI_COLOR, RAINBOW_COLORS, log_msg, is_key_pressed, cursor_phys, ff_load, ff_save, set_dpi_aware,
-    restore_cursors, create_blank_cursor)
+    restore_cursors, create_blank_cursor, SETTINGS_SCOPE)
 from mag.paint import paint_oil, oil_glare, text_capsule, bubble_pixmap, get_bubbl_icon
 from mag.lens import lens_unit_path, lens_path, WinLiveMagnifier
 from mag.bubble import HomeBubble
@@ -37,7 +37,7 @@ class Magnifier(QWidget):
     def __init__(self):
         super().__init__()
         try:
-            self._cursor_hidden = False; self.settings_manager = QSettings("RTN", "OK_Zoomer_Supreme_V3"); self.tick_rate = 16
+            self._cursor_hidden = False; self.settings_manager = QSettings(*SETTINGS_SCOPE); self.tick_rate = 16
             self.pix = None; self._is_active = False; self._grab_pos = QPoint(0, 0); self.spotlight_enabled = False
             self._frac = (0.0, 0.0, 1.0, 1.0)  # (x, y, w, h) fraction of lens that self.pix maps to (anti-edge-bend)
             self.live = WinLiveMagnifier(); self._live_active = False; self._use_cache = False
@@ -206,9 +206,12 @@ class Magnifier(QWidget):
         cmd = msg.get("cmd")
         if cmd == "ping":
             spot = self._ai_home() if self.home.isVisible() else None      # where the bubble is, in raw screen pixels
+            lens = {"at": [int(self._ai_pos[0]), int(self._ai_pos[1])], "target": [int(self._ai["tx"]), int(self._ai["ty"])]} if (self._ai is not None and self._ai_shown) else None   # raw pixels: where the lens is, and where it is going
             return {"ok": True, "app": APP_NAME, "version": VERSION, "busy": self._is_active, "frame_closed": self.spot.frame_closed, "bubble": [int(spot[0]), int(spot[1])] if spot else None, "spot": self.spot.active(),
+                    "lens": lens, "bubble_size": round(self.home.k, 3), "bubble_box": [self.home.x(), self.home.y(), self.home.width(), self.home.height()] if self.home.isVisible() else None,
                     "showing": ("zoom" if self.spot._zoom is not None else "model" if self.spot._model is not None else "sketch" if self.spot._sketch is not None else "diagram" if self.spot._diagram is not None else "cover" if self.spot._cover is not None else "spot") if self.spot.active() else ""}
         if cmd == "release": self._ai_release(); return {"ok": True}
+        if cmd == "resense": self.home._screens_changed(); return {"ok": True, "bubble_size": round(self.home.k, 3)}    # as after a screen change (the tests use it)
         if cmd == "restart": QTimer.singleShot(150, self.restart_app); return {"ok": True}   # Bubbl asks for this after improving itself
         if cmd == "splash":
             # Droplet hits the screen and a wake races outward. x,y (raw pixels) are optional: default is screen centre.
@@ -223,6 +226,7 @@ class Magnifier(QWidget):
             # Bubbl's home bubble. Empty text = idle and clear; text = it stretches and tints to show it.
             if msg.get("hide"): self.home.dismiss(); return {"ok": True}
             if msg.get("unpin"): self.home.pin(None)
+            if msg.get("reset_home"): self.home.reset_home()
             av = msg.get("avoid"); self.home._avoid = None
             if isinstance(av, list) and len(av) == 4 and av[2] > av[0] and av[3] > av[1]:      # raw pixels: a text box the words must not cover
                 scr = self._screen_for_phys((av[0] + av[2]) / 2.0, (av[1] + av[3]) / 2.0); g = scr.geometry(); d = scr.devicePixelRatio()
@@ -231,7 +235,8 @@ class Magnifier(QWidget):
             if isinstance(at, list) and len(at) == 2:      # raw pixels: sit there (on the box being typed into) until unpinned
                 scr = self._screen_for_phys(float(at[0]), float(at[1])); g = scr.geometry(); d = scr.devicePixelRatio()
                 self.home.pin(QPoint(int(g.x() + (float(at[0]) - g.x()) / d), int(g.y() + (float(at[1]) - g.y()) / d)))
-            self.home.set(str(msg.get("text", ""))[:4000], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))), msg.get("icon"), msg.get("tint"))
+            hd = msg.get("heard"); hd = str(hd)[:300] if hd is not None else None    # what the person said: its own grey line, with a microphone
+            self.home.set(str(msg.get("text", ""))[:4000], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))), msg.get("icon"), msg.get("tint"), heard=hd)
             return {"ok": True}
         if cmd == "level": self.home.level(msg.get("v", 0)); self.spot.level(msg.get("v", 0)); return {"ok": True}      # microphone level, many times a second
         if cmd == "wrap":
@@ -521,7 +526,7 @@ class Magnifier(QWidget):
         if bud is not None and not back and now - bud[0] < BUD_TIME:
             # Budding: it swells out of the home bubble toward the target and the neck stretches until it snaps.
             u = (now - bud[0]) / BUD_TIME; e = u * u * (3 - 2 * u); L = max(1.0, math.hypot(a["tx"] - bud[1], a["ty"] - bud[2]))
-            out = min(L, (HomeBubble.R + 15.0 * 3.0) * scale) * e
+            out = min(L, (self.home.R + 15.0 * 3.0) * scale) * e
             self._ai_pos = [bud[1] + (a["tx"] - bud[1]) / L * out, bud[2] + (a["ty"] - bud[2]) / L * out]
         else:
             k = ease(0.17)

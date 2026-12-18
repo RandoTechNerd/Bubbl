@@ -90,6 +90,18 @@ class BubblePanel(QWidget):
         for label, key in (("Wake phrase: Hey Bubbl", 0), ("Push to talk: hold Right Ctrl", 1)):
             rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
         head("Where it rests"); self.c_rest = QCheckBox("Rest in the taskbar until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
+        b_home = QPushButton("Reset bubble position"); b_home.clicked.connect(lambda: self.owner.home.reset_home()); sl.addWidget(b_home)
+        head("Bubble size")
+        self.s_size = QSlider(Qt.Orientation.Horizontal); self.s_size.setRange(60, 200); self.s_size.setSingleStep(5); self.s_size.setPageStep(20)
+        self.s_size.setStyleSheet("QSlider{min-height:26px;} QSlider::groove:horizontal{height:6px;background:#263244;border-radius:3px;}"
+                                  "QSlider::sub-page:horizontal{background:#7DD3FC;border-radius:3px;} QSlider::handle:horizontal{width:18px;margin:-7px 0;border-radius:9px;background:#EEF3F9;}")
+        self.s_size.setAccessibleName("Bubble size"); sl.addWidget(self.s_size)
+        self.l_size = QLabel(""); self.l_size.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_size.setWordWrap(True); sl.addWidget(self.l_size)
+        def size_moved(v):
+            v = int(round(v / 5.0) * 5); self.l_size.setText(f"{v}%" + (" (normal)" if v == 100 else "") + ". It already grows on a dense screen, so it looks the same size at any display scale.")
+            ff_save({"bubble_size": v}); home = self.owner.home
+            if home._rescale(force=True) and home.isVisible(): home._run(12)
+        self.s_size.valueChanged.connect(size_moved)
         head("How visible it is while it works")
         self.s_presence = QSlider(Qt.Orientation.Horizontal); self.s_presence.setRange(0, 4); self.s_presence.setPageStep(1); self.s_presence.setTickInterval(1)
         self.s_presence.setStyleSheet("QSlider{min-height:26px;} QSlider::groove:horizontal{height:6px;background:#263244;border-radius:3px;}"
@@ -297,6 +309,10 @@ class BubblePanel(QWidget):
         try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
         except (TypeError, ValueError): lvl = 2
         self.s_presence.blockSignals(True); self.s_presence.setValue(lvl); self.s_presence.blockSignals(False); self.l_presence.setText(FF_PRESENCE[lvl])
+        try: pct = max(60, min(200, int(round(float(cfg.get("bubble_size", 100))))))
+        except (TypeError, ValueError): pct = 100
+        self.s_size.blockSignals(True); self.s_size.setValue(pct); self.s_size.blockSignals(False)
+        self.l_size.setText(f"{pct}%" + (" (normal)" if pct == 100 else "") + ". It already grows on a dense screen, so it looks the same size at any display scale.")
         try: spd = max(0, min(len(FF_SPEED) - 1, int(cfg.get("speed_accuracy", 2))))
         except (TypeError, ValueError): spd = 2
         self.s_speed.blockSignals(True); self.s_speed.setValue(spd); self.s_speed.blockSignals(False); self.l_speed.setText(FF_SPEED[spd][0])
@@ -485,6 +501,12 @@ class BubblePanel(QWidget):
             x = (home.x() + home.W // 2 - self.W // 2) if home.isVisible() else a.center().x() - self.W // 2
             self.move(max(a.left(), min(a.right() - self.W, x)), max(a.top(), a.bottom() - self.H - 90)); self._t0 = time.monotonic(); self.setWindowOpacity(0.0)
         self.show(); self.raise_(); self.activateWindow(); self.timer.start(33)
+
+    def fit_screen(self):
+        """After a screen change: back inside the screen it is on (shorter if the screen is now shorter than the menu)."""
+        scr = QGuiApplication.screenAt(self.geometry().center()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry()
+        h = min(self.H, a.height()); self.setFixedSize(self.W, h)
+        self.move(max(a.left(), min(a.right() - self.W + 1, self.x())), max(a.top(), min(a.bottom() - h + 1, self.y())))
 
     def _show_section(self, section):
         """Scroll Settings to a section ("ai", "pictures", "knowme") and outline its heading for a moment."""

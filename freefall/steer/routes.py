@@ -889,6 +889,18 @@ class RoutesMixin:
             print(f"\n> {command}")
             self.read_screen()
             return
+        if ff.OUR_BUBBLE_HOME.match(plain):
+            print(f"\n> {command}   (bubble back to its usual spot)")
+            zoomer.bubble_reset(); self.say("Back in my usual spot.", "happy")
+            return
+        try: now_pct = int(round(float(ff.load_settings().get("bubble_size", 100))))
+        except (TypeError, ValueError): now_pct = 100
+        size = ff.bubble_size_wanted(plain, now_pct)
+        if size is not None:
+            print(f"\n> {command}   (bubble size {size}%)")
+            ff.save_settings({"bubble_size": size})
+            self.say(f"Bubble size {size}%." + (" That's as big as I go." if size == 200 and now_pct == 200 else " That's as small as I go." if size == 60 and now_pct == 60 else ""), "happy")
+            return
         m = ff.OUR_BUBBLE.match(plain)
         if m:
             print(f"\n> {command}")
