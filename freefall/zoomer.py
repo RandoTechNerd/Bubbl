@@ -31,14 +31,32 @@ def ping():
     return _send({"cmd": "ping"})
 
 
+def lens_on(rect, timeout=1.2):
+    """Wait until the lens is actually on rect (raw pixels l, t, r, b), so the person sees the place before anything is
+    clicked there, at any pace. True when it got there; False with no lens showing, or after timeout."""
+    end = time.monotonic() + timeout; l, t, r, b = rect; showing = False
+    while time.monotonic() < end:
+        ln = (_send({"cmd": "ping"}) or {}).get("lens")
+        if ln:
+            showing = True; x, y = ln["at"]
+            if abs(x - (l + r) / 2) <= max(12, (r - l) / 4) and abs(y - (t + b) / 2) <= max(12, (b - t) / 4):
+                return True                        # settled on the middle of it, not just touching its edge
+        elif not showing and time.monotonic() > end - timeout + 0.3:
+            return False                           # no lens came up at all (out of sight, or no OK Zoomer): nothing to wait for
+        time.sleep(0.025)
+    return False
+
+
 def splash(label="Bubbl"):
     """A drop hits the screen and a wake races out to the edges."""
     return _send({"cmd": "splash", "label": label})
 
 
-def bubble(text="", state="idle", ttl=15, at=None, avoid=None):
+def bubble(text="", state="idle", ttl=15, at=None, avoid=None, heard=None):
     """Bubbl's home bubble. No text: a small clear bubble. Text: it stretches and tints dark to show it.
-    ttl is seconds until it hides on its own, so a crashed steerer never leaves it on screen."""
+    ttl is seconds until it hides on its own, so a crashed steerer never leaves it on screen.
+    heard: what the person said, shown on its own grey line with a microphone above the reply ("" clears it;
+    None keeps the line already showing, so a reply lands under the words it answers)."""
     global last_text, last_kind, last_at
     if presence <= 0 and state in ("working", "thinking"):
         text = ""                                  # out of sight: no running commentary, only the result at the end
@@ -52,7 +70,14 @@ def bubble(text="", state="idle", ttl=15, at=None, avoid=None):
         msg["avoid"] = [int(v) for v in avoid]     # a text box on screen that the words must not cover
     if at is not None:
         msg["at"] = [int(at[0]), int(at[1])]       # park the bubble at this spot on screen until bubble_home()
+    if heard is not None:
+        msg["heard"] = str(heard)[:300]
     return _send(msg)
+
+
+def bubble_reset():
+    """Put the bubble back where it starts (the middle of the screen, above the taskbar), and keep it there."""
+    return _send({"cmd": "bubble", "text": "", "state": "happy", "ttl": 15, "unpin": True, "reset_home": True})
 
 
 def bubble_home():

@@ -30,8 +30,11 @@ class INPUT(ctypes.Structure):
 
 ACTS = [0]          # goes up with every key, click and scroll Bubbl sends: anything read before that may have changed
 
+ACTED_AT = [0.0]     # when Bubbl last pressed, clicked, typed or moved the pointer (for the timing line)
+
+
 def _send(*inputs):
-    ACTS[0] += 1
+    ACTS[0] += 1; ACTED_AT[0] = time.monotonic()
     arr = (INPUT * len(inputs))(*inputs)
     _user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
 

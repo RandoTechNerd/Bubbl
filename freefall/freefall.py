@@ -115,6 +115,32 @@ AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:cl
                        r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
 OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bubble(?: colou?r)?(?: to| into)? (?:be )?(?:a )?(dark|clear|light|normal|see.?through|"
                         r"blue|pink|purple|green|red|orange|yellow|gold|teal|white)(?: mode| colou?red?)?$|^(dark|light|clear) (?:mode )?bubble$|^bubble (dark|light|clear) mode$", re.I)
+# The bubble's size (60 to 200 percent, 100 normal) and its place: "make the bubble bigger", "bubble size 150",
+# "reset bubble size", "put the bubble back".
+OUR_BUBBLE_SIZE = re.compile(r"^(?:(?:make|set|turn|change) )?(?:the |your |my )?bubble(?: size)? (?P<much>a (?:lot|bit|little|tad) )?(?P<dir>bigger|larger|smaller|tinier|less big)$"
+                             r"|^(?P<much2>a (?:lot|bit|little) )?(?P<dir2>bigger|larger|smaller) bubble(?: please)?$"
+                             r"|^(?:(?:make|set|change) )?(?:the |your |my )?bubble(?:'s)? size (?:to |at )?(?P<pct>\d{2,3})(?: ?%| percent)?$"
+                             r"|^(?P<reset>reset (?:the |your )?bubble(?:'s)? size|(?:make )?(?:the |your )?bubble (?:back to )?(?:normal|regular|default) size|normal size bubble)$", re.I)
+OUR_BUBBLE_HOME = re.compile(r"^(?:put|move|bring|send) (?:the |your |my )?bubble back(?: home| where it (?:was|goes|belongs)| to (?:its|the|your) (?:usual |normal )?(?:spot|place))?$"
+                             r"|^reset (?:the |your )?bubble(?:'s)? (?:position|place|spot)$|^(?:the )?bubble,? (?:go )?(?:back )?home$|^where(?:'s| is) (?:the |my )?bubble$", re.I)
+_SIZE_STEPS = (60, 80, 100, 125, 150, 175, 200)
+
+
+def bubble_size_wanted(plain, now):
+    """The bubble size asked for (60 to 200), or None if this is not about its size."""
+    m = OUR_BUBBLE_SIZE.match(plain.strip())
+    if not m:
+        return None
+    if m.group("reset"):
+        return 100
+    if m.group("pct"):
+        return max(60, min(200, int(m.group("pct"))))
+    up = (m.group("dir") or m.group("dir2") or "").lower() in ("bigger", "larger")
+    hops = 2 if "lot" in (m.group("much") or m.group("much2") or "") else 1
+    steps = list(_SIZE_STEPS); i = min(range(len(steps)), key=lambda j: abs(steps[j] - now))
+    return steps[max(0, min(len(steps) - 1, i + (hops if up else -hops)))]
+
+
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4}
 OUR_PRESENCE = re.compile(r"^(?:set |turn |change |put )?(?:your |the |my )?(?:visibility|presence)(?: level| slider)?(?: up| down)? (?:to |at )?(?:level )?([0-4]|zero|one|two|three|four)$"
                           r"|^(?P<bg>work (?:in the background|out of sight|quietly in the background)|background mode|(?:go|stay) (?:in the )?background|stay out of (?:my|the) way|out of sight)$"
@@ -555,7 +581,12 @@ def known_whole(text):
     return bool(local_key(plain) or everyday.whole(plain) or OUR_SLIDE_N.match(plain) or any(rx.match(plain) for rx, _ in OUR_SLIDES)
                 or OUR_SLIDE_DEL.match(plain) or OUR_SHOW_BACK.match(plain) or OUR_SLIDE_READ.match(plain) or OUR_READ_SCROLL.match(plain)
                 or OUR_SCROLL_PACE.match(plain) or jiggle_wanted(plain)[0] or OUR_JIGGLE_OFF.match(plain) or OUR_EYES_ON.match(plain) or OUR_EYES_OFF.match(plain) or DICT_ASK.match(plain)
-                or (OUR_OPEN.match(plain) and apps.find(OUR_OPEN.match(plain).group(2))))
+                or (OUR_OPEN.match(plain) and apps.find(OUR_OPEN.match(plain).group(2))) or SHORT_QUESTION.match(plain)
+                or OUR_BUBBLE_SIZE.match(plain) or OUR_BUBBLE_HOME.match(plain))
+
+
+# A short whole question ("what time is it", "how's the weather"): nothing more is coming, so no need to wait out the pause.
+SHORT_QUESTION = re.compile(r"^(?:what|what's|whats|how|how's|who|who's|when|where|where's|which|is|are|do|does|can|could|will|should)\b(?:\s+\S+){2,7}$", re.I)
 
 
 def local_key(plain):
@@ -1168,7 +1199,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
         if getattr(self, "parked", False) and "brepcode" not in screen.window_title(screen.foreground_window() or 0).lower() and "brep" not in plain.lower():
             self.parked = False; zoomer.bubble_home()       # work has moved on from BREPcode: the bubble goes back where it lives
         if not self.unsure and not keep_app and not self.args.quiet and zoomer.presence >= 1:
-            zoomer.bubble(f"\u201c{plain[:140]}\u201d", "heard", ttl=30)      # it heard you: your own words, in the bubble, before anything happens
+            zoomer.bubble("", "heard", ttl=30, heard=plain[:240])      # it heard you: your own words, on their own grey line with a microphone, before anything happens
         if not keep_app:
             self.forced = None      # each new command starts from whatever window is in front...
         for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, zoomer.panel_close)):
@@ -1331,7 +1362,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             self.say("I can't find that window.", "sad")
             return
         print(f"   [{screen.window_title(hwnd)[:60]}]")
-        zoomer.bubble(plain, "heard", ttl=30)
+        zoomer.bubble("", "heard", ttl=30, heard=plain[:240])
         asking = bool(QUESTION.match(command))
         self.page_note = asking or bool(READISH.search(command)); self.page_given = None
         if not asking and not self.args.dry_run and screen.popups(hwnd) and self.clear_popups(hwnd, unless=command):
@@ -1635,10 +1666,12 @@ def main():
         elif s.answer is not None:
             # an answer is awaited: the words still show live, and a sentence asked for fills in as it is said
             if not s.show_read((getattr(s, "read_prefix", "") + " " + text).strip(), listening=True):
-                zoomer.bubble(text[-120:], "voice", ttl=15)
+                zoomer.bubble("", "voice", ttl=15, heard=text[-200:])
         elif not listener.busy.is_set():
-            zoomer.bubble(text[-120:], "voice", ttl=15)
+            previewed[0] = True
+            zoomer.bubble("", "voice", ttl=15, heard=text[-200:])      # what it is hearing: the grey microphone line, the reply comes under it
     listener.on_partial = on_partial
+    previewed = [False]      # live words were shown for this utterance: the real transcript replaces them, whatever happens next
     if args.record:
         listener.whisper.detail = True
         listener.on_utterance = lambda text, audio, detail: log_utterance(text, audio, detail, keep_audio=args.dev)
@@ -1710,6 +1743,13 @@ def main():
                 before = ""
             try:
                 s.run(cmd, heard)
+                tm = getattr(s, "timing", None); s.timing = None
+                if tm and heard:
+                    done = time.monotonic(); act = hands.ACTED_AT[0] if hands.ACTED_AT[0] >= tm["queued"] else None
+                    line = (f"timing: pause {tm['ended'] - tm['spoke']:.2f}s" + (" (ended early)" if tm.get("early") else "") + f", words {tm['decoded'] - tm['ended']:.2f}s,"
+                            f" routing {tm['queued'] - tm['decoded']:.2f}s, first action {(act - tm['spoke']) if act else 0:.2f}s after you stopped, done {done - tm['spoke']:.2f}s")
+                    print(f"   ({line})")
+                    if args.record: log_note(line)
                 if s.headphones():
                     try:
                         if screen.window_title(screen.foreground_window()) != before:
@@ -1823,7 +1863,7 @@ def main():
                 names = [n for n in FAVOURITES if n not in names] + names
                 known = list(dict.fromkeys(["BREPcode"] + list(apps.LEARNED.values())))[:4]       # the names it misheard before ("prep code", "Bamboo Labs")
                 sites = [re.sub(r"^https?://(?:www\.)?", "", str(u)).split("/")[0] for u in load_settings().get("sites_opened", [])[-3:]]
-                listener.whisper.prompt = f"Hey {voice.wake_name()}, type into Claude. Hey {voice.wake_name()}, click Save. Apps: " + ", ".join(names[:10] + [k for k in known if k not in names]) + "." + \
+                listener.whisper.prompt = f"Hey {voice.wake_name()}, type into Claude. OK {voice.wake_name()}, click Save. Apps: " + ", ".join(names[:10] + [k for k in known if k not in names]) + "." + \
                                           (" Sites: " + ", ".join(dict.fromkeys(sites)) + "." if sites else "")
             except Exception:
                 pass
@@ -1851,7 +1891,7 @@ def main():
         if s.answer is not None:
             # what it finally heard, shown even when it is wrong: the read-along's result, or the words themselves
             if not s.show_read((getattr(s, "read_prefix", "") + " " + heard).strip(), final=True):
-                zoomer.bubble(heard[-120:], "heard", ttl=6)
+                zoomer.bubble("", "heard", ttl=6, heard=heard[-200:])
             s.answer.put(heard)                      # a yes or no is being waited for
             continue
         if s.dictating is not None:
@@ -1897,8 +1937,12 @@ def main():
             if voice.sounds_like_a_command(heard) and now - getattr(s, "_hinted", 0.0) > 20:
                 # It sounds like a request, but the wake phrase was not heard: say so in the bubble (not out loud), instead of nothing
                 s._hinted = now
-                zoomer.bubble(f"I heard \u201c{heard.strip()[:80]}\u201d but not my name, so I left it. Say Hey {voice.wake_name()} first.", "heard", ttl=7)
+                zoomer.bubble(f"That sounded like a request, but not my name, so I left it. Say Hey {voice.wake_name()} first.", "heard", ttl=7, heard=heard.strip()[:200])
+            elif previewed[0]:
+                zoomer.bubble("", "listening", ttl=9, heard=heard.strip()[:200])     # the live guess is replaced by what was really said
+            previewed[0] = False
             continue
+        previewed[0] = False
         # Don't act on half a sentence: if it trails off on "and", "into", a comma... wait for the rest.
         plain_cmd = cmd.strip().rstrip(".!?")
         short_order = bool(voice.COMMANDISH.match(cmd)) and len(cmd.split()) <= 7 or (bool(DICT_ASK.match(plain_cmd)) and len(plain_cmd.split()) > 1) \
@@ -1913,14 +1957,14 @@ def main():
                         break
                     note_heard(more)
                     cmd = f"{cmd} {voice.strip_wake(more)[0] or more}".strip(); deadline = time.monotonic() + 1.2
-                    zoomer.bubble(cmd[-120:], "voice", ttl=15)
+                    zoomer.bubble("", "voice", ttl=15, heard=cmd[-200:])
                 else:
                     time.sleep(0.05)
         while not busy and (not cmd or voice.UNFINISHED.search(cmd)):
             trailing = False
             if not cmd:
                 winsound.Beep(880, 70)
-            zoomer.bubble(f"{cmd} ..." if cmd else "Listening...", "heard", ttl=10)
+            zoomer.bubble("" if cmd else "Listening...", "heard", ttl=10, heard=(f"{cmd} ..." if cmd else None))
             more = listener.next(timeout=1.4 if trailing else 3)
             if not more:
                 break
@@ -1941,6 +1985,8 @@ def main():
         cmd = tidy_heard(cmd)
         listener.busy.set()
         mark_heard(cmd, "asked")
+        tm = dict(getattr(listener, "timing", None) or {})
+        s.timing = dict(tm, queued=time.monotonic()) if tm else None      # end of speech to first action to done, printed when the job ends
         jobs.put(((UNSURE if unsure else "") + cmd, heard))
 
 def run_script():

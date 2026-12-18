@@ -125,12 +125,13 @@ class WindowsMixin:
                 if target.startswith("http"):
                     self.open_url(target); return f"opened {proper}"
                 if apps.start(target):
-                    for n in range(40):
-                        time.sleep(0.25)
+                    fast = ff.load_settings().get("pace") == "fast"
+                    for n in range(100):                     # looked for ten times a second: on with the job the moment it is there
+                        time.sleep(0.1)
                         new = [h for h, _ in screen.list_windows() if h not in before]
-                        hwnd = screen.match_window(proper) or (new[0] if new and n > 4 else None)
+                        hwnd = screen.match_window(proper) or (new[0] if new and n > 12 else None)
                         if hwnd:
-                            time.sleep(0.9); screen.activate(hwnd); self.forced = hwnd; self.present(hwnd)
+                            time.sleep(0.3 if fast else 0.6); screen.activate(hwnd); self.forced = hwnd; self.present(hwnd)
                             self.clear_popups(hwnd)              # a "what's new" or sign-in box on start-up is put aside, and said so
                             return f"opened {screen.window_title(hwnd)}"
                     return f"opened {proper}"
@@ -149,17 +150,18 @@ class WindowsMixin:
                     return f"now in {screen.window_title(self.forced)}"
         before = {h for h, _ in screen.list_windows()}
         zoomer.bubble(f"Opening {name}", "working", ttl=30)
-        hands.press("win"); time.sleep(0.7); hands.type_text(name); time.sleep(1.3); hands.press("enter")
+        fast = ff.load_settings().get("pace") == "fast"
+        hands.press("win"); time.sleep(0.5 if fast else 0.7); hands.type_text(name); time.sleep(1.0 if fast else 1.3); hands.press("enter")
         hwnd = None
-        for n in range(48):
-            time.sleep(0.25)
+        for n in range(120):                         # ten times a second: on with the job the moment the window is there
+            time.sleep(0.1)
             new = [h for h, _ in screen.list_windows() if h not in before]
-            hwnd = screen.match_window(name) or (new[0] if new and n > 6 else None)
+            hwnd = screen.match_window(name) or (new[0] if new and n > 16 else None)
             if hwnd:
                 break
         if not hwnd:
             return "failed: nothing by that name opened"
-        time.sleep(0.8); screen.activate(hwnd); self.forced = hwnd
+        time.sleep(0.3 if fast else 0.6); screen.activate(hwnd); self.forced = hwnd
         if "brepcode" in screen.window_title(hwnd).lower():
             for _ in range(24):                     # its model takes a moment to appear: wait for the app to answer before framing it
                 if brepcode.alive(): break

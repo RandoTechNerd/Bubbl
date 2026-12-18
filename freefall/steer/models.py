@@ -139,7 +139,7 @@ class ModelMixin:
             return False, hwnd                                 # "open the first link", "click the top result": which one takes looking, and that is a model's job
         if re.match(r"^(?:type|write|enter|put) .+ (?:in|into|on) (?:the |my )?[\w ]{2,30}(?:box|field|bar|cell|line|body|subject|title|form)$", part, re.I):
             return False, hwnd                                 # typing into a named box: the box has to be found first
-        if ff.OUR_SEARCH.match(part) or ff.OUR_READBACK.match(part) or ff.OUR_SETTINGS.match(part) or ff.OUR_FAQ.match(part) or ff.OUR_BUBBLE.match(part) \
+        if ff.OUR_SEARCH.match(part) or ff.OUR_READBACK.match(part) or ff.OUR_SETTINGS.match(part) or ff.OUR_FAQ.match(part) or ff.OUR_BUBBLE.match(part) or ff.OUR_BUBBLE_HOME.match(part) or ff.OUR_BUBBLE_SIZE.match(part) \
                 or ff.OUR_SHOT.match(part) or ff.OUR_READ_SCREEN.match(part) or ff.OUR_LOG.match(part) or ff.OUR_PACE.match(part) \
                 or ff.OUR_SPOT_CLEAR.match(part) or ff.OUR_LINK.match(part) or ff.OUR_USAGE.match(part) or ff.OUR_BRIGHT.match(part) or ff.OUR_PRESENCE.match(part) or ff.OUR_MICS.match(part) \
                 or ff.OUR_DRAW.match(part) or ff.OUR_DRAW_OPEN.match(part) or ff.OUR_DRAW_CHAIN.match(part) or ff.OUR_MODEL.match(part) or ff.OUR_SLIDE_N.match(part) or any(rx.match(part) for rx, _ in ff.OUR_SLIDES) or any(rx.match(part) for rx, _, _ in ff.OUR_SCREENS):
@@ -293,6 +293,8 @@ class ModelMixin:
             fast = ff.load_settings().get("pace") == "fast"          # fast mode: barely pause, for when you trust it
             zoomer.focus(rect=el["rect"], label=f"{verb} {name}", hold=ff.DWELL + 12)
             hands.glide_to(cx, cy)
+            if not self.args.dry_run:
+                zoomer.lens_on(el["rect"])                       # never click ahead of the lens: the place is framed first, in fast mode too
             quick_again = time.monotonic() - self.last_click < 3.0     # mid-job: the lens is already there, no need to linger
             pause = 0.12 if fast else (0.3 if quick_again else ff.DWELL)
             self.last_click = time.monotonic() + pause

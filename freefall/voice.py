@@ -15,22 +15,23 @@ RATE = 16000
 FRAME = 480  # 30 ms
 
 # "Hey Bubbl" (Bubbl was FreeFall until 2026-12-17: "Hey FreeFall" / "OK FreeFall" still work), plus the ways speech
-# recognition tends to spell them. No "OK Bubbl": "OK ..." is how Google's assistant is woken, and a Google speaker
-# in the room should never hear something close to its own phrase.
+# recognition tends to spell them. "OK Bubbl" counts too: people say it (his own voice, 2026-12-18, "Okay, bubble. What
+# time is it?"), and it is still far enough from "OK Google" that a Google speaker in the room does not answer it.
 _BUBBL = r"(?:bubbl|bubble|bubbles|bubbel|bobble|bubba|buble|bubl)"
 _FF = (r"(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full?|free[\s-]?foal|free[\s-]?fault|three[\s-]?f(?:all|ull)|tree[\s-]?fall|cree[\s-]?fall?"
        r"|freefold|pre[\s-]?fall)")
-# "Hey Bubbl" said quickly often comes out as "A bubble" or "Ah bubble" (heard that way from his own voice, 2026-12-17).
-# That only counts when a comma or a request follows, so "a bubble popped" in conversation does not wake it.
+# "Hey Bubbl" said quickly often comes out as "A bubble", "Ah bubble" or "He bubbles" (heard that way from his own voice,
+# 2026-12-17 and 18). That only counts when a comma, a request or nothing at all follows, so "a bubble popped" in
+# conversation does not wake it.
 # Said fast, "Hey Bubbl" can run together into one word: "global run setup", "Google, open my email" (his voice, 2026-12-17,
 # quiet in the room), "Ebubble, what can you do". Those count only with a comma or a request right after, like "A bubble".
 _ONEWORD = r"(?:ebubble|abubble|hebubble|ebubbl|abubbl)(?=\s*[,.!?]|\s+\w)"                 # plainly the name: anything may follow
 _SOUNDALIKE = (r"(?:global|google|gobble|goble|hubble)(?=[\s,.!?]+(?:run|connect|disconnect|pair|open|close|click|show|type|search|scroll|switch|start|stop|set up|setup|"
                r"make|draw|read|find|go to|turn|take|paste|copy|save|send|play|zoom|remind|cancel|pause|minimize|maximize)\b)")   # only before a command
-_SLURRED = (r"(?:" + _ONEWORD + r"|" + _SOUNDALIKE + r"|(?:a|ah|eh|uh)[\s,]+" + _BUBBL + r"(?=\s*,|[\s.!?]+(?:who|what|when|where|how|why|which|is|are|can|could|would|please|open|close|click|show|run|connect|disconnect|pair|"
+_SLURRED = (r"(?:" + _ONEWORD + r"|" + _SOUNDALIKE + r"|(?:a|ah|eh|uh|he)[\s,]+" + _BUBBL + r"(?=\s*,|[\s.!?]*$|[\s.!?]+(?:who|what|when|where|how|why|which|is|are|can|could|would|please|open|close|click|show|run|connect|disconnect|pair|"
             r"turn|look|use|make|take|paste|copy|clip|tag|stop|start|keep|label|follow|calibrate|search|type|go|put|move|draw|find|read|scroll|set|switch|"
             r"generate|create|remind|cancel|pause|resume|add|give|tell|play|define|calculate|minimize|maximize|write|save|send|reply|summarize|zoom)\b))")
-WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
+WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi|ok|okay|o\.?k\.?)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
 # The name on its own ("Bubbl, dim my screen"). Only counts once the full phrase has been said in this run, so a room
 # that happens to mention a bubble cannot start it.
 NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
@@ -55,7 +56,7 @@ def set_name(name, heard=()):
     name = (name or "").strip()
     CUSTOM["name"], CUSTOM["heard"] = (name if name.lower() not in ("bubbl", "bubble") else ""), list(heard or [])
     own = _alts(CUSTOM["name"], CUSTOM["heard"]) if CUSTOM["name"] else ""
-    WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
+    WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi|ok|okay|o\.?k\.?)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
                       + (r"|(?:ok|okay|o\.?k\.?|hey|hay|hi|yo)[\s,]*(?:" + own + r")" if own else "") + r")\b[\s,.!?:]*", re.I)
     NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + ("|" + own if own else "") +
                       r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
@@ -357,6 +358,8 @@ class Listener(threading.Thread):
                             guess = self.whisper.quick(np.concatenate(buf[:len(buf) - 8]), exact=True)
                         except TypeError:
                             guess = self.whisper.quick(np.concatenate(buf[:len(buf) - 8]))     # a stand-in recogniser (tests)
+                        if guess and self.on_partial:
+                            self.on_partial(guess)                                 # the exact words so far, at the first pause: the bubble shows them at once
                         if guess and self.complete(guess):
                             quiet = end_after; self.early += 1; known = guess      # a whole, known request: no need to wait out the pause
                     except Exception:
@@ -386,10 +389,11 @@ class Listener(threading.Thread):
                     keep = len(buf) - max(0, quiet - 9)          # drop the silence that ended it (all but a quarter second): quicker, and
                     audio = np.concatenate(buf[:keep]) if keep >= 12 else None   # silence is where the recogniser makes words up
                     # A request already understood from the quick listen is taken as heard: the full listen would only say it again, half a second later.
+                    ended = time.monotonic(); self.talking = False
+                    if self.on_voice: self.on_voice(False)          # the bubble says "heard you" now, before the words are worked out
                     text = known or (self.whisper.transcribe(audio) if audio is not None else "")
+                    self.timing = {"spoke": spoke, "ended": ended, "decoded": time.monotonic(), "early": bool(known)}   # for the per-stage timing line
                     known = None
-                    self.talking = False
-                    if self.on_voice: self.on_voice(False)
                     if self.on_utterance and audio is not None:
                         try: self.on_utterance(text, audio, dict(getattr(self.whisper, "last", {}) or {}))
                         except Exception: pass
