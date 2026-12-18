@@ -30,8 +30,11 @@ getting the source, Python 3.12 and a coding agent.
 
 | File | Job |
 |---|---|
-| `magnifier.py` (one folder up) | The lens, bubble, splash and menu |
-| `freefall.py` | Main loop, every spoken command, the `Steerer` class |
+| `magnifier.py` (one folder up) | The lens window (`Magnifier`): its UDP commands from the steerer, hotkeys, `main()` |
+| `mag/` (one folder up) | One module per window: `bubble`, `menu` (the Bubbl Menu), `panels` (help, picture, video, answers), `overlays` (water, gaze, annotations, spotlight), `shelves` (stickies, timers, clips), `settings` ("Bubbl Settings"), `lens` (outlines, native glass), `paint`, `base` |
+| `freefall.py` | The spoken-command patterns (`OUR_...`), settings (`load_settings`, `save_settings`), the router `Steerer.handle`, and `main()` |
+| `steer/` | The `Steerer`'s parts, one mixin per job: `speech`, `setup`, `windows`, `mail`, `local`, `marking`, `editing`, `brep`, `watching`, `dictation`, `models`, `improve`, and `routes` (the stages `handle` tries in order) |
+| `findfiles.py`, `appfind.py`, `onscreen.py`, `heardlog.py`, `usage.py`, `brainlink.py` | Helpers freefall.py imports back: files and folders by name, installed apps, words on the screen, dev-mode logs, AI cost and timing, which AI answers |
 | `brain.py` | Local matching first (`quick`), then the AI model |
 | `voice.py` | Microphone, wake phrase, speech recognition, spoken replies |
 | `screen.py` | Reads windows through UI Automation |
@@ -49,8 +52,9 @@ getting the source, Python 3.12 and a coding agent.
 ## Adding a spoken command
 
 - Put its pattern near the top of `freefall.py` as `OUR_SOMETHING = re.compile(...)`, next to the others.
-- Handle it in `Steerer.handle`, before the request is passed to the model. Print `> command` first,
-  as the others do, so it shows in the log.
+- Handle it in the `steer/routes.py` stage it belongs with (or a new `_route_...` stage listed in `Steerer.handle`),
+  before the request is passed to the model. A stage returns `ff.NOT_MINE` to pass a request on. Print `> command`
+  first, as the others do, so it shows in the log.
 - Match on `normalize(command)`: politeness and filler words are already removed, capitals are not.
 - A command that needs no AI must not call the model. Simple things stay on the PC.
 - Reply with `self.say(...)` in one short sentence a person would say out loud.
@@ -109,3 +113,4 @@ Newest last. One line each: what happened, and what to do about it.
 - A Tk test window needs focus_set on its Text box, or Ctrl+A goes nowhere and a copy test reads nothing. Real apps keep focus in their document.
 - voice.set_name(name, heard) rebuilds WAKE and NAME at run time. A name of their own wakes with Hey, Hi, OK or Yo; Hey Bubbl always works too. The spellings the recogniser produced during the practice are kept in settings (name_heard) and wake it as well.
 - The setup chat is one conversation: room, name, two sentences that start with Hey and the name (voice level, pause length, and how the name is heard), then ONE apps question that also yields their browser and email. tests run it with stand-ins (unit_name).
+- 2026-12-18 cleanup: code in `steer/` and the helper modules reads freefall's globals as `ff.NAME` at call time, never `from freefall import NAME`: the tests swap `freefall.load_settings`, `save_settings`, `unprotect` and `window_words`, and a copied name would miss the swap (and could write the real settings). `mag/` modules never import magnifier.

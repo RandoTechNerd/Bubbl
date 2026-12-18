@@ -453,7 +453,8 @@ opens the menu and checks the animation frame rate. Keep your hands off the mous
 | Source | `freefall/source.py` | The page or file behind a window, read directly: browser tabs, PDFs, Word and text files |
 | Brain | `freefall/brain.py` | Instant local matching first, an AI model for the rest |
 | Hands | `freefall/hands.py` | Mouse and keyboard |
-| Face | `magnifier.py` | The lens, bubble, splash and menu (built on [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer)) |
+| Steering | `freefall/freefall.py` + `freefall/steer/` | The router (`Steerer.handle`) and main loop; each kind of job is one module in `steer/` |
+| Face | `magnifier.py` + `mag/` | The lens window and its commands; the bubble, menu, panels, overlays and settings are one module each in `mag/` (built on [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer)) |
 
 Because it reads the screen as structure instead of pictures, a whole window takes about 30
 milliseconds to understand, and "click Save" needs no AI at all.

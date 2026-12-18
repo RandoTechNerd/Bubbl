@@ -54,8 +54,9 @@ Before anything else, read freefall/HARNESS.md: it is Bubbl's memory of how it i
 changes taught. When this change teaches something the next one will need (a trap, a convention, where a thing
 lives), add one line to the Lessons section at the end of that file. Do not rewrite the rest of it.
 
-magnifier.py draws the bubble, lens, splash and menu. freefall/freefall.py is the main loop,
-freefall/brain.py decides what a command means, freefall/voice.py listens, freefall/screen.py reads
+magnifier.py is the lens window; mag/ draws the bubble, menu, panels and overlays, one window per module.
+freefall/freefall.py is the router (Steerer.handle) and the main loop; each kind of job is a module in
+freefall/steer/ (steer/routes.py holds the stages handle tries in turn). freefall/brain.py decides what a command means, freefall/voice.py listens, freefall/screen.py reads
 windows, freefall/hands.py moves the mouse and types.
 
 When you are done, reply with one plain sentence saying what you changed, as you would say it out loud."""
