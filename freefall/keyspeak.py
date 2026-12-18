@@ -224,6 +224,9 @@ def drop_point(els, said):
     for e in els:
         if e["name"] and e["type"] in (50007, 50024, 50026) and all(w in e["name"].lower() for w in words):
             l, t, r, b = e["rect"]; return ((l + r) // 2, (t + b) // 2), None
+    for e in els:                     # not a file or folder: anything called exactly that (a panel, a drop zone, a button)
+        if e["name"] and e["name"].strip().lower() == s and e["rect"][2] > e["rect"][0]:
+            l, t, r, b = e["rect"]; return ((l + r) // 2, (t + b) // 2), None
     return None, None
 
 

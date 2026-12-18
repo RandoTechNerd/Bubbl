@@ -1973,7 +1973,7 @@ def main():
         # Don't act on half a sentence: if it trails off on "and", "into", a comma... wait for the rest.
         plain_cmd = cmd.strip().rstrip(".!?")
         short_order = bool(voice.COMMANDISH.match(cmd)) and len(cmd.split()) <= 7 or (bool(DICT_ASK.match(plain_cmd)) and len(plain_cmd.split()) > 1) \
-            or known_whole(heard) or (listener.early_last and sounds_finished(heard))    # whole, or closed off at the first pause: no waiting to see if more is coming
+            or known_whole(heard) or (getattr(listener, "early_last", False) and sounds_finished(heard))    # whole, or closed off at the first pause: no waiting to see if more is coming
         if not busy and cmd and not args.ptt and not short_order:
             # People pause mid-thought. Before acting, give them a moment to go on: if they start talking again, it is all one request.
             deadline = time.monotonic() + 1.2

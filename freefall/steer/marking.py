@@ -183,6 +183,16 @@ class MarksMixin:
         if m and not M.NOT_POINT.search(p) and not re.match(r"^(?:all|everything|it|that|this|them|faces|people|the important)\b", m.group("what"), re.I) \
                 and not (m.group("verb").lower() == "show me" and not re.search(r"\b(?:button|box|field|bar|menu|link|icon|tab)\b", m.group("what"), re.I)):
             what = re.sub(r"^where (?:the |my )?(.+?) is$", r"\1", m.group("what").strip(), flags=re.I); verb = m.group("verb").lower()
+            if verb == "highlight" and hwnd and not m.group("col"):
+                # "Highlight Save As": a control by its own name is the spotlight's (the lens lights it up, "clear the highlight"
+                # puts it back). Marks keep words and things on the page ("highlight the text that says ...").
+                import brain
+                el, score, _ = brain.match(what, screen.read(hwnd) or []) if hwnd else (None, 0.0, 0.0)
+                if el and score >= 0.8 and el.get("role") in ("button", "checkbox", "menuitem", "tab", "link", "edit", "combobox", "listitem", "radio"):
+                    print(f"\n> {command}\n   spotlight on {el['name'][:30]}")
+                    if not self.args.dry_run:
+                        zoomer.spot([{"rect": el["rect"], "text": el["name"][:60], "n": 0}], ttl=14)
+                    self.say("There.", "happy"); return True
             if self.args.dry_run:
                 return done(st, "", f"{verb} {what}")
             rect = self.find_on_screen(what, hwnd)
