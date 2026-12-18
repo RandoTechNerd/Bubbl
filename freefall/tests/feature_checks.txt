@@ -84,3 +84,12 @@ open clipboard history => !(clip shelf
 copy this to the clipboard => !(clip the selection)
 take a screenshot => !(clip the screen)
 clear the clipboard => !(clear
+
+# A name of their own (2026-12-17 night). No AI.
+call yourself Gerald => (my name: Gerald)
+change your name to Jarvis => (my name: Jarvis)
+your name is Mister Bubbles => (my name: Mister Bubbles)
+change your name back to Bubbl => (my name: Bubbl again)
+what's your name => (my name)
+call Gerald => !(my name
+call yourself stop => !(my name

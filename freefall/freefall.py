@@ -35,6 +35,7 @@ import zoomer
 import extras
 import clips
 import textmove
+import voice            # light: numpy only; the microphone and models load when listening starts
 import brepbubble
 
 # Written by the bubble menu (double-click the bubble). Shared with OK Zoomer.
@@ -89,6 +90,7 @@ OUR_SPOT = re.compile(r"^(?:highlight|spotlight|point (?:to|at|out)|show me(?: w
 # Dictation: after "type into Claude", every phrase is typed as it is heard until one of these.
 # ---------------------------------------------------------------- the setup chat
 SETUP = "\x02setup"
+NAMEJOB = "\x02name"
 # Running a presentation by voice. (pattern, keys). "go to slide 7" is handled separately.
 SHOWS = re.compile(r"powerpoint|slide ?show|google slides|keynote|presentation|instapresentation|\.pptx|impress|canva|prezi|pitch|reveal|deck", re.I)
 _GO = r"(?:go (?:on )?to |move (?:on )?to |show (?:me )?|on to |skip to )?(?:the )?"
@@ -463,6 +465,11 @@ OUR_AI = re.compile(r"^(?:" + _INTO + r"(?:a ?i|paid|smart|full|pro|claude) mode
 OUR_MUTE = re.compile(r"^(?:mute(?: yourself| (?:free ?fall|bubbl|bubble)| the mic(?:rophone)?| your mic(?:rophone)?| listening| for now)?|stop listening|go to sleep|sleep|be quiet|go quiet|"
                       r"don'?t listen|pause listening|take a break)$", re.I)
 OUR_UNMUTE = re.compile(r"^(?:(?:un|on|and|a)[ -]?mute[ds]?(?: yourself| (?:free ?fall|bubbl|bubble)| the mic(?:rophone)?| now| please)?|wake up|start listening|listen(?: again| up)?|i'?m back|come back|you can listen(?: again)?)$", re.I)
+# A name of their own: "call yourself Gerald", "your name is Jarvis", "go back to Bubbl", "what's your name". No AI.
+OUR_NAME = re.compile(r"^(?:(?:please |can you |could you )?(?:change|set|switch) your name to|call yourself|(?:from now on,? )?(?:your name is|you(?:'re| are) (?:now )?called|i(?:'ll| will| want to| wanna) call you|i'?m going to call you|rename yourself(?: to)?|be called)) (?P<name>[a-z][a-z'-]{1,20}(?: [a-z][a-z'-]{1,20})?)$", re.I)
+OUR_NAME_RESET = re.compile(r"^(?:go back to|change your name back to|reset your name|use your old name|(?:go back to being|be) (?:called )?)(?: to)?(?: (?:bubbl|bubble|your old name))?$", re.I)
+OUR_WHATNAME = re.compile(r"^(?:what'?s|what is|what are you called|tell me) your name\??$|^what (?:do|should) i call you\??$|^who are you\??$", re.I)
+NOT_A_NAME = re.compile(r"^(?:stop|cancel|wait|open|close|click|type|yes|no|okay|ok|hey|hi|mute|unmute|help|it|that|this|something else|whatever|google|alexa|siri|cortana|copilot)$", re.I)
 OUR_SETUP = re.compile(r"^(?:run |start |do |redo |begin |open |let'?s do )?(?:the |my |a )?(?:quick |one.minute |voice |speech |voice recognition |speech recognition )?"
                        r"(?:set ?up|calibration|optimi[sz]ation|tuning|tune ?up|training|calibrate(?: (?:my |the )?(?:mic|microphone|voice))?|optimi[sz]e(?: (?:my |the )?(?:mic|microphone|voice|speech)(?: recognition)?)?|"
                        r"tune (?:my |the |to my )?(?:mic|microphone|voice|speech)(?: recognition)?|learn my voice|voice chat)(?: again| chat)?$|^set me up$", re.I)
@@ -1659,6 +1666,8 @@ class Steerer:
 
     # ---- talking back
     def say(self, text, mood="heard"):
+        if voice.CUSTOM["name"]:
+            text = re.sub(r"\b(Hey|OK) Bubbl\b", lambda m: f"{m.group(1)} {voice.CUSTOM['name']}", text)    # their name for it, in every reply
         print(f"   {text}"); self.last_said = text[:200]
         if text.rstrip().endswith("?"):
             self.asked, self.asked_until = text[:300], time.monotonic() + 45       # it asked something: what is said next is the answer, wake phrase or not
@@ -1938,38 +1947,99 @@ class Steerer:
         finally:
             self.answer = None
 
+    def learn_name(self, name):
+        """A name of their own. They say it three times so the recogniser's spellings of it are learned; it then wakes on any
+        of those, and "Hey Bubbl" keeps working too. With no microphone (typed mode) the name is simply set."""
+        name = (name or "").strip()
+        if not name or name.lower() in ("bubbl", "bubble"):
+            save_settings({"name": "", "name_heard": [], "name_trained": ""}); voice.set_name("")
+            self.say("I'm Bubbl. Say Hey Bubbl.", "happy"); return
+        heard_as = []
+        if self.listener is None or not hasattr(self.listener, "sounds"):
+            save_settings({"name": name, "name_heard": [], "name_trained": name}); voice.set_name(name)
+            self.say(f"Okay, I'm {name} now. Say Hey {name}.", "happy"); return
+        save_settings({"name": name}); voice.set_name(name)            # both names work from now on, even mid-practice
+        self.say(f"Okay, call me {name}. So I learn how you say it, say Hey {name}, three times, one at a time.", "happy")
+        prompts = [f"Say: Hey {name}.", "Once more.", "And one last time."]
+        got = 0
+        for i, line in enumerate(prompts):
+            heard = self.ask(line, 7)
+            if heard and QUITS.match(heard):
+                break
+            if not heard or SKIPS.match(heard):
+                continue
+            got += 1
+            said = voice.name_from(heard)
+            if said and said != name.lower() and said not in heard_as and len(said) <= 30 and not NOT_A_NAME.match(said):
+                heard_as.append(said); print(f"   heard {name!r} as {said!r}")
+        save_settings({"name": name, "name_heard": heard_as, "name_trained": name}); voice.set_name(name, heard_as)
+        if got:
+            self.say(f"Got it. I'm {name}. Say Hey {name} whenever you need me. Hey Bubbl still works too.", "happy")
+        else:
+            self.say(f"I didn't hear it, but I'm {name} now. Say Hey {name}. Say practice my name, any time, to do this again.", "heard")
+
     def setup(self):
+        """The one-minute setup chat, as one conversation: the room, a name if they want one, two sentences in their own voice
+        (which also teach it how they say the name and how long they pause), then one question about the apps they use."""
         ear = self.listener
         if ear is None or not hasattr(ear, "sounds"):
             self.say("Setup needs the microphone. Start me without the text option and say run setup.", "heard")
             return
-        learned, notes = {}, []
+        learned, notes, heard_as = {}, [], list(load_settings().get("name_heard", []))
         print("\n> setup")
 
         def bail(text):
             return bool(text and QUITS.match(text))
 
+        def name_part(text):
+            """The name as the recogniser wrote it, from "Hey Gerald, open my email...": the words before the first comma."""
+            first = re.split(r"[,.!?]", voice.name_from(text) if text else "")[0].strip()
+            return first if 0 < len(first.split()) <= 2 else ""
+
+        def keep_name(text):
+            said = name_part(text)
+            if named and said and said != name.lower() and said not in heard_as and not NOT_A_NAME.match(said):
+                heard_as.append(said); print(f"   heard {name!r} as {said!r}")
+
         # 1. the room
-        self.say("Quick setup, about a minute. Say skip to pass a step, or stop to end. First, stay quiet for three seconds so I can hear the room.", "heard")
+        self.say("Hi! Let's get me set up. It takes about a minute, and you just talk to me. Say skip to pass anything, or stop to end. "
+                 "First, stay quiet for three seconds while I listen to the room.", "heard")
         time.sleep(3.2)
         noise = float(getattr(ear, "floor", 0.004))
-        # 2. the voice
-        heard = self.ask("Now say, in your normal voice: Bubbl, open my email and read the latest message.", 10)
+        # 2. a name of their own, if they like
+        name = voice.wake_name()
+        heard = self.ask(f"Thanks. I'm called {name}. Would you like to call me something else? Say the name, or say keep it.", 9)
         if bail(heard):
             self.say("Okay, setup stopped. Nothing changed.", "heard"); return
+        if heard and not SKIPS.match(heard) and not re.match(r"^\W*(?:keep(?: it| that)?|that'?s fine|it'?s fine|fine|no(?: thanks)?|nope|bubbl|bubble|the same)\W*$", heard, re.I):
+            cand = re.sub(r"^\W*(?:(?:i(?:'ll| will| want to)|let'?s|you can) call you|call (?:you|yourself)|your name is|how about|let'?s go with|make it|name it)\s+", "", heard.strip(), flags=re.I)
+            cand = re.sub(r"[^A-Za-z' -]", "", cand).strip()
+            if 1 <= len(cand.split()) <= 2 and 2 <= len(cand) <= 24 and not NOT_A_NAME.match(cand):
+                name = " ".join(w[:1].upper() + w[1:] for w in cand.split()); heard_as = []
+                save_settings({"name": name}); voice.set_name(name)
+                notes.append(f"answer to {name}")
+                self.say(f"{name} it is. I'll learn how you say it as we go.", "happy")
+        named = name != "Bubbl"
+        # 3. the voice: how loud they are against the room
+        heard = self.ask(f"Now, in your normal voice, say: Hey {name}, open my email and read the latest message.", 10)
+        if bail(heard):
+            self.say("Okay, stopping there.", "heard"); save_settings(learned); return
         audio = ear.sounds.get(heard)
-        if audio is not None and not SKIPS.match(heard):
-            speech = speech_level(audio); gate = pick_gate(noise, speech)
-            learned["gate"] = gate; ear.gate = gate
-            notes.append("set my hearing for this room and your voice")
-            print(f"   room {noise:.4f}, voice {speech:.4f} -> gate {gate:.4f}; heard {heard!r}")
-            if speech < noise * 2.5:
-                self.say("Your voice is only a little louder than the room. A closer microphone would help a lot.", "sad")
-        # 3. the pace
-        first = self.ask("Next, say this with your natural pause in the middle: open my notes, and then, type a reminder for tomorrow.", 10)
+        if heard and not SKIPS.match(heard):
+            keep_name(heard)
+            if audio is not None:
+                speech = speech_level(audio); gate = pick_gate(noise, speech)
+                learned["gate"] = gate; ear.gate = gate
+                notes.append("tuned my hearing to your voice and this room")
+                print(f"   room {noise:.4f}, voice {speech:.4f} -> gate {gate:.4f}; heard {heard!r}")
+                if speech < noise * 2.5:
+                    self.say("Your voice is only a little louder than the room. A closer microphone would help a lot.", "sad")
+        # 4. the pace: how long they pause mid-sentence
+        first = self.ask(f"Great. Next one, with your natural pause in the middle: Hey {name}, open my notes, and then, type a reminder for tomorrow.", 10)
         if bail(first):
             self.say("Okay, stopping there. I kept what I learned so far.", "heard"); save_settings(learned); return
         if first and not SKIPS.match(first):
+            keep_name(first)
             pause = longest_pause(ear.sounds[first], ear.gate) if first in ear.sounds else 0.0
             if "tomorrow" not in first.lower() and "reminder" not in first.lower():
                 # The pause was long enough to split it in two: the gap between the halves is the pause.
@@ -1986,53 +2056,34 @@ class Steerer:
                 learned["patience"] = pick_patience(pause); ear.patience = learned["patience"]
                 notes.append(f"will wait about {learned['patience']:.1f} seconds when you pause")
                 print(f"   pause {pause:.2f}s -> patience {learned['patience']}")
-        # 4. how this voice says the apps it has open
-        names = []
-        for _, title in screen.list_windows():
-            words = [w for w in "".join(ch if ch.isalnum() else " " for ch in title).split() if len(w) >= 4]
-            for w in words[:1] + words[-1:]:
-                if any(w.lower() in group for _, group in KINDS) and w not in names:
-                    names.append(w)
-        aliases = dict(load_settings().get("aliases", {}))
-        for name in names[:4]:
-            heard = self.ask(f"Say: {name}.", 6)
+        # 5. a new name: once more on its own, so it is heard the way it will be used
+        if named:
+            heard = self.ask(f"And just the name, once more: Hey {name}.", 7)
             if bail(heard):
-                break
-            other = alias_for(heard, name) if heard and not SKIPS.match(heard) else None
-            if other:
-                aliases[other] = name.lower(); print(f"   when you say {name!r} I hear {other!r}: learned")
-        if aliases:
-            learned["aliases"] = aliases; screen.HEARD_AS.update(aliases)
-            notes.append(f"learned how you say {len(aliases)} app name" + ("s" if len(aliases) != 1 else ""))
-        # 5. which apps "my email" and "my browser" mean
-        mine = dict(load_settings().get("mine", {}))
-        titles = " | ".join(t.lower() for _, t in screen.list_windows())
-        for kind, question, options in (("email", "Which do you use for email?", ("Outlook", "Gmail", "Thunderbird", "Yahoo Mail", "Proton Mail")),
-                                        ("browser", "Which browser do you use?", ("Chrome", "Edge", "Firefox", "Brave", "Opera"))):
-            here = [o for o in options if o.lower() in titles] or list(options[:3])
-            heard = self.ask(f"{question} Say {', '.join(here[:-1])} or {here[-1]}." if len(here) > 1 else f"{question} Say {here[0]}, or skip.", 7)
-            if bail(heard):
-                break
-            pick = next((o for o in options if o.lower() in heard.lower() or screen._bones(o.split()[0]) in [screen._bones(w) for w in heard.split()]), None)
-            if pick:
-                mine[kind] = pick; print(f"   {kind}: {pick}")
-        if mine:
-            learned["mine"] = mine; notes.append("know " + " and ".join(f"your {k} is {v}" for k, v in mine.items()))
-        # 6. what this PC is mostly used for: the apps to assume when a word could be several things
-        heard = self.ask("Last one. Which apps do you use most? Just name them, like Claude, Chrome and Outlook.", 12)
+                self.say("Okay, stopping there. I kept what I learned so far.", "heard"); save_settings(learned); return
+            if heard and not SKIPS.match(heard):
+                keep_name(heard)
+            learned.update({"name": name, "name_heard": heard_as, "name_trained": name}); voice.set_name(name, heard_as)
+        # 6. one question for the apps: their favourites, and from those their browser and email
+        heard = self.ask("Last one. Which apps do you use most, including your browser and your email? Just name them, like Chrome, Gmail and Word.", 12)
         if heard and not bail(heard) and not SKIPS.match(heard):
             fine = self.better(heard) or heard          # names matter: listen with the larger model if it is there
             favs = apps_named(fine) or apps_named(heard)
-            for v in mine.values():
-                if v not in favs:
-                    favs.append(v)
+            mine = dict(load_settings().get("mine", {}))
+            for kind, group in KINDS:
+                if kind.lower() in ("email", "browser"):
+                    pick = next((f for f in favs if f.lower().split()[0] in [g.split()[0] for g in group]), None)
+                    if pick:
+                        mine[kind.lower()] = pick; print(f"   {kind.lower()}: {pick}")
+            if mine:
+                learned["mine"] = mine
             if favs:
                 learned["favourites"] = favs; FAVOURITES[:] = favs
-                notes.append(f"will take an unclear name to mean one of {', '.join(favs[:4])}")
+                notes.append("know " + (", ".join(f"your {k} is {v}" for k, v in mine.items()) + ", and " if mine else "") + f"you use {', '.join(favs[:3])} most")
                 print(f"   uses most: {favs}")
         learned["setup_done"] = True
         save_settings(learned)
-        self.say("All set. " + ("I " + ", ".join(notes[:3]) + ". " if notes else "") + "Say run setup to do this again.", "happy")
+        self.say("All set! " + ("I " + ", ".join(notes[:3]) + ". " if notes else "") + f"Say Hey {name} whenever you need me, or say run setup to do this again.", "happy")
 
     def move_window(self, name, a, b):
         """Pick a window up by its title bar and carry it to a part of the screen, the pointer going with it."""
@@ -4369,6 +4420,30 @@ class Steerer:
         if command == SETUP or OUR_SETUP.match(plain):
             self.setup()
             return
+        if re.match(r"^(?:practice|learn|train)(?: (?:my|your))? name$", plain.strip(" .!?"), re.I):
+            command = NAMEJOB
+        if command == NAMEJOB:
+            self.learn_name(load_settings().get("name") or "")
+            return
+        m = OUR_NAME.match(plain.strip(" .!?"))
+        if m and not NOT_A_NAME.match(m.group("name")):
+            name = " ".join(w[:1].upper() + w[1:] for w in m.group("name").split())
+            print(f"\n> {command}   (my name: {name})")
+            if self.args.dry_run:
+                return
+            self.learn_name(name)
+            return
+        if OUR_NAME_RESET.match(plain.strip(" .!?")) and re.search(r"name|bubbl|bubble", plain, re.I):
+            print(f"\n> {command}   (my name: Bubbl again)")
+            if not self.args.dry_run:
+                save_settings({"name": "", "name_heard": [], "name_trained": ""}); voice.set_name("")
+            self.say("Okay, I'm Bubbl again. Say Hey Bubbl.", "happy")
+            return
+        if OUR_WHATNAME.match(plain.strip(" .!?")):
+            print(f"\n> {command}   (my name)")
+            n = voice.wake_name()
+            self.say(f"I'm {n}. Say Hey {n}, then what you want." + ("" if n != "Bubbl" else " You can give me a name of your own: say, call yourself, and the name."), "happy")
+            return
         m = OUR_MINE.match(plain)
         mine = load_settings().get("mine", {}) if m else {}
         kind = {"e-mail": "email", "mail": "email", "inbox": "email"}.get(m.group(1).lower(), m.group(1).lower()) if m else ""
@@ -4752,6 +4827,7 @@ def main():
     ap.add_argument("--dev", action="store_true", help="working on Bubbl itself: record every request, and reload when a source file changes")
     args = ap.parse_args()
     saved = load_settings()   # choices made in OK Zoomer > Settings > Bubbl; flags on the command line win
+    voice.set_name(saved.get("name", ""), saved.get("name_heard", []))      # a name of their own, if they gave it one
     args.model_given = args.model is not None
     args.model = args.model or saved.get("model", brain.DEFAULT_MODEL)
     args.ptt = args.ptt or saved.get("mode") == "ptt"
@@ -4800,7 +4876,7 @@ def main():
     import queue
     import threading
     import winsound
-    import voice
+    pass                    # voice is imported at the top
     mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "FreeFall.Steerer.Running" + os.environ.get("FREEFALL_INSTANCE", ""))
     if ctypes.windll.kernel32.GetLastError() == 183:   # already running: one listener is plenty
         zoomer.bubble("Already here.", "heard", ttl=4)
@@ -4844,6 +4920,8 @@ def main():
     threading.Thread(target=lambda: indexed_file("freefall warm up"), daemon=True).start()     # the search index takes seconds to answer the first time: ask once now
     threading.Thread(target=installed_apps, daemon=True).start()     # and Windows' app list (Store apps too) takes about 4 s to read
 
+    want_name = [False]      # a new name typed into Settings: practise it when it next goes quiet
+
     def quit_watch(started=time.time()):
         """Quit Bubbl in the bubble's right-click menu: the listening side ends too, not just the bubble. And the eye-scrolling switch there."""
         if load_settings().get("eye_scroll") and load_settings().get("eye_ok") and not args.dry_run:
@@ -4856,6 +4934,12 @@ def main():
                 if on and not cfg_now.get("eye_ok"):
                     save_settings({"eye_ok": True})           # switched on by hand in the menu, which says what it does: that is the yes
                 s.eyes_start(calibrate=not cfg_now.get("eye_cal")) if on else s.eyes_stop()
+            nm = str(cfg_now.get("name") or "").strip()
+            if nm.lower() in ("bubbl", "bubble"): nm = ""
+            if nm != voice.CUSTOM["name"]:                       # the name was changed in Settings
+                voice.set_name(nm, cfg_now.get("name_heard", []) if cfg_now.get("name_trained") == nm else [])
+                if nm and cfg_now.get("name_trained") != nm and not args.dry_run:
+                    want_name[0] = True
             req = cfg_now.get("bubble_request")                 # a bubble click (Settings > Bubble clicks) asked for something
             if isinstance(req, list) and len(req) == 2 and isinstance(req[1], (int, float)) and req[1] > started and req[1] > s.__dict__.get("_req_done", 0):
                 s._req_done = req[1]; what = str(req[0])
@@ -5039,6 +5123,9 @@ def main():
         if want_setup[0] and not busy and s.dictating is None:
             want_setup[0] = False
             listener.busy.set(); jobs.put((SETUP, None))
+        elif want_name[0] and not busy and s.dictating is None:
+            want_name[0] = False
+            listener.busy.set(); jobs.put((NAMEJOB, None))
         d = s.dictating
         if d is not None and getattr(listener, "talking", False):
             d["last"] = now; d["warned"] = False                 # still talking: not finished
@@ -5068,7 +5155,7 @@ def main():
                 names = [n for n in FAVOURITES if n not in names] + names
                 known = list(dict.fromkeys(["BREPcode"] + list(apps.LEARNED.values())))[:4]       # the names it misheard before ("prep code", "Bamboo Labs")
                 sites = [re.sub(r"^https?://(?:www\.)?", "", str(u)).split("/")[0] for u in load_settings().get("sites_opened", [])[-3:]]
-                listener.whisper.prompt = "Hey Bubbl, type into Claude. Hey Bubbl, click Save. Apps: " + ", ".join(names[:10] + [k for k in known if k not in names]) + "." + \
+                listener.whisper.prompt = f"Hey {voice.wake_name()}, type into Claude. Hey {voice.wake_name()}, click Save. Apps: " + ", ".join(names[:10] + [k for k in known if k not in names]) + "." + \
                                           (" Sites: " + ", ".join(dict.fromkeys(sites)) + "." if sites else "")
             except Exception:
                 pass

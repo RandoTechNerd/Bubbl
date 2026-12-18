@@ -450,6 +450,53 @@ def unit():
     unit_recording()
     unit_features()
     unit_textmove()
+    unit_name()
+
+
+def unit_name():
+    """A name of their own (2026-12-17): wake on it, learn how it is heard, and the setup chat as one conversation."""
+    import types
+    import freefall, voice
+    N = freefall.OUR_NAME
+    check("name: call yourself / change your name to / your name is, and not for commands",
+          N.match("call yourself Gerald").group("name") == "Gerald" and N.match("change your name to Jarvis").group("name") == "Jarvis"
+          and N.match("your name is Mister Bubbles").group("name") == "Mister Bubbles" and N.match("I'll call you Gerry") is not None
+          and freefall.NOT_A_NAME.match("stop") and not N.match("call Gerald") and not N.match("your name is"))
+    saved = {}
+    real_save, real_load = freefall.save_settings, freefall.load_settings
+    freefall.save_settings = lambda d: saved.update(d)
+    freefall.load_settings = lambda: dict(saved)
+    try:
+        said = []
+        answers = iter(["Hey, Jerald.", "Hey Gerald.", "Hey Harold!"])
+        stub = types.SimpleNamespace(listener=types.SimpleNamespace(sounds={}), args=types.SimpleNamespace(dry_run=False),
+                                     say=lambda t, mood="heard": said.append(t), ask=lambda q, wait=0: next(answers, ""))
+        freefall.Steerer.learn_name(stub, "Gerald")
+        check("name: three tries are learned, and it wakes on the name and on how it was heard",
+              saved.get("name") == "Gerald" and saved.get("name_trained") == "Gerald" and set(saved.get("name_heard", [])) == {"jerald", "harold"}
+              and voice.strip_wake("Hey Gerald, open Notepad")[1] and voice.strip_wake("hey harold scroll down")[1] and voice.strip_wake("Hey Bubbl, mute")[1]
+              and "Got it" in said[-1], str(saved))
+        # the setup chat, start to finish, with a new name
+        saved.clear(); said.clear()
+        lines = iter(["call you Jarvis", "Hey Jarvis, open my email and read the latest message.",
+                      "Hey Jarvis, open my notes, and then, type a reminder for tomorrow.", "Hey, Jarvas.", "Chrome, Gmail and Word"])
+        ear = types.SimpleNamespace(sounds={}, floor=0.004, gate=0.01, marks={}, patience=1.0)
+        stub = types.SimpleNamespace(listener=ear, args=types.SimpleNamespace(dry_run=False), better=lambda h: None, answer=None,
+                                     say=lambda t, mood="heard": said.append(t), ask=lambda q, wait=0: (said.append(q), next(lines, ""))[1])
+        real_sleep = freefall.time.sleep; freefall.time.sleep = lambda x: None
+        try:
+            freefall.Steerer.setup(stub)
+        finally:
+            freefall.time.sleep = real_sleep
+        asks = [t for t in said if t.rstrip().endswith((".", "?"))]
+        check("setup: one conversation: room, name, two sentences in the new name, the name once more, one apps question",
+              saved.get("setup_done") and saved.get("name") == "Jarvis" and "jarvas" in saved.get("name_heard", [])
+              and saved.get("mine", {}).get("browser") == "Chrome" and saved.get("mine", {}).get("email") == "Gmail"
+              and any("Hey Jarvis, open my email" in t for t in said) and sum("Say:" in t and "Chrome" in t for t in said) == 0
+              and len([t for t in said if "Which apps" in t]) == 1 and said[-1].startswith("All set"), " | ".join(said)[-400:])
+    finally:
+        freefall.save_settings, freefall.load_settings = real_save, real_load
+        voice.set_name("")
 
 
 def unit_textmove():

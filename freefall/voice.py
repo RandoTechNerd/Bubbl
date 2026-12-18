@@ -24,6 +24,44 @@ WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|(?:ok|okay|o\.?k\
 # The name on its own ("Bubbl, dim my screen"). Only counts once the full phrase has been said in this run, so a room
 # that happens to mention a bubble cannot start it.
 NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
+# A name of the person's own ("Gerald", "Jarvis"), set in Settings or by saying "call yourself Gerald". It wakes Bubbl the
+# same way, with "OK" allowed too, and so do the ways the recogniser spelled it when they said it during the name practice.
+# "Hey Bubbl" keeps working as well, so a misheard new name never locks anyone out.
+CUSTOM = {"name": "", "heard": []}
+
+
+def _alts(name, heard):
+    out = []
+    for w in [name] + list(heard or []):
+        w = re.sub(r"[^a-z0-9' ]", " ", (w or "").lower()).strip()
+        if len(w) >= 2 and w not in out:
+            out.append(w)
+    return "|".join(r"[\s-]?".join(re.escape(part) for part in w.split()) for w in sorted(out, key=len, reverse=True))
+
+
+def set_name(name, heard=()):
+    """Use a name of their own (blank: just Bubbl). Rebuilds the wake phrase and the name-alone match."""
+    global WAKE, NAME
+    name = (name or "").strip()
+    CUSTOM["name"], CUSTOM["heard"] = (name if name.lower() not in ("bubbl", "bubble") else ""), list(heard or [])
+    own = _alts(CUSTOM["name"], CUSTOM["heard"]) if CUSTOM["name"] else ""
+    WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
+                      + (r"|(?:ok|okay|o\.?k\.?|hey|hay|hi|yo)[\s,]*(?:" + own + r")" if own else "") + r")\b[\s,.!?:]*", re.I)
+    NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + ("|" + own if own else "") +
+                      r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
+
+
+def wake_name():
+    """What to call it in replies: their name, or Bubbl."""
+    return CUSTOM["name"] or "Bubbl"
+
+
+def name_from(heard):
+    """What the recogniser wrote for the name in "Hey Gerald." (the greeting and punctuation taken off), or ''."""
+    t = re.sub(r"^\W*(?:hey|hay|hi|ok|okay|o\.?k\.?|yo)\b[\s,]*", "", (heard or "").strip(), flags=re.I)
+    return re.sub(r"[^a-z0-9' ]", " ", t.lower()).strip()
+
+
 STOP = re.compile(r"^\W*(?:stop|cancel|abort|never ?mind|hold on|wait)\b", re.I)
 # A sentence that stops on one of these is not finished: wait for the rest instead of acting on half of it.
 UNFINISHED = re.compile(r"(?:\b(?:and|then|to|into|in|on|the|a|an|my|with|for|of|type|click|press|open|say|that|also|plus)|,)\W*$", re.I)

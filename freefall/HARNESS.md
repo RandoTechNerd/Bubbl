@@ -107,3 +107,5 @@ Newest last. One line each: what happened, and what to do about it.
 - Windows 11 Notepad reopens its last tabs, including files from old tests. For a live paste test use a window of your own (a Tk Text box) instead of Notepad, and never type into a tab you did not open.
 - hands.press sends arrows, Home/End, Page Up/Down, Insert and Delete as extended keys. Without that flag Windows reads them as the number pad and Shift+arrow selects nothing (Ctrl+Shift+Down in Word selected nothing until 2026-12-17).
 - A Tk test window needs focus_set on its Text box, or Ctrl+A goes nowhere and a copy test reads nothing. Real apps keep focus in their document.
+- voice.set_name(name, heard) rebuilds WAKE and NAME at run time. A name of their own wakes with Hey, Hi, OK or Yo; Hey Bubbl always works too. The spellings the recogniser produced during the practice are kept in settings (name_heard) and wake it as well.
+- The setup chat is one conversation: room, name, two sentences that start with Hey and the name (voice level, pause length, and how the name is heard), then ONE apps question that also yields their browser and email. tests run it with stand-ins (unit_name).

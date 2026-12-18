@@ -6,6 +6,7 @@ import os
 import time
 import winreg
 import json
+import re
 import math
 from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
                              QLabel, QSlider, QPushButton, QColorDialog,
@@ -561,6 +562,9 @@ class HomeBubble(QWidget):
         self.raise_(); self._run(12)
 
     def set(self, text, state, ttl, icon=None, tint=None):
+        own = str(ff_load().get("name") or "").strip()
+        if text and own and own.lower() not in ("bubbl", "bubble"):
+            text = re.sub(r"\b(Hey|OK) Bubbl\b", lambda m: f"{m.group(1)} {own}", text)         # their name for it
         now = time.monotonic(); state = state if state in MOODS else "idle"
         self._tint_over = tuple(tint[:3]) if (isinstance(tint, (list, tuple)) and len(tint) >= 3 and state in ("thinking", "linked")) else None   # the brain's own colour
         if state == "muted": icon = "mic"            # muted always shows the microphone, crossed out
@@ -973,6 +977,12 @@ class BubblePanel(QWidget):
         # Settings page
         sp = QWidget(); sl = QVBoxLayout(sp); sl.setContentsMargins(0, 4, 0, 0); sl.setSpacing(3)
         def head(t): l = QLabel(t); l.setObjectName("head"); sl.addWidget(l)
+        head("Its name")
+        self.e_name = QLineEdit(); self.e_name.setPlaceholderText("Bubbl"); self.e_name.setMaxLength(24)
+        self.e_name.editingFinished.connect(lambda: ff_save({"name": " ".join(w[:1].upper() + w[1:] for w in self.e_name.text().split()) if self.e_name.text().strip() else ""}))
+        sl.addWidget(self.e_name)
+        nl = QLabel("Call it anything: Gerald, Jarvis... You say Hey and the name. After a change it asks you to say it three times, to learn how you say it. Hey Bubbl always works too.")
+        nl.setWordWrap(True); nl.setStyleSheet("color:#9aa6b8; font-size:9pt;"); sl.addWidget(nl)
         head("How it listens"); self.g_mode = QButtonGroup(self)
         for label, key in (("Wake phrase: Hey Bubbl", 0), ("Push to talk: hold Right Ctrl", 1)):
             rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
@@ -1076,7 +1086,7 @@ class BubblePanel(QWidget):
         acts = [a for _, a in FF_CLICKS]
         for key, cb in self.c_clicks.items():
             cb.blockSignals(True); cb.setCurrentIndex(acts.index(cfg.get(key, FF_CLICK_DEFAULTS[key])) if cfg.get(key, FF_CLICK_DEFAULTS[key]) in acts else 0); cb.blockSignals(False)
-        self.e_shots.setText(cfg.get("shot_dir") or os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl", "Screenshots")); self.c_keepshots.setChecked(bool(cfg.get("keep_shots", True))); self.c_clipwatch.setChecked(bool(cfg.get("clips_watch")))
+        self.e_shots.setText(cfg.get("shot_dir") or os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl", "Screenshots")); self.c_keepshots.setChecked(bool(cfg.get("keep_shots", True))); self.c_clipwatch.setChecked(bool(cfg.get("clips_watch"))); self.e_name.setText(str(cfg.get("name") or ""))
         self.e_key.setText(""); self.e_url.setText(cfg.get("brain_url", "")); self.e_model.setText(cfg.get("brain_model", "")); self._conn_note(cfg)
 
     def _key_mark(self, cfg):
