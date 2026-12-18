@@ -8,6 +8,8 @@ import http.server
 import re
 import json
 import os
+# Never the person's own Bubbl: the live part starts its own lens on a test port (with its own registry settings and log).
+os.environ.setdefault("FREEFALL_PORT", "47836")
 import subprocess
 import sys
 import tempfile
@@ -351,10 +353,22 @@ def unit_talk():
     check("pop-ups: only buttons that dismiss are ever pressed", all(freefall.DISMISS.match(t) for t in ("Not now", "No thanks", "Close", "Skip", "Got it", "Cancel", "Maybe later"))
           and not any(freefall.DISMISS.match(t) for t in ("OK", "Yes", "Install update", "Don't save", "Delete", "Allow", "Accept", "No")) and bool(freefall.OUR_POPUP.match("close the popup")))
     check("mute: only the wake phrase plus 'unmute' brings it back", all(freefall.OUR_UNMUTE.match(t) for t in ("unmute", "un-mute", "on mute", "unmute yourself", "wake up"))
-          and voice.strip_wake("OK FreeFall, unmute")[1] and voice.strip_wake("Hey Bubbl unmute")[1] and not voice.strip_wake("OK Bubbl, unmute")[1] and not voice.strip_wake("unmute")[1] and not freefall.OUR_UNMUTE.match("click delete"))
-    check("wake: Hey Bubbl (and the misheard bubble, Bobble) wakes it, OK Bubbl does not (Google's pattern), Hey FreeFall still does, a bubble chart does not",
-          all(voice.strip_wake(t)[1] for t in ("Hey Bubbl, open Notepad", "hey bubble open notepad", "Hi Bobble, scroll down", "Hey FreeFall, open Notepad", "OK FreeFall click save"))
-          and not any(voice.strip_wake(t)[1] for t in ("OK Bubbl open notepad", "bubble chart please", "the bubble popped")) and not voice.strip_wake("bubble chart please", name=True)[1])
+          and voice.strip_wake("OK FreeFall, unmute")[1] and voice.strip_wake("Hey Bubbl unmute")[1] and voice.strip_wake("OK Bubbl, unmute")[1] and not voice.strip_wake("unmute")[1] and not freefall.OUR_UNMUTE.match("click delete"))
+    check("wake: Hey Bubbl (and the misheard bubble, Bobble) wakes it, and OK Bubbl (asked for 2026-12-18), Hey FreeFall still does, a bubble chart does not",
+          all(voice.strip_wake(t)[1] for t in ("Hey Bubbl, open Notepad", "hey bubble open notepad", "Hi Bobble, scroll down", "Hey FreeFall, open Notepad", "OK FreeFall click save", "OK Bubbl open notepad", "Okay, bubble. What time is it?"))
+          and not any(voice.strip_wake(t)[1] for t in ("bubble chart please", "the bubble popped", "okay google what time is it")) and not voice.strip_wake("bubble chart please", name=True)[1])
+    check("wake: 'He bubbles' (Hey Bubbl said quickly, his own voice 2026-12-18) wakes it on its own or before a request, not in a sentence about bubbles",
+          voice.strip_wake("He bubbles.")[1] and voice.strip_wake("He bubbles, click save") == ("click save", True)
+          and not voice.strip_wake("he bubbles over with joy")[1] and not voice.strip_wake("A bubble popped in my tea")[1])
+    check("speed: a short whole question is acted on at the first pause (no full wait), a half one is not",
+          freefall.known_whole("Okay, bubble. What time is it?") and freefall.known_whole("Hey Bubbl, how's the weather") and not freefall.known_whole("Hey Bubbl, what is the"))
+    check("bubble: size by voice: bigger and smaller step through 60..200, a number sets it, reset is 100, chatter is not a size",
+          freefall.bubble_size_wanted("make the bubble bigger", 100) == 125 and freefall.bubble_size_wanted("smaller bubble", 100) == 80
+          and freefall.bubble_size_wanted("bubble size 150", 100) == 150 and freefall.bubble_size_wanted("reset bubble size", 175) == 100
+          and freefall.bubble_size_wanted("make the bubble a lot bigger", 100) == 150 and freefall.bubble_size_wanted("make the bubble bigger", 200) == 200
+          and freefall.bubble_size_wanted("make the bubble smaller", 60) == 60 and freefall.bubble_size_wanted("the bubble is pretty", 100) is None)
+    check("bubble: 'put the bubble back' and 'reset bubble position' send it home", all(freefall.OUR_BUBBLE_HOME.match(t) for t in ("put the bubble back", "reset bubble position", "where is the bubble"))
+          and not freefall.OUR_BUBBLE_HOME.match("put the bubble chart back in the doc"))
     check("mute: 'mute' is Bubbl, 'mute the sound' is the PC", bool(freefall.OUR_MUTE.match("mute")) and bool(freefall.OUR_MUTE.match("stop listening")) and bool(freefall.OUR_UNMUTE.match("unmute"))
           and freefall.local_key("mute the sound") == ("volumemute", 1) and freefall.local_key("mute") is None)
     check("connection: 'are you connected' asks for a check", bool(freefall.OUR_LINK.match("are you connected")) and bool(freefall.OUR_LINK.match("test the connection")))
@@ -726,7 +740,8 @@ def live():
     import zoomer
     print("Part 2: live (hands off the mouse for a minute)")
     log = os.path.join(tempfile.mkdtemp(prefix="freefall_test_"), "pad.log")
-    zlog = os.path.join(os.path.dirname(ROOT), "OK_ZOOMER_LOG.txt")
+    port = os.environ.get("FREEFALL_PORT", "47800"); inst = os.environ.get("FREEFALL_INSTANCE", "") or ("" if port in ("", "47800") else "port" + port)
+    zlog = os.path.join(os.path.dirname(ROOT), "OK_ZOOMER_LOG.txt" if not inst else f"OK_ZOOMER_LOG_{inst}.txt")
     log_start = len(open(zlog, encoding="utf-8", errors="replace").read().splitlines()) if os.path.exists(zlog) else 0
     pad = subprocess.Popen([sys.executable, os.path.join(HERE, "test_pad.py"), log])
     try:

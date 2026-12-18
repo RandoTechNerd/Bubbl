@@ -5,5 +5,5 @@ build/
 dist/
 *.spec
 *.log
-OK_ZOOMER_LOG.txt
+OK_ZOOMER_LOG*.txt
 sessions/

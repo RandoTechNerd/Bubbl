@@ -2,7 +2,11 @@
 Every way it could touch the PC is replaced by a note of what it would have done. Run: python tests/everyday_check.py"""
 import sys, os, io, time, subprocess, tempfile, contextlib, argparse, builtins, webbrowser
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT); os.chdir(ROOT); sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+os.environ.setdefault("FREEFALL_PORT", "47837")      # never the person's own Bubbl, even if something below is missed
 import freefall, screen, zoomer, hands, apps, brepcode
+for _name in dir(zoomer):                            # and nothing is shown at all: what it would show is not what this checks
+    if not _name.startswith("_") and callable(getattr(zoomer, _name)) and _name not in ("readalong",): setattr(zoomer, _name, lambda *a, **k: {"ok": True})
+zoomer._send = lambda *a, **k: {"ok": True}
 done = []; note = lambda t: (done.append(t), None)[1]
 hands.press = lambda k, *a, **kw: note(f"key {k}"); hands.click = lambda *a, **kw: note("click"); hands.type_text = lambda t, *a, **kw: note(f"type {t[:24]!r}")
 hands.glide_to = lambda *a, **kw: None; hands.double_click = lambda *a, **kw: note("double-click"); hands.right_click = lambda *a, **kw: note("right-click"); hands.drag = lambda *a, **kw: note("drag"); hands.scroll = lambda n: note(f"scroll {n}")
