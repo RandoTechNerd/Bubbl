@@ -1,0 +1,14 @@
+# Tonight's run (2026-12-17): dictate into Notepad or Word, then move it all into a new Gmail message. No AI.
+[Untitled - Notepad] cut all of this and paste it into Gmail => into a new Gmail message
+[Untitled - Notepad] cut everything and paste it into a new email in Gmail => into a new Gmail message
+[Untitled - Notepad] select all, cut it, and put it in a new Gmail => into a new Gmail message
+[Untitled - Notepad] move all this text into a new email => into a new Gmail message
+[Untitled - Notepad] copy all of this into Gmail => (copy everything
+[Document1 - Word] cut all of this and paste it into Gmail => into a new Gmail message
+[Document1 - Word] take what I wrote and email it from Gmail => into a new Gmail message
+[Untitled - Notepad] cut all of this => (cut everything in
+[Untitled - Notepad] cut everything => (cut everything in
+[Inbox - Gmail - Google Chrome] paste it into a new email => (paste into a new Gmail message)
+send an email => !into a new Gmail message
+[Untitled - Notepad] copy this => !(copy everything
+[Untitled - Notepad] cut that => !(cut everything
