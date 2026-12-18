@@ -101,6 +101,22 @@ def scroll(notches):
     _send(_mouse(MOUSEEVENTF_WHEEL, int(notches) * 120))
 
 
+def over(hwnd, fn):
+    """Run fn (a wheel turn) with the pointer over the window hwnd. The wheel goes to whatever is under the pointer, not to
+    the window in front, so when the pointer is somewhere else it slips to the middle of hwnd for that moment and back."""
+    if not hwnd:
+        return fn()
+    r = ctypes.wintypes.RECT(); _user32.GetWindowRect(hwnd, ctypes.byref(r)); x, y = cursor()
+    if r.left <= x < r.right and r.top <= y < r.bottom and _user32.WindowFromPoint(ctypes.wintypes.POINT(x, y)) and \
+            _user32.GetAncestor(_user32.WindowFromPoint(ctypes.wintypes.POINT(x, y)), 2) == hwnd:
+        return fn()
+    _user32.SetCursorPos((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+    try:
+        return fn()
+    finally:
+        time.sleep(0.04); _user32.SetCursorPos(x, y)
+
+
 def wheel(units):
     """A part of a notch (120 units is one notch): browsers and Word move smoothly by it, for steady reading-pace scrolling."""
     _send(_mouse(MOUSEEVENTF_WHEEL, int(units)))

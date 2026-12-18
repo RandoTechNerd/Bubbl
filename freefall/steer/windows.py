@@ -107,6 +107,15 @@ class WindowsMixin:
         if "brepcode" in title and not screen.is_browser(hwnd) and not was_front:
             self.stage_brepcode(hwnd)
 
+    def close_menu(self):
+        """"Close the menu": Bubbl's own menu if it is open, otherwise the menu open in the app in front (Escape closes it)."""
+        if screen.find_window("Bubbl Menu"):
+            zoomer.panel_close(); return
+        print("   (Escape twice: the menu open in the window in front, then out of its menu bar)")
+        if not self.args.dry_run:
+            hands.press("escape"); time.sleep(0.08); hands.press("escape"); self.acted = True     # the second hands the keys back to the document
+        zoomer.bubble("", "happy", ttl=10)
+
     def open_app(self, name):
         """Switch to an app if it is open, otherwise start it the way a person would: Start menu, type the name, Enter."""
         if self.go_to(name):

@@ -86,7 +86,7 @@ def half(s, m):
 def scroll(s, m):
     print(f"   (scroll {m.group('d')})")
     if not s.args.dry_run:
-        hands.scroll(-4 if m.group("d").lower() == "down" else 4); s.acted = True
+        hands.over(s.window(), lambda: hands.scroll(-4 if m.group("d").lower() == "down" else 4)); s.acted = True     # the window in front, wherever the pointer is
 
 
 def zoom(s, m):
@@ -192,6 +192,26 @@ def hover(s, m):
     print(f"   (hover over {el['name'][:30]!r})")
     if not s.args.dry_run:
         l, t, r, b = el["rect"]; hands.glide_to((l + r) // 2, (t + b) // 2, 0.25); s.acted = True
+    zoomer.bubble("", "happy", ttl=15)
+
+
+def open_menu(s, m):
+    """"Open the File menu": the menu of that name in the window in front, clicked the way a person would, the lens on it
+    first. No menu by that name there: it says so (never File Explorer for "the file menu")."""
+    want = m.group("what").strip().lower(); h = s.window(); els = screen.read(h) if h else []
+    el = next((e for e in els if e["role"] == "menuitem" and e["name"].replace("&", "").strip().lower() == want), None)
+    if el is None and h:
+        # A window read by its picture (no accessibility tree): the word itself, in the menu bar's strip at the top.
+        top = screen._window_rect(h)[1]
+        el = next((e for e in els if e["name"].strip().lower() == want and e["rect"][1] - top < 140 * ctypes.windll.user32.GetDpiForWindow(h) / 96), None)
+    if el is None:
+        print(f"   (no {want.capitalize()} menu in {screen.window_title(h)[:40] if h else 'the window in front'})")
+        s.say(f"I can't see a {want.capitalize()} menu in this window.", "sad"); return True
+    print(f"   (the {el['name']} menu)")
+    if not s.args.dry_run:
+        l, t, r, b = el["rect"]
+        zoomer.focus(rect=el["rect"], label=f"Opening the {el['name']} menu", hold=3); hands.glide_to((l + r) // 2, (t + b) // 2)
+        zoomer.lens_on(el["rect"]); hands.click(); s.acted = True
     zoomer.bubble("", "happy", ttl=15)
 
 
@@ -724,6 +744,7 @@ RULES = [(re.compile(p, re.I), f) for p, f in [
     (r"^(?P<kind>double[- ]click|right[- ]click|click)(?:(?: on)?(?: right)? (?:here|there|this|that|it|that folder|this folder|that file|this file|where (?:the|my) (?:pointer|mouse|cursor) is))?$", pointer),
     (r"^move (?:the |my )?(?:mouse|pointer|cursor) (?:to|into) (?:the )?(?P<v>top|bottom|upper|lower|middle|centre|center)?(?: ?(?P<h>left|right|middle|centre|center))?(?: hand)?(?: corner| edge| side| of the screen)*$", pointer_to),
     (r"^hover (?:over|on)(?: the)? (?P<what>.+)$", hover),
+    (r"^(?:open|show|click(?: on)?|pull down|drop down)(?: up)? (?:the |my )?(?P<what>file|edit|view|insert|format|tools|help|window|options|image|layout|history|bookmarks|run|terminal|selection|go) menu$", open_menu),
     (r"^click (?:on |in )?(?:the )?search (?:bar|box|field)$", search_box),
     # ---- sound
     (r"^(?:turn|set|put|change|bring|lower|raise|drop)(?: the| my)? (?:system )?(?:volume|sound|audio)(?: up| down)?(?: to| at) (?P<pct>\d{1,3})(?: ?percent| ?%)?$|^volume(?: to)? (?P<pct2>\d{1,3})(?: ?percent| ?%)?$", volume_to),

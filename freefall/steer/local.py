@@ -216,7 +216,7 @@ class LocalMixin:
             d = m.group("d").lower(); print(f"\n> {command}   (scroll {d})")
             if not self.args.dry_run:
                 for _ in range(3):
-                    hands.hwheel(240 if d == "right" else -240); time.sleep(0.05)
+                    hands.over(self.window(), lambda: hands.hwheel(240 if d == "right" else -240)); time.sleep(0.05)
                 self.acted = True
             return True
         m = k.MOUSE.match(p)

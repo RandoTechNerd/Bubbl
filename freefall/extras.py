@@ -148,6 +148,8 @@ def notes_cmd(st, plain, command):
         st.say("Windows Sticky Notes is open.", "happy"); st.acted = True
         return True
     m = OUR_NOTE_APPEND.match(plain)
+    if m and not re.search(r"\bstick|post[- ]?it", plain, re.I) and _editor_in_front(st):
+        m = None                                       # "add more text to this note" with Notepad in front: the document, not a sticky note
     if m:
         items = notes(); pick = _last_note(items); more = (m.group("t") or m.group("t2")).strip(" .")
         print(f"\n> {command}   (sticky note: add {more[:40]!r})")
@@ -991,6 +993,15 @@ def eyes_factor(eyes_obj):
 
 # ------------------------------------------------------------------ one entry point
 OUR_SHOTS_OPEN = re.compile(r"^(?:open|show|show me|pull up|go to|where (?:are|is))(?: me)? (?:my |the )?(?:freefall |bubbl |bubble )?(?:screen ?shots?|screen ?shot folder|screenshots folder|screen captures)(?: folder)?$", re.I)
+
+
+def _editor_in_front(st):
+    """Is a text document in front (Notepad, Word, a .txt or .docx)? Then "this note" is that document."""
+    try:
+        h = st.window(); title = screen.window_title(h) if h else ""
+    except Exception:
+        return False
+    return bool(re.search(r"notepad|\.(?:txt|md|docx?|rtf)\b|\bword\b|\bdocument\b|google docs|wordpad|onenote", title, re.I))
 
 
 def handle(st, plain, command, save_settings=None, model_ask=None, page_text=None):

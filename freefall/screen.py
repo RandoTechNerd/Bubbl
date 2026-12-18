@@ -304,6 +304,35 @@ def main_textbox(elements):
     return max(page, key=lambda e: (e["rect"][2] - e["rect"][0]) * (e["rect"][3] - e["rect"][1]))
 
 
+def off_screen(rect):
+    """Is any of this rectangle (raw pixels) outside the work area of the screen it is mostly on?"""
+    l, t, r, b = rect
+    mon = _user32.MonitorFromPoint(wintypes.POINT((l + r) // 2, (t + b) // 2), 2)     # the nearest screen
+    info = (ctypes.c_long * 10)(); info[0] = 40
+    if not _user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+        return False
+    wl, wt, wr, wb = info[5], info[6], info[7], info[8]                                  # rcWork
+    return l < wl or t < wt or r > wr or b > wb
+
+
+def into_view(hwnd):
+    """Slide a window that hangs off its screen back onto it (keeping its size if it fits). True if it moved."""
+    l, t, r, b = _window_rect(hwnd)
+    mon = _user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)
+    info = (ctypes.c_long * 10)(); info[0] = 40
+    if not _user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+        return False
+    wl, wt, wr, wb = info[5], info[6], info[7], info[8]
+    w, h = min(r - l, wr - wl), min(b - t, wb - wt)
+    x, y = max(wl, min(l, wr - w)), max(wt, min(t, wb - h))
+    if (x, y, w, h) == (l, t, r - l, b - t):
+        return False
+    _user32.SetWindowPos(wintypes.HWND(hwnd), 0, x, y, w, h, 0x0014)     # no z-order change, no activation
+    import hands
+    hands.ACTS[0] += 1                                                    # everything read from it before has moved: read it afresh
+    return True
+
+
 def _window_rect(hwnd):
     r = wintypes.RECT()
     _user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))

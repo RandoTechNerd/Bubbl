@@ -274,6 +274,15 @@ class ModelMixin:
             if el is None:
                 return "failed: no control with that id"
             l, t, r, b = el["rect"]
+            if screen.off_screen(el["rect"]) and not self.args.dry_run:
+                # The button hangs off the edge of the screen (the window was pushed off it): bring the window back into view
+                # first, then find the same button again, so the click lands on it and the lens can be seen on it.
+                hwnd = self.window()
+                if hwnd and screen.into_view(hwnd):
+                    print("   (the window hung off the screen: brought it back into view)"); time.sleep(0.35)
+                    again = next((e for e in screen.read(hwnd) if e["name"] == el["name"] and e["role"] == el["role"]), None)
+                    if again is not None:
+                        el = again; l, t, r, b = el["rect"]
             cx, cy = (l + r) // 2, (t + b) // 2
             name = el["name"] or el["role"]
             if self.user_busy():
