@@ -37,7 +37,7 @@ KEYS = [(re.compile(_LEAD + r"(?:new line|next line|line break|enter|press enter
         (re.compile(_LEAD + r"(?:go|jump|skip|move)(?: the cursor)? to the (?:very )?(?:end|bottom)(?: of (?:it|the (?:text|note|box|document|page)))?$", re.I), ["ctrl+end"], "At the end."),
         (re.compile(_LEAD + r"(?:go|jump|skip|move)(?: the cursor)? (?:back )?to the (?:very )?(?:start|beginning|top)(?: of (?:it|the (?:text|note|box|document|page)))?$", re.I), ["ctrl+home"], "At the start."),
         (re.compile(_LEAD + r"select (?:all|everything)(?: of it| in (?:it|here|the box))?$", re.I), ["ctrl+a"], "Selected everything."),
-        (re.compile(_LEAD + r"(?:delete|erase|clear|wipe|remove) (?:everything|all of it|it all|all the text|the whole thing|all)(?: in (?:it|here|the box))?$|^clear (?:the|this) (?:box|text|note|field)$", re.I), ["ctrl+a", "delete"], "Cleared."),
+        (re.compile(_LEAD + r"(?:delete|erase|clear|wipe|remove) (?:everything|all of it|it all|all the text|the text|the whole thing|all)(?: in (?:it|here|the box))?$|^clear (?:the|this) (?:box|text|note|field)$", re.I), ["ctrl+a", "delete"], "Cleared."),
         (re.compile(_LEAD + r"redo(?: that| it)?$", re.I), ["ctrl+y"], "Redone."),
         (re.compile(_LEAD + r"undo(?: that| it| the last (?:thing|change|edit))?$", re.I), ["ctrl+z"], "Undone.")]
 SOFT_UNDO = re.compile(_LEAD + r"(?:never ?mind|scratch that|take that back|forget that)$", re.I)      # only after Bubbl's own edit
@@ -47,6 +47,9 @@ def parse(plain):
     """("pick", m) / ("replace", m) / ("case", m) / ("move", m) / ("keys", (keys, words)) / ("soft_undo", None), or (None, None)."""
     p = plain.strip(" .!?")
     p = re.split(r"(?<=[.!?])\s+(?:actually|no|sorry|i mean)[,.]?\s+", p, flags=re.I)[-1].strip(" .!?")       # a self-correction: the last part counts
+    # As he says it (2026-12-18 recordings): "... in this notepad document", "the text that's the last sentence".
+    p = re.sub(r"\s+(?:in|from|of|on) (?:this|the|my|that) (?:notepad |word |text )?(?:document|doc|note|file|box|window|page|text|notepad)$", "", p, flags=re.I)
+    p = re.sub(r"\bthe (?:text|words?) (?:that'?s|that is|which is) (?=(?:the |this |that )?(?:" + _ORD + r"|next|previous|this|that|last)? ?(?:word|sentence|line|paragraph)\b)", "", p, flags=re.I)
     for rx, keys, words in KEYS:
         if rx.match(p):
             return "keys", (keys, words)

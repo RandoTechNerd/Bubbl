@@ -42,3 +42,13 @@ close the drawing and close prep code. => then: close brepcode
 [BREPcode | Type it, describe it, or drag it. CAD in your browser] open up a different model in Brepcode please. => (brepcode: && !couldn't find
 
 # A closing key on a mail draft closing it without a yes (23:50) is checked in run_tests.py --unit (closes_unsent).
+# 2026-12-18 replay: his editing phrasings
+[Untitled - Notepad] can you delete the last sentence in this notepad document => (edit: pick
+[Untitled - Notepad] delete the text that's the last sentence => (edit: pick
+[Untitled - Notepad] will you delete the text in this note => (edit: keys
+# 2026-12-18 replay: slideshow mode, his way (with PowerPoint in front)
+[Brep vs SDF Shaders - PowerPoint] can you open up this PowerPoint into slideshow mode => f5
+[Brep vs SDF Shaders - PowerPoint] open this PowerPoint in Slideshow => f5
+[Brep vs SDF Shaders - PowerPoint] can you enter slideshow mode => f5
+[Brep vs SDF Shaders - PowerPoint] start the slideshow => f5
+[Brep vs SDF Shaders - PowerPoint] open up presentation mode or slideshow mode in the PowerPoint => f5
