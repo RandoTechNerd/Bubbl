@@ -1,4 +1,5 @@
 <p align="center"><img src="docs/bubbl-logo-oil.png" width="300" alt="Bubbl"></p>
+<p align="center"><a href="https://bubbl.my"><b>bubbl.my</b></a> &nbsp;·&nbsp; <a href="../../releases/latest">Download</a> &nbsp;·&nbsp; <a href="#what-you-can-say">What to say</a> &nbsp;·&nbsp; <a href="#privacy">Privacy</a></p>
 
 # Bubbl
 
@@ -48,7 +49,7 @@ Status: early, and still changing week to week. It works, it is tested, and it w
 
 ## Install
 
-1. Download **Bubbl-Setup.exe** (FreeFall-Setup.exe in older releases) from the [Releases](../../releases) page and run it.
+1. Download **Bubbl-Setup.exe** (FreeFall-Setup.exe in older releases) from the [Releases](../../releases) page, or from [bubbl.my](https://bubbl.my), and run it.
 2. Windows may say "Windows protected your PC" because the app is not code-signed yet.
    Choose **More info**, then **Run anyway**.
 3. A drop hits your screen, and the bubble appears above the taskbar. Say **Hey Bubbl**.
