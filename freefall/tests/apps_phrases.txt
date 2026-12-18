@@ -1,0 +1,62 @@
+# Browser
+go to the address bar
+copy the link
+copy this page's address
+open my bookmarks
+open my history
+open downloads in the browser
+go to my home page
+open the link in a new tab
+close all other tabs
+go to tab 3
+go to the first tab
+go to the last tab
+stop loading
+view the page source
+open developer tools
+print the page to PDF
+read this page to me
+read this to me
+stop reading
+# Documents
+make a new document
+open a new file
+bold that
+make it bigger
+make the text bigger
+insert a bullet list
+insert a numbered list
+indent that
+align left
+align right
+check the spelling
+select the whole line
+go to the end of the line
+go to the start of the line
+go to the end of the document
+copy the whole document
+# Media
+pause
+play
+next
+skip ahead
+rewind
+volume up
+louder
+quieter
+mute the video
+# System
+open the clipboard history
+open the emoji keyboard
+paste the last thing I copied
+show the notifications
+open quick settings
+switch keyboard language
+minimize everything
+open a new window
+open file explorer at downloads
+close everything
+go to sleep
+what's my IP address
+how much memory is free
+what's using all my CPU

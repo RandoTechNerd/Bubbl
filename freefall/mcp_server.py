@@ -1,10 +1,10 @@
-"""FreeFall as a tool for any AI agent (Model Context Protocol, stdio).
+"""Bubbl as a tool for any AI agent (Model Context Protocol, stdio).
 
 Point an MCP-capable agent at:   <venv python> mcp_server.py
 It gets eyes (read_screen) and hands (click, type_text, press_keys, scroll) on this PC, and every
 action still shows in the OK Zoomer bubble lens so the person can watch and take over.
 
-Safety carries over from FreeFall: password fields are never listed, moving the mouse cancels a
+Safety carries over from Bubbl: password fields are never listed, moving the mouse cancels a
 click, and risky clicks (send, delete, buy, publish...) are refused because nobody is there to say yes.
 """
 import argparse

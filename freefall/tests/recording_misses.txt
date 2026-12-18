@@ -1,0 +1,44 @@
+# What went wrong in the launch-video recording (2026-12-16, 23:33) and the session after it, each with what must happen now.
+# Taken from sessions/2026-12-16/requests.jsonl. Run: route_check.py tests\recording_misses.txt  (exit code 1 if one fails)
+# [Window] = the window that was in front.  "=>" = must appear in the output, "!" = must not.  "&&" joins several.
+
+# "vs." cut the file name off: "I couldn't find Brep vs."
+will you open the Brep vs. SDF Shaders PowerPoint on my desktop? => !couldn't find brep vs
+Default, can you open up Brep vs. SDF Shaders PowerPoint, please? => !couldn't find brep vs
+
+# The slide-show zoom: a model pressed Win+plus (Windows Magnifier), then clicked Close on Magnifier's updates pop-up
+[PowerPoint Slide Show  -  BREP vs SDF shaders.pptx] Great, can you zoom that in a little bit? => presentation: add
+[PowerPoint Slide Show  -  BREP vs SDF shaders.pptx] Zoom a little more. => presentation: add
+[PowerPoint Slide Show  -  BREP vs SDF shaders.pptx] Escape the zoom. => presentation: esc
+[Magnifier] close the magnifier window => windows magnifier
+[BREP vs SDF shaders.pptx - PowerPoint] zoom a little more => !presentation: add
+
+# Slide show, said other ways (12-17)
+[BREP vs SDF shaders.pptx - PowerPoint] Can you open up presentation mode or slideshow mode in the PowerPoint? => presentation: f5
+[BREP vs SDF shaders.pptx - PowerPoint] can you enter slideshow mode? => presentation: f5
+
+# Cut off mid-sentence: asked a model (9 s). Now asked locally.
+Go to the => cut off
+
+# Closed Chrome, then "open it again": nothing remembered what it closed
+Actually, I changed my mind. Can you open the browser up again and go back to that window? => reopen && !couldn't find browser up again
+
+# "um" in the middle and "Bamboo Labs Studio"
+can you open up um Bamboo Labs Studio? => !couldn't find um && !couldn't find bamboo
+
+# "write me out a diagram" typed the words into BREPcode's code editor
+[BREPcode | Type it, describe it, or drag it. CAD in your browser] can you write me out like a diagram that explains like a way to design a um rocket ship? => !type_text && !-> type
+
+# With BREPcode in front, "make the tip a cone" popped up a turning cone three times
+[BREPcode | Type it, describe it, or drag it. CAD in your browser] can you make the tip look more like a cone and make the fins uh longer? => !turning cone
+[BREPcode | Type it, describe it, or drag it. CAD in your browser] Okay, free free fault. Uh, can you close the drawing and then make the model tip uh more like a cone? => !turning cone
+# ...but a cone on its own, or changing the turning shape, is still ours
+can you show me a cone? => turning cone
+
+# "close the drawing and close BREPcode" did only the first half
+close the drawing and close prep code. => then: close brepcode
+
+# "open up a different model" searched the catalogue for "a different model"
+[BREPcode | Type it, describe it, or drag it. CAD in your browser] open up a different model in Brepcode please. => (brepcode: && !couldn't find
+
+# A closing key on a mail draft closing it without a yes (23:50) is checked in run_tests.py --unit (closes_unsent).

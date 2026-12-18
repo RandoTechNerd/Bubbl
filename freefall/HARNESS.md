@@ -1,11 +1,11 @@
-# FreeFall harness notes
+# Bubbl harness notes
 
-This file is FreeFall's memory of how it is built and what has been learned while changing it. The
+This file is Bubbl's memory of how it is built and what has been learned while changing it. The
 coding agent that carries out "improve yourself" reads it before touching anything, and adds to the
-Lessons section when it learns something the next change will need. People working on FreeFall by
+Lessons section when it learns something the next change will need. People working on Bubbl by
 hand should read it too.
 
-A second, personal memory lives outside the repository in `%APPDATA%\FreeFall\memory.md`. FreeFall
+A second, personal memory lives outside the repository in `%APPDATA%\Bubbl\memory.md`. Bubbl
 writes that one itself: one line for every request to improve, with what happened (kept, put back,
 saved for later, undone). The last lines of it are handed to the agent with each new request.
 
@@ -23,7 +23,7 @@ saved for later, undone). The last lines of it are handed to the agent with each
 7. The outcome is written to the personal memory. "Undo your last change" restores the last copy.
 
 Where there is no source (the installed app) or no coding agent, step 2 still happens: the prompt is
-saved in `%APPDATA%\FreeFall\feedback` and `Steerer.source_walk` offers to walk the person through
+saved in `%APPDATA%\Bubbl\feedback` and `Steerer.source_walk` offers to walk the person through
 getting the source, Python 3.12 and a coding agent.
 
 ## Where things are
@@ -39,6 +39,9 @@ getting the source, Python 3.12 and a coding agent.
 | `hands.py` | Mouse, keyboard, clipboard |
 | `apps.py` | App names and how to start them |
 | `zoomer.py` | Messages to the lens and bubble |
+| `extras.py` | Sticky notes, screenshot folder, window spots, screen annotations, Visio files, reading pace. One `handle()` |
+| `clips.py` | My clips, Bubbl's own clipboard: clips.json + PNGs in %APPDATA%\Bubbl\clips, newest is clip 1. Grab, paste, copy, pin, the copy watcher. The shelf itself is `ClipShelf` in magnifier.py |
+| `brepbubble.py` + `brepbuild.mjs` | BREPcode models built headlessly (Node + a BREPcode source folder) and shown in the bubble |
 | `selfedit.py` | This harness. The agent may not edit it |
 | `tests/` | The checks. The agent may not edit them |
 
@@ -51,6 +54,16 @@ getting the source, Python 3.12 and a coding agent.
 - A command that needs no AI must not call the model. Simple things stay on the PC.
 - Reply with `self.say(...)` in one short sentence a person would say out loud.
 - Add the phrase to the table in the README.
+
+## Checks from real use
+
+- `tests/harvest_misses.py [--since 2026-12-16]` reads the dev-mode request logs (`sessions/<day>/requests.jsonl`) and lists
+  what looks like a miss: it said it could not, the person asked again in other words within 45 s, a model cost over
+  5 cents, or it took over 20 s. Each comes out as a check line with the window that was in front.
+- Paste the real misses into `tests/recording_misses.txt` with "=> what must happen" added, and run
+  `tests/route_check.py tests/recording_misses.txt`. `[Window title] request => text && !text` pretends that window is in
+  front (and the only one open), so rules that depend on the app in front can be tested too. Exit code 1 if one fails.
+- Logic that is not routing (safety checks, text clean-up) goes in `unit_recording` in `tests/run_tests.py`.
 
 ## Rules that never bend
 
@@ -66,12 +79,28 @@ Newest last. One line each: what happened, and what to do about it.
 
 - The Windows Magnification API blocks until the next screen refresh on every call. One call per frame and a 2 ms timer gives about 60 frames a second; two calls a frame halves it.
 - In typed and `--once` modes "the window in front" is the terminal or chat the command was typed in. Name the app in the command or pass `--window`, or text gets typed into the wrong place.
-- People say "FreeFall, ..." without Hey or OK. After the full phrase has been said once in a run, the name alone wakes it (`voice.NAME`), and the conversation stays open for a minute (`open_for` in settings).
+- People say "Bubbl, ..." without Hey or OK. After the full phrase has been said once in a run, the name alone wakes it (`voice.NAME`), and the conversation stays open for a minute (`open_for` in settings).
 - A microphone can vanish (unplugged headset, sleep). `voice.Listener.run` reopens it and the bubble says so. Never let the listening thread end.
 - Everything heard while a question is waiting (`Steerer.ask`, `Steerer.confirm`) arrives as the answer, room chatter included. Accept only a plain answer and wait quietly otherwise.
 - The bubble's clicks: right-click is the quick menu, double-click mutes, triple-click pauses (`HomeBubble.triple_click`, the `paused` setting). Qt delivers a triple-click as a double-click followed by a press, so the third click takes the double-click's mute back.
 - "right" is a filler word that `normalize` strips ("right, click save"), but not before "click": "right click" is a command.
-- The live tests drive the real mouse and show a test window and a second lens. Run them on their own port (`FREEFALL_PORT=47811`, `FREEFALL_INSTANCE=test`), once, and warn the person first: repeated runs beside the installed app look like FreeFall has gone mad.
+- The live tests drive the real mouse and show a test window and a second lens. Run them on their own port (`FREEFALL_PORT=47811`, `FREEFALL_INSTANCE=test`), once, and warn the person first: repeated runs beside the installed app look like Bubbl has gone mad.
 - A test that needs the AI must be worded so nothing in it can be done locally. "Save my work" is just Ctrl+S and never reaches a model.
 - A spoken key can be as risky as a click. "Print it" is Ctrl+P, so it is listed in `RISKY_KEYS` and waits for a yes. Add any other key that starts something that cannot be taken back.
 - Web buttons often glue a title to its small print ("Open in slicerOrcaSlicer"). `brain.match` accepts the spoken title as a prefix when it is two or more words.
+- A full stop is not always the end of a sentence: "Brep vs. SDF Shaders" was cut at "vs." Split with `split_sentences`, never a bare regex.
+- Fillers come in the middle too ("open up um Bambu Studio"). `tidy_heard` drops them anywhere and fixes the names the recogniser keeps mishearing (`MISHEARD`).
+- A rule that grabs common words (a cone, write, zoom) must check the window in front: with BREPcode in front "make the tip a cone" is a model edit, and "write me a diagram" is a request, not dictation.
+- A model once pressed Ctrl+W on a Gmail Compose tab. Closing keys on a draft or an unsaved file (`closes_unsent`) wait for a yes, whoever asked for them.
+- Say a window is closed only once it is gone (`screen.still_open`). "Close the browser" closes every browser window: one at a time took two asks.
+- When a name fails and a similar one works within 90 s, the first is learned (`learn_name`, settings `learned_names`). Only between alike names (`same_thing`): an unrelated retry once taught it that "browser up again" meant Bambu Studio.
+- Win+plus starts Windows Magnifier. In a PowerPoint slide show the number pad's + zooms and Escape ends it; Win+Esc closes Magnifier.
+- A full-height border or scroll bar counts as ink on every row. Measure text after dropping columns that are inked most of the way down (`extras.text_density`); Windows OCR undercounts words on a page, so it is only the fallback.
+- A flow diagram with a loop back ("failed parts go back to the queue") has no top-to-bottom order until the loop arrows are set aside (`extras.layout`); route them round the side the box is on.
+- Big BREPcode models overflow `Math.min(...array)` in Node. Loop over the vertices instead.
+- Qt's `QFont(name, size)` takes a whole number; a half size is `setPointSizeF`. The paint error only shows in the log, as a blank label.
+- New spoken rules catch more than meant: "make the text bigger" matched the bubble-letters design, "open Sticky Notes" is the Windows app, "move the mouse to the corner" is not a window. Run all four phrase files through `route_check.py` before and after, and diff.
+- Borrowing the Windows clipboard to paste (hands.paste_text / paste_image / paste_files, clips.paste, the clip shelf) puts back text, pictures and copied files afterwards, and marks the borrowed copy private (ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory=0, CanUploadToCloudClipboard=0) so it stays out of Win+V history. A copy the person asked for ("copy clip 3") is not marked.
+- The "keep everything I copy" watcher skips anything marked ExcludeClipboardContentFromMonitorProcessing: password managers set it, so passwords never land in clips.
+- The clip shelf is a WindowDoesNotAcceptFocus window: clicking it leaves the keyboard with the app you were in, so a click can paste straight there. Remember GetForegroundWindow on mouse press anyway; a right-click menu does take focus.
+- Windows 11 Notepad reopens its last tabs, including files from old tests. For a live paste test use a window of your own (a Tk Text box) instead of Notepad, and never type into a tab you did not open.

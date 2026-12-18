@@ -10,7 +10,7 @@ def log(text):
     if log_path:
         with open(log_path, "a", encoding="utf-8") as f: f.write(text + "\n")
 
-app = QApplication(sys.argv); w = QWidget(); w.setWindowTitle("FreeFall Map Pad")
+app = QApplication(sys.argv); w = QWidget(); w.setWindowTitle("Bubbl Map Pad")
 w.setStyleSheet("QWidget{background:#0B0E14;color:#EEF3F9;font-family:'Segoe UI';font-size:11pt} QPushButton{background:#141a26;border:1px solid #2a3550;border-radius:12px} QHeaderView::section{background:#141a26;color:#EEF3F9;padding:6px;border:0}")
 root = QVBoxLayout(w); tiles = QHBoxLayout(); root.addLayout(tiles); stack = QStackedWidget(); root.addWidget(stack, 1)
 for n, (tile, tabs) in enumerate(LAYOUT.items()):

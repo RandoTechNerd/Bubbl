@@ -73,7 +73,9 @@ def _read_rect(rect, max_lines):
             continue
         x0 = min(w.bounding_rect.x for w in words); y0 = min(w.bounding_rect.y for w in words)
         x1 = max(w.bounding_rect.x + w.bounding_rect.width for w in words); y1 = max(w.bounding_rect.y + w.bounding_rect.height for w in words)
-        out.append({"text": line.text.strip(), "rect": (int(l + x0 / scale), int(t + y0 / scale), int(l + x1 / scale), int(t + y1 / scale))})
+        out.append({"text": line.text.strip(), "rect": (int(l + x0 / scale), int(t + y0 / scale), int(l + x1 / scale), int(t + y1 / scale)),
+                    "words": [(w.text, (int(l + w.bounding_rect.x / scale), int(t + w.bounding_rect.y / scale), int(l + (w.bounding_rect.x + w.bounding_rect.width) / scale),
+                                        int(t + (w.bounding_rect.y + w.bounding_rect.height) / scale))) for w in words]})
         if len(out) >= max_lines:
             break
     return out

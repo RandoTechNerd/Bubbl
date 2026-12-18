@@ -1,0 +1,167 @@
+# The 150 everyday requests FreeFall is checked against. One a line; "# " lines are section names.
+# App Launching & Window Management
+open Google Chrome
+launch Microsoft Word and start a blank document
+close this window
+minimize everything and show me the desktop
+snap this window to the left side of the screen
+switch over to Spotify
+maximize the current window
+open Task Manager
+move this window to my second monitor
+open the Settings app
+# Web Browsing & Search
+open a new tab and search for the weather in Seattle
+go to youtube.com
+scroll down the page
+click the back button in the browser
+refresh this page
+reopen the tab I just closed
+bookmark this website
+open an incognito window
+zoom in on this webpage
+search Amazon for a wireless mouse
+# Email & Communication
+open my email and start a new message to person@outlook.com
+reply to this email and say I'll be there at three
+open Microsoft Teams and check my unread messages
+attach the PDF from my Downloads folder to this email
+search my inbox for 'flight confirmation'
+open Discord and join the general voice channel
+forward this email to Sarah
+delete this email
+open Slack and message Alex that I'm running five minutes late
+mark all emails in this folder as read
+# Text Editing, Dictation & Clipboard
+type 'Dear Hiring Manager,' and hit enter twice
+select all the text here
+copy that
+paste what I just copied
+undo the last thing I did
+bold the word 'important'
+delete the last sentence
+open Notepad and type a grocery list: milk, eggs, and bread
+find the word 'budget' in this document
+save this file
+# File & Folder Management
+open File Explorer
+go to my Downloads folder
+create a new folder on the desktop called 'Taxes'
+rename this file to 'Final_Report'
+move this file into my Documents folder
+search my computer for 'resume.pdf'
+empty the Recycle Bin
+zip these selected files together
+sort this folder by date modified
+open the most recent screenshot I took
+# Mouse Control & UI Navigation
+click the Save button
+double-click on that folder
+right-click right here
+move the mouse to the top right corner
+click and drag this file over to the Recycle Bin
+scroll all the way to the top
+hover over the File menu
+click the search bar
+press Enter
+press Escape
+# System Settings & Controls
+turn the volume up to 50 percent
+mute the audio
+turn the screen brightness down
+turn on Bluetooth and connect to my headphones
+switch my Wi-Fi to the guest network
+turn on Night Light
+enable Do Not Disturb
+switch the audio output to my speakers
+turn on dark mode
+take a screenshot of the whole screen
+# Media & Entertainment
+pause the video
+play the next song
+put this YouTube video in full screen
+skip forward 10 seconds
+turn on closed captions
+open Netflix
+play my Liked Songs playlist on Spotify
+lower the volume just a little bit
+open the Photos app
+start a screen recording
+# Productivity, Office & Utilities
+open the Calculator and multiply 45 by 12
+open my calendar and create an event for tomorrow at 2 PM called 'Dentist'
+set a timer for 15 minutes
+open Excel and create a new spreadsheet
+print this document
+save this Word document as a PDF
+open the Snipping Tool
+open Sticky Notes and write down 'Call Mom at 6'
+check what time it is in London
+open PowerPoint and start the slideshow from the beginning
+# Troubleshooting, Maintenance & Power
+lock my computer
+put the PC to sleep
+restart my computer
+shut down the computer
+check for Windows updates
+force close Google Chrome, it's frozen
+check how much battery I have left
+check how much free space is on my C drive
+run a quick virus scan with Windows Security
+disconnect from my VPN
+# MULTI: Web Research & Note-Taking
+open Chrome, search for the best mechanical keyboards under $100, and open the first link
+copy the URL from this browser tab, open Notepad, paste it in, and save the file to my Desktop as 'Links'
+go to Wikipedia, search for Nikola Tesla, scroll down to his inventions, and zoom in
+open a new tab, go to YouTube, search for lo-fi hip hop, and play the first video
+highlight this paragraph, copy it, switch to Microsoft Word, and paste it at the bottom of the document
+open Amazon, search for USB-C cables, and sort the results by average customer review
+bookmark this page, close the tab, and switch back to the first tab
+open an incognito window, go to Google Flights, and type 'Seattle to Tokyo' in the destination box
+take a screenshot of this webpage, open Paint, paste it in, and save it to my Pictures folder
+find the word 'pricing' on this page, scroll to it, and click the button right below it
+# MULTI: Email & Messaging Workflows
+open Outlook, start a new email to sarah@company.com, set the subject to 'Q3 Update', and type 'Here are the numbers we discussed.'
+download the attachment from this email, open my Downloads folder, and move it to my Desktop
+reply all to this email, type 'Sounds good, see you then,' and click Send
+search my inbox for 'invoice', open the most recent one, and print it
+copy this tracking number, open Slack, go to my chat with Mike, paste it, and hit enter
+open Discord, mute my microphone, and join the Gaming voice channel
+forward this email to alex@outlook.com, add 'FYI' at the top, and send it
+open Microsoft Teams, set my status to 'Do Not Disturb', and minimize the window
+attach 'Resume.pdf' from my Documents folder to this email, and save it as a draft
+select the top three emails in my inbox, mark them as read, and archive them
+# MULTI: File Management & Organization
+open File Explorer, go to my Desktop, create a new folder called 'Project X', and open it
+select all the images in my Downloads folder, cut them, go to my Pictures folder, and paste them there
+rename this file to 'Budget_2026', right-click it, and compress it into a ZIP file
+search my C drive for 'contract.docx', open the folder it's in, and copy the file to my Desktop
+delete the selected files, go to the Desktop, right-click the Recycle Bin, and empty it
+sort my Downloads folder by size, select the largest file, and move it to my external drive
+open my Documents folder, create a new text file called 'Ideas', and open it in Notepad
+copy this PDF, go back one folder, create a folder named 'Backup', and paste it inside
+open the most recent screenshot, rotate it right, and save the changes
+select everything in this folder except the first file, and delete them
+# MULTI: Document & Spreadsheet Editing
+open Microsoft Word, create a blank document, type 'Meeting Notes', bold it, and hit enter twice
+select the entire document, change the font to Arial, set the size to 12, and save it
+open Excel, click cell A1, type 'January', press Tab, and type 'February'
+save this Word document as a PDF in my Documents folder, and then close Word
+open Find and Replace, search for '2025', replace all with '2026', and close the popup
+undo the last three actions, scroll to the top of the page, and save the file
+open PowerPoint, add a new slide, click the title box, and type 'Quarterly Goals'
+copy this table from Excel, switch to Outlook, paste it into the email body, and center it
+open the Calculator, multiply 125 by 14, copy the result, and paste it into Notepad
+print this document, set the copies to 2, switch it to black and white, and click Print
+# MULTI: Window Management & Multitasking
+open Chrome, snap it to the left side of the screen, then open Spotify and snap it to the right
+minimize all windows, open File Explorer, and maximize it
+move this browser window to my second monitor, make it full screen, and click the play button
+open Task Manager, find Google Chrome, click on it, and click End Task
+close Notepad without saving, switch to Word, and maximize the window
+# MULTI: System, Media & End-of-Day Routines
+open Spotify, search for 'Focus Playlist', click play, and lower the volume to 30 percent
+pause the YouTube video, mute the system audio, and minimize the browser
+open Settings, go to Bluetooth, turn it on, and connect to my wireless headphones
+turn on Night Light, lower the screen brightness to 40 percent, and enable Do Not Disturb
+save all open documents, close Chrome, and put my computer to sleep

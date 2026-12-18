@@ -3,6 +3,7 @@ comtypes
 numpy
 sounddevice
 faster-whisper
+onnx-asr[cpu,hub]
 anthropic
 pillow
 winrt-runtime
@@ -14,3 +15,9 @@ winrt-Windows.Foundation.Collections
 winrt-Windows.Globalization
 pypdf
 psutil
+python-docx
+tzdata
+# optional: scroll with your eyes
+mediapipe
+# optional: natural voices for spoken replies (Settings > Voice)
+kokoro-onnx

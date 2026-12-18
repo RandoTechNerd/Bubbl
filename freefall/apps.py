@@ -2,7 +2,7 @@
 
 Each line is  Name | other things people call it | how to start it.  The last part is a program name or address Windows
 already knows how to launch ("winword", "ms-settings:"); when it is empty, the app is found by its name in the Start menu.
-Nothing here is installed or downloaded: an app that is not on the PC simply is not found, and FreeFall says so.
+Nothing here is installed or downloaded: an app that is not on the PC simply is not found, and Bubbl says so.
 """
 import difflib
 import os
@@ -271,6 +271,9 @@ def _bones(word):
     return re.sub(r"[aeiouyh]", "", w)
 
 
+LEARNED = {}          # spoken name -> the name that worked, learned from "I couldn't find X" then a quick retry (settings: learned_names)
+
+
 def find(spoken):
     """(name, how to start it) for an app someone named, allowing for how the recogniser may have spelt it. None if unknown."""
     said = " ".join("".join(ch if ch.isalnum() or ch in "+." else " " for ch in spoken.lower()).split())
@@ -279,6 +282,8 @@ def find(spoken):
         return None
     if said in _BY:
         return _BY[said]
+    if said in LEARNED and LEARNED[said] != said:
+        return find(LEARNED[said])          # a name this person used once, then said differently and it worked
     best, top = None, 0.0
     for key, hit in _BY.items():
         score = difflib.SequenceMatcher(None, said, key).ratio()

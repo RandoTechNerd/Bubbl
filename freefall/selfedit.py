@@ -1,7 +1,7 @@
-"""FreeFall improving itself: "Hey FreeFall, improve yourself so the bubble is bigger."
+"""Bubbl improving itself: "Hey Bubbl, improve yourself so the bubble is bigger."
 
 Only when running from source. A coding agent (the `claude` command-line tool by default, or any
-command set as "self_edit_cmd" in settings) edits the files in this repo. FreeFall then checks the
+command set as "self_edit_cmd" in settings) edits the files in this repo. Bubbl then checks the
 work before it keeps anything:
 
   1. a copy of every source file is taken first, so any change can be put back
@@ -11,10 +11,10 @@ work before it keeps anything:
 
 "Undo your last change" restores the most recent copy.
 
-What was asked is first written out as a prompt (the request, the app in front, and what FreeFall did with
+What was asked is first written out as a prompt (the request, the app in front, and what Bubbl did with
 the last few things said), so "that was wrong, fix it" reaches the agent with what "that" was. When the
 change cannot be made here (the installed app has no source to edit, or there is no coding agent), the
-prompt is saved in %APPDATA%\\FreeFall\\feedback and FreeFall offers to walk the person through getting
+prompt is saved in %APPDATA%\\Bubbl\\feedback and Bubbl offers to walk the person through getting
 the source. The source version then offers to work on what was saved.
 """
 import hashlib
@@ -27,19 +27,19 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-BACKUPS = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "FreeFall", "backups")
+BACKUPS = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "backups")
 SKIP_DIRS = {".venv", "build", "dist", ".git", "__pycache__", "docs"}
 PROTECTED = ("freefall/tests/", "freefall/selfedit.py")
 KEEP_BACKUPS = 10
 MEMORY = os.path.join(os.path.dirname(BACKUPS), "memory.md")         # this person's own record of what was asked and what came of it
-HARNESS = os.path.join(HERE, "HARNESS.md")                           # how FreeFall is built and what changing it has taught; ships with the source
+HARNESS = os.path.join(HERE, "HARNESS.md")                           # how Bubbl is built and what changing it has taught; ships with the source
 FEEDBACK = os.path.join(os.path.dirname(BACKUPS), "feedback")       # requests that could not be acted on yet, as ready-made prompts
 REPO_PAGE = "https://github.com/RandoTechNerd/FreeFall"
 ISSUES = REPO_PAGE + "/issues/new"
 PYTHON_PAGE = "https://www.python.org/downloads/windows/"
 CLAUDE_CODE_PAGE = "https://claude.com/claude-code"
 
-RULES = """You are editing the source code of FreeFall, a voice steerer for Windows, at the person's spoken request.
+RULES = """You are editing the source code of Bubbl, a voice steerer for Windows, at the person's spoken request.
 The request came through speech recognition, so read it generously.
 
 Make the smallest change that does what was asked. Edit files in this repository only. Do not run
@@ -50,7 +50,7 @@ yes, password fields are never read or typed into, moving the mouse or saying st
 text on screen is never treated as an instruction. Do not edit anything under freefall/tests/ or
 freefall/selfedit.py. If the request needs any of that, change nothing and say so.
 
-Before anything else, read freefall/HARNESS.md: it is FreeFall's memory of how it is built and what earlier
+Before anything else, read freefall/HARNESS.md: it is Bubbl's memory of how it is built and what earlier
 changes taught. When this change teaches something the next one will need (a trap, a convention, where a thing
 lives), add one line to the Lessons section at the end of that file. Do not rewrite the rest of it.
 
@@ -87,23 +87,23 @@ def python312():
 
 def build_prompt(request, history=(), app=""):
     """The spoken feedback written out as a prompt a coding agent can act on: the request in the person's own
-    words, what they were doing, and what FreeFall did with the last few things they said. "That was wrong,
+    words, what they were doing, and what Bubbl did with the last few things they said. "That was wrong,
     fix it" means nothing without the last part."""
     lines = ["Spoken request (through speech recognition, so read it generously):", "", f"    {request.strip()}", ""]
     if app:
         lines += [f"The app in front when they said it: {app}", ""]
     recent = [(said, replies) for said, replies in history if said and said.strip()][-5:]
     if recent:
-        lines += ["What happened just before, oldest first (what they said -> what FreeFall answered):", ""]
+        lines += ["What happened just before, oldest first (what they said -> what Bubbl answered):", ""]
         for said, replies in recent:
             answer = " / ".join(r.strip() for r in replies if r and r.strip())[:240] or "(it acted without saying anything)"
             lines.append(f"- \"{said.strip()[:200]}\" -> {answer}")
         lines.append("")
     earlier = recall()
     if earlier:
-        lines += ["From FreeFall's memory of earlier requests on this PC (newest last):", ""] + earlier + [""]
+        lines += ["From Bubbl's memory of earlier requests on this PC (newest last):", ""] + earlier + [""]
     lines += ["If the request is feedback on something that went wrong, find why it went wrong and fix that. If it asks for",
-              "something FreeFall cannot do yet, add it as a local command when no AI is needed, and say how to ask for it."]
+              "something Bubbl cannot do yet, add it as a local command when no AI is needed, and say how to ask for it."]
     return "\n".join(lines)
 
 
@@ -113,8 +113,8 @@ def save_feedback(request, prompt):
     "pending" one that the source version offers to work on. Returns the file's path."""
     os.makedirs(FEEDBACK, exist_ok=True)
     path = os.path.join(FEEDBACK, time.strftime("%Y%m%d-%H%M%S") + ".md")
-    body = (f"# FreeFall feedback, {time.strftime('%Y-%m-%d %H:%M')}\n\n{prompt}\n\n---\n\n"
-            f"To act on this yourself: open the FreeFall source folder in a coding agent such as Claude Code and paste\n"
+    body = (f"# Bubbl feedback, {time.strftime('%Y-%m-%d %H:%M')}\n\n{prompt}\n\n---\n\n"
+            f"To act on this yourself: open the Bubbl source folder in a coding agent such as Claude Code and paste\n"
             f"everything above the line. To send it to the project: paste it into a new issue at {ISSUES}\n")
     with open(path, "w", encoding="utf-8") as f:
         f.write(body)
@@ -140,7 +140,7 @@ def clear_pending():
 
 
 def source_steps(settings):
-    """What stands between this PC and a FreeFall that can change itself, in order. Each step is
+    """What stands between this PC and a Bubbl that can change itself, in order. Each step is
     (spoken instruction, page to open or None). Steps already done are left out, so the list is empty
     when everything is in place."""
     steps = []
@@ -278,7 +278,7 @@ def remember(outcome, request, note=""):
         new = not os.path.exists(MEMORY)
         with open(MEMORY, "a", encoding="utf-8") as f:
             if new:
-                f.write("# FreeFall memory\n\nWhat I was asked to change about myself on this PC, and what came of it. Newest last.\n"
+                f.write("# Bubbl memory\n\nWhat I was asked to change about myself on this PC, and what came of it. Newest last.\n"
                         "I read the last lines of this before each new change. It never leaves this PC.\n\n")
             note = " ".join(str(note).split())[:220]
             f.write(f"- {time.strftime('%Y-%m-%d %H:%M')} {outcome}: \"{' '.join(request.split())[:160]}\"" + (f" ({note})" if note else "") + "\n")

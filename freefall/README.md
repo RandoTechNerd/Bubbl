@@ -1,4 +1,4 @@
-# FreeFall internals
+# Bubbl internals
 
 The main README is one folder up. This page is for people who want to drive the lens and bubble
 from their own programs.
@@ -14,7 +14,7 @@ Coordinates are raw screen pixels.
 {"cmd": "focus", "x": 900, "y": 500, "zoom": 3, "color": "#39D353", "label": "Typing"}
 {"cmd": "release"}
 {"cmd": "ping"}
-{"cmd": "splash", "label": "FreeFall"}
+{"cmd": "splash", "label": "Bubbl"}
 {"cmd": "bubble", "text": "", "state": "listening", "ttl": 15}
 {"cmd": "bubble", "text": "click save as", "state": "heard", "ttl": 30}
 {"cmd": "bubble", "hide": true}
@@ -31,7 +31,7 @@ small clear bubble, with `text` it stretches and tints to show it, and it hides 
 seconds so a crashed steerer never leaves it on screen. `panel` opens the bubble menu on `settings` or `faq` (`"close": true` shuts it). `state` is the
 bubble's mood: idle, listening, sound (a light fizz), voice (dark glass with a waveform), heard, working, thinking, happy, sad or yield.
 `level` is the microphone loudness, 0 to 1, sent several times a second while someone is talking; it drives the fizz and the waveform.
-Add `"ripple": true` to a `focus` to send two quick rings across the lens, which FreeFall does on every click.
+Add `"ripple": true` to a `focus` to send two quick rings across the lens, which Bubbl does on every click.
 
 `zoom` is optional; without it the lens picks a zoom that fits the rectangle. `hold` is how many
 seconds the lens stays before it lets go on its own. Every message gets a JSON reply, and a

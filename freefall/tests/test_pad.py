@@ -1,4 +1,4 @@
-"""A small window with named controls, for testing FreeFall without touching real apps.
+"""A small window with named controls, for testing Bubbl without touching real apps.
 Every click and text change is appended to the log file given as the first argument."""
 import sys
 import time
@@ -35,7 +35,7 @@ _icon = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.exists(_icon):
     app.setWindowIcon(QIcon(_icon))
 w = QWidget()
-w.setWindowTitle("FreeFall Test Pad")
+w.setWindowTitle("Bubbl Test Pad")
 w.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
 grid = QGridLayout(w)
 grid.setContentsMargins(24, 24, 24, 24)
@@ -79,7 +79,7 @@ w.resize(520, 370)
 w.move(300, 250)
 w.show()
 try:
-    # Title bar in FreeFall's near-black too (Windows 11; older versions just ignore the colour and go dark).
+    # Title bar in Bubbl's near-black too (Windows 11; older versions just ignore the colour and go dark).
     import ctypes
     hwnd = int(w.winId()); dwm = ctypes.windll.dwmapi
     for attr, value in ((20, 1), (35, 0x000C0806), (36, 0x00F9F3EE)):     # dark mode, caption colour, caption text (colours are BGR)

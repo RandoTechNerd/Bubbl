@@ -1,11 +1,11 @@
-# Builds dist\FreeFall (the app) and dist\FreeFall-Setup.exe (the installer). Run from this folder.
+# Builds dist\Bubbl (the app) and dist\Bubbl-Setup.exe (the installer). Run from this folder.
 # Needs: the .venv from requirements.txt plus  pip install pyinstaller pillow , and NSIS (makensis) on PATH or in $env:MAKENSIS.
 $ErrorActionPreference = "Stop"
 $py = ".venv\Scripts\python.exe"
 New-Item -ItemType Directory -Force build | Out-Null
 & $py ..\magnifier.py --make-icon build\bubble.png
 & $py -c "from PIL import Image; im=Image.open('build/bubble.png').convert('RGBA'); im.save('bubble.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)]); im.resize((256,256), Image.LANCZOS).save('bubble.png')"
-& $py -m PyInstaller --noconfirm --windowed --name FreeFall --icon bubble.ico --paths . --paths .. `
+& $py -m PyInstaller --noconfirm --windowed --name Bubbl --icon bubble.ico --paths . --paths .. `
     --collect-all ctranslate2 --collect-all faster_whisper --collect-all sounddevice --hidden-import comtypes.stream `
     --exclude-module mcp --exclude-module PyInstaller --add-data "bubble.ico;." --add-data "icons;icons" --hidden-import PyQt6.QtSvg --hidden-import pypdf --hidden-import psutil --hidden-import win32clipboard --distpath dist --workpath build app.py
 $nsis = if ($env:MAKENSIS) { $env:MAKENSIS } else { "makensis" }

@@ -7,7 +7,7 @@ import sys
 import time
 
 tint = None      # the colour of the brain in use, (r, g, b): shown when it connects and while it is thinking
-presence = 2     # how visible FreeFall is, 0..4 (the "presence" setting): 0 works out of sight, 4 is front and centre
+presence = 2     # how visible Bubbl is, 0..4 (the "presence" setting): 0 works out of sight, 4 is front and centre
 last_text = ""   # what the bubble was last told to say, and whether that was a step of a job being narrated ("step")
 last_kind = ""
 last_at = 0.0
@@ -31,13 +31,13 @@ def ping():
     return _send({"cmd": "ping"})
 
 
-def splash(label="FreeFall"):
+def splash(label="Bubbl"):
     """A drop hits the screen and a wake races out to the edges."""
     return _send({"cmd": "splash", "label": label})
 
 
 def bubble(text="", state="idle", ttl=15, at=None, avoid=None):
-    """FreeFall's home bubble. No text: a small clear bubble. Text: it stretches and tints dark to show it.
+    """Bubbl's home bubble. No text: a small clear bubble. Text: it stretches and tints dark to show it.
     ttl is seconds until it hides on its own, so a crashed steerer never leaves it on screen."""
     global last_text, last_kind, last_at
     if presence <= 0 and state in ("working", "thinking"):
@@ -75,7 +75,7 @@ def bubble_hide():
 
 
 def panel(page="settings"):
-    """Open FreeFall's bubble menu on "settings" or "faq"."""
+    """Open Bubbl's bubble menu on "settings" or "faq"."""
     return _send({"cmd": "panel", "page": page})
 
 
@@ -108,6 +108,11 @@ def focus(rect=None, x=None, y=None, label="", zoom=None, hold=2.5, color=None, 
     return _send(msg)
 
 
+def zoomcard(rect, label="", ttl=40):
+    """A close-up of part of the screen [left, top, right, bottom] in raw pixels: outlined where it is, shown large and sharp in a card with an X."""
+    return _send({"cmd": "zoomcard", "rect": [int(v) for v in rect], "label": str(label)[:90], "ttl": ttl}, timeout=1.0)
+
+
 def spot(items, ttl=14, dim=0.62):
     """Show, don't do: dim the screen and light up rectangles. items: [{"rect": [l, t, r, b], "text": "a few words", "n": step number or 0}]."""
     return _send({"cmd": "spot", "items": [{"rect": [int(v) for v in i["rect"]], "text": str(i.get("text", "")), "n": int(i.get("n", 0))} for i in items][:8],
@@ -128,6 +133,21 @@ def sketch(op="open", shapes=(), text="", ttl=600):
 def showing():
     """What the big overlay is showing right now: "sketch", "diagram", "spot", "cover" or ""."""
     return (ping() or {}).get("showing", "")
+
+
+def model(kind, dims, label="", hint="", ttl=60, colour=None):
+    """A simple solid turning in a bubble on screen. kind: box, cylinder, cone, sphere, tube. dims in mm: x, y, z or r, h, r2, inner."""
+    msg = {"cmd": "model", "kind": kind, "dims": dims, "label": label, "hint": hint, "ttl": ttl}
+    if colour: msg["colour"] = list(colour)
+    return _send(msg)
+
+
+def frame(rect, hint="", ttl=25, new=False, below=None):
+    """An outline round a box on screen (raw pixels) with a few words outside it and an X on its corner: shown while dictating into it.
+    The answer says whether the X has been pressed ("closed")."""
+    msg = {"cmd": "frame", "rect": [int(v) for v in rect], "hint": hint, "ttl": ttl, "new": bool(new)}
+    if below is not None: msg["below"] = int(below)                 # the bottom of the window: the hint goes under it, off the app's own bars
+    return _send(msg)
 
 
 def spot_clear():

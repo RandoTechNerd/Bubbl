@@ -1,6 +1,6 @@
 """Entry point for the installed app. One exe plays both parts:
-    FreeFall.exe            the voice steerer (starts the lens itself)
-    FreeFall.exe --zoomer   OK Zoomer, the lens and bubble display
+    Bubbl.exe            the voice steerer (starts the lens itself)
+    Bubbl.exe --zoomer   OK Zoomer, the lens and bubble display
 """
 import os
 import sys

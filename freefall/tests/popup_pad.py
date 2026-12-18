@@ -1,4 +1,4 @@
-"""A stand-in app with a pop-up in the way, for testing that FreeFall puts pop-ups aside and says so."""
+"""A stand-in app with a pop-up in the way, for testing that Bubbl puts pop-ups aside and says so."""
 import sys
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -9,7 +9,7 @@ def log(text):
         with open(log_path, "a", encoding="utf-8") as f: f.write(text + "\n")
 
 app = QApplication(sys.argv); QSS = "QWidget{background:#0B0E14;color:#EEF3F9;font-family:'Segoe UI';font-size:11pt} QPushButton{background:#141a26;border:1px solid #2a3550;border-radius:10px;padding:8px 16px}"
-w = QWidget(); w.setWindowTitle("FreeFall Popup Pad"); w.setStyleSheet(QSS); lay = QVBoxLayout(w)
+w = QWidget(); w.setWindowTitle("Bubbl Popup Pad"); w.setStyleSheet(QSS); lay = QVBoxLayout(w)
 save = QPushButton("Save"); save.clicked.connect(lambda: log("CLICK Save")); lay.addWidget(QLabel("A window with something in the way")); lay.addWidget(save)
 w.resize(520, 300); w.move(340, 320); w.show()
 d = QDialog(w); d.setWindowTitle("What's new"); d.setStyleSheet(QSS); d.setModal(True); dl = QVBoxLayout(d); dl.addWidget(QLabel("Version 9 is here. Install it now?"))

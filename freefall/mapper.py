@@ -164,9 +164,15 @@ def survey(hwnd, out_dir, halt=lambda: False, say=lambda text: None, depth=2, li
     walk([], 0)
     for s in screens:
         s.pop("_kinds", None)
+    return write(title, screens, out_dir), len(screens)
+
+
+def write(title, screens, out_dir, how="from the app's own controls"):
+    """The write-up of a walk: map.json, map.md and, when Word documents can be made here, map.docx with every picture in it.
+    Returns the path to map.md."""
     with open(os.path.join(out_dir, "map.json"), "w", encoding="utf-8") as f:
         json.dump({"app": title, "when": time.strftime("%Y-%m-%d %H:%M"), "screens": screens}, f, indent=2)
-    lines = [f"# Map of {title}", "", f"Made {time.strftime('%Y-%m-%d %H:%M')} by FreeFall. {len(screens)} screens. Pictures are in this folder.", ""]
+    lines = [f"# Map of {title}", "", f"Made {time.strftime('%Y-%m-%d %H:%M')} by Bubbl, {how}. {len(screens)} screens. Pictures are in this folder.", ""]
     first = screens[0] if screens else {}
     if first.get("tiles"):
         lines += ["## Tiles, in order", ""] + [f"{n}. {t}" for n, t in enumerate(first["tiles"], 1)] + [""]
@@ -188,4 +194,37 @@ def survey(hwnd, out_dir, halt=lambda: False, say=lambda text: None, depth=2, li
     path = os.path.join(out_dir, "map.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-    return path, len(screens)
+    try:
+        write_docx(title, screens, out_dir, how)
+    except Exception as e:
+        print(f"   (no Word document: {e})")
+    return path
+
+
+def write_docx(title, screens, out_dir, how=""):
+    """The same map as a Word document: one heading a screen, its picture, its tabs and its columns in order."""
+    import docx
+    from docx.shared import Inches
+    doc = docx.Document(); doc.add_heading(f"Map of {title}", 0)
+    doc.add_paragraph(f"Made {time.strftime('%Y-%m-%d %H:%M')} by Bubbl{', ' + how if how else ''}. {len(screens)} screens.")
+    first = screens[0] if screens else {}
+    if first.get("tiles"):
+        doc.add_heading("Tiles and menus, in order", 1)
+        for t in first["tiles"]: doc.add_paragraph(t, style="List Number")
+    doc.add_heading("Every screen", 1)
+    for s in screens:
+        doc.add_heading(" > ".join(s["path"]) or "Start", 2)
+        pic = os.path.join(out_dir, s.get("picture") or "")
+        if s.get("picture") and os.path.exists(pic):
+            doc.add_picture(pic, width=Inches(6.3))
+        if s.get("tabs"):
+            doc.add_paragraph("Tabs, in order: " + ", ".join(s["tabs"]))
+        for n, cols in enumerate(s.get("columns") or [], 1):
+            doc.add_paragraph("Columns" + (f" (table {n})" if len(s["columns"]) > 1 else "") + ", left to right:")
+            table = doc.add_table(rows=1, cols=2); table.style = "Light Grid Accent 1"; table.rows[0].cells[0].text = "#"; table.rows[0].cells[1].text = "Column"
+            for k, c in enumerate(cols, 1):
+                row = table.add_row().cells; row[0].text = str(k); row[1].text = c
+        if s.get("entries"):
+            doc.add_paragraph("List or tree entries: " + ", ".join(s["entries"][:40]))
+    path = os.path.join(out_dir, "map.docx"); doc.save(path)
+    return path

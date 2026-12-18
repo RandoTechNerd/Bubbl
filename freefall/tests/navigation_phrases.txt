@@ -1,0 +1,80 @@
+# Requests about getting round the PC and typing, checked with nothing carried out (tests/route_check.py)
+# Windows
+switch to Chrome
+go back to Notepad
+bring up File Explorer
+close Notepad
+close all the Chrome windows
+minimize this
+restore that window
+make this window bigger
+put Chrome on the right and Notepad on the left
+show me all my windows
+go to the last window
+open the start menu
+lock the computer
+# Inside an app
+go back
+go forward
+next tab
+close this tab
+open a new tab
+go to the top
+go to the bottom
+page down
+page down three times
+scroll up a little
+scroll down slowly
+select all and copy it
+paste it
+undo that
+undo that three times
+save this
+save as
+print this
+find hello on this page
+zoom in
+zoom out
+reset the zoom
+press tab
+press tab three times
+press enter
+hit escape
+right click
+double click
+click
+# Typing
+type hello world
+type my email address
+new line
+new paragraph
+delete that word
+delete the last word
+delete everything
+select the last sentence
+dictate
+start dictating
+I want to type something
+stop dictating
+# Files and places
+open my downloads
+open documents
+go to the desktop folder
+open the shader presentation
+find my resume
+open the most recent download
+show me recent files
+open the recycle bin
+# Settings and system
+open sound settings
+open bluetooth settings
+open wifi settings
+turn the volume down
+mute
+what time is it
+what's the date today
+how much battery is left
+take a screenshot
+open the snipping tool
+open the calculator
+open task manager

@@ -1,0 +1,51 @@
+# Requests that failed in real use (2026-12-16 recordings). Run: route_check.py tests\live_misses.txt
+open Claude
+open the Claude application for me
+open the Claude website
+go to claude.ai
+go to the Claude website
+switch to Claude
+go to Notepad
+open Teams
+open ChatGPT
+open YouTube
+go to randotechnerd.com
+can you open up a notepad for me so that I can dictate into it?
+open a new notepad so that I can start dictating and talking into it.
+Can you please go to randotechner.com?
+go to github.com forward slash rando technerd forward slash freefall
+let's go to the Rando Tech Nerd YouTube
+go to YouTube
+switch to Notepad
+Please bring up a window for me, just like a uh a freefall window, and show me a image of a cone.
+please show me the shape of a cone.
+draw me a cone.
+Can you draw me a octahedron?
+can you draw me a box?
+draw me a star
+close your window that has a box in it.
+close the drawing.
+show me a diagram of how a cone is made
+close the brepcode window
+can you um open a new tab so I can dictate into it in Notepad?
+open notepad and dictate a new note.
+can you tell me a little bit about like what you can do?
+what can you do
+tell Claude to update the readme
+just continue scrolling all the way down so I can continue to read it.
+can you scroll down so I can read what's on the page?
+can you open up this PowerPoint into slideshow mode?
+Okay, I don't like this slide. Can you exit presentation mode and delete this slide?
+Slideshow. Sorry. Please close PowerPoint presentation and save it.
+will you close Nopad?
+open brep code and make a three-dimensional musical note.
+open brep code
+in brepcode make a phone stand
+In BREPcode, can you make a hook for my yoga mat?
+can you magnify um the first paragraph of the README?
+zoom in on the first line
+highlight the second paragraph
+can you open mouse jiggler mode and just like keep jiggling the mouse for the next two hours?
+keep my Teams green for 45 minutes
+turn on eye scrolling
+stop eye scrolling

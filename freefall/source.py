@@ -216,7 +216,7 @@ def read_file(path, limit=LIMIT):
     return text
 
 
-# ---------------------------------------------------------------- the one call the rest of FreeFall uses
+# ---------------------------------------------------------------- the one call the rest of Bubbl uses
 
 def behind(hwnd, limit=LIMIT):
     """What the window is showing, read from the source: {"kind", "where", "text"} or None.

@@ -5,24 +5,24 @@ ignored, a second instruction given while it is busy is queued, and goodbye ends
 Needs OK Zoomer reachable and drives the test pad, like the live part of run_tests.py."""
 import os, queue, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, ROOT); os.chdir(ROOT)
-os.environ["FREEFALL_INSTANCE"] = ".test"      # so it can run beside an installed FreeFall
+os.environ["FREEFALL_INSTANCE"] = ".test"      # so it can run beside an installed Bubbl
 import freefall, voice
 
 SCRIPT = [  # (seconds to wait first, what is "heard")
     (1.0, "did you see the game last night"),                 # no wake phrase: ignored
-    (0.5, "Hey FreeFall, click save as in the"),              # trails off...
+    (0.5, "Hey Bubbl, click save as in the"),              # trails off...
     (1.5, "test pad"),                                        # ...and is finished here
     (0.3, "and then click export in the test pad"),           # said while it is still working: queued
     (7.0, "click dark mode in the test pad"),                 # follow-up window: no wake phrase needed
     (4.0, "what a nice day"),                                 # chatter in the follow-up window: ignored
     (0.5, "is that the time"),
-    (1.0, "Hey FreeFall, I want to type something into the test pad"),            # dictation: from here every phrase is typed, no wake phrase
+    (1.0, "Hey Bubbl, I want to type something into the test pad"),            # dictation: from here every phrase is typed, no wake phrase
     (3.5, "hello from dictation"),
     (1.5, "this part is wrong"),
     (1.5, "scratch that"),                                    # takes the last phrase back out
     (2.5, "And one more line. Send it."),                      # the last sentence is an instruction: the words go in, then it sends
     (1.5, "click cancel in the test pad"),                    # and commands work again
-    (5.0, "Hey FreeFall, goodbye"),
+    (5.0, "Hey Bubbl, goodbye"),
 ]
 
 class FakeListener:

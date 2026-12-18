@@ -3,6 +3,7 @@
 Everything runs on this PC. Nothing is recorded to disk and no audio leaves the machine.
 """
 import ctypes
+import ctypes.wintypes
 import queue
 import re
 import threading
@@ -13,13 +14,16 @@ import numpy as np
 RATE = 16000
 FRAME = 480  # 30 ms
 
-# "Hey FreeFall" / "OK FreeFall", plus the ways speech recognition tends to spell it.
-WAKE = re.compile(r"^\W*(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*"
-                  r"(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full|free[\s-]?foal|three[\s-]?fall|freefold|pre[\s-]?fall)\b[\s,.!?:]*",
-                  re.I)
-# The name on its own ("FreeFall, dim my screen"). Only counts once the full phrase has been said in this run, so a room
-# that happens to mention free fall cannot start it.
-NAME = re.compile(r"^\W*(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full|free[\s-]?foal|three[\s-]?fall|freefold|pre[\s-]?fall)\b(?!\W*(?:settings?|faq|menu|help|setup)\b)[\s,.!?:]*", re.I)
+# "Hey Bubbl" (Bubbl was FreeFall until 2026-12-17: "Hey FreeFall" / "OK FreeFall" still work), plus the ways speech
+# recognition tends to spell them. No "OK Bubbl": "OK ..." is how Google's assistant is woken, and a Google speaker
+# in the room should never hear something close to its own phrase.
+_BUBBL = r"(?:bubbl|bubble|bubbles|bubbel|bobble|bubba|buble|bubl)"
+_FF = (r"(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full?|free[\s-]?foal|free[\s-]?fault|three[\s-]?f(?:all|ull)|tree[\s-]?fall|cree[\s-]?fall?"
+       r"|freefold|pre[\s-]?fall)")
+WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
+# The name on its own ("Bubbl, dim my screen"). Only counts once the full phrase has been said in this run, so a room
+# that happens to mention a bubble cannot start it.
+NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
 STOP = re.compile(r"^\W*(?:stop|cancel|abort|never ?mind|hold on|wait)\b", re.I)
 # A sentence that stops on one of these is not finished: wait for the rest instead of acting on half of it.
 UNFINISHED = re.compile(r"(?:\b(?:and|then|to|into|in|on|the|a|an|my|with|for|of|type|click|press|open|say|that|also|plus)|,)\W*$", re.I)
@@ -31,20 +35,30 @@ YES = re.compile(r"^\W*(?:yes|yeah|yep|yup|confirm|do it|go ahead|sure|okay|ok)\
 
 
 def strip_wake(text, name=False):
-    """('click save', True) for 'Hey FreeFall, click Save.'; (text, False) when the wake phrase is missing.
-    With name=True, 'FreeFall, click Save' counts as well."""
+    """('click save', True) for 'Hey Bubbl, click Save.'; (text, False) when the wake phrase is missing.
+    With name=True, 'Bubbl, click Save' counts as well."""
     m = WAKE.match(text) or (NAME.match(text) if name else None)
     if not m:
         return text.strip(), False
     return text[m.end():].strip(), True
 
 
-# Words the recogniser makes up over silence at the end of a sentence. They are never something someone said to FreeFall.
+# Words the recogniser makes up over silence at the end of a sentence. They are never something someone said to Bubbl.
 MADE_UP = re.compile(r"(?:\s*(?:we'?ll see you [^.!?]{0,40}|i'?ll see you (?:next|in the next)[^.!?]{0,30}|thanks?(?: you)?(?: so much)? for watching[^.!?]*"
                      r"|(?:please )?(?:like and )?subscribe[^.!?]*|see you next time)[.!?]*\s*$)|(?:(?<=[.!?])\s+(?:you|people|bye|okay|so)[.!?]*\s*$)|(?:(?:\s*\.){2,}\s*$)", re.I)
 
 
 STRAY = re.compile(r"(?<=[.!?])\s+[a-z][a-z' ]{0,12}[.!?]*$")      # a few lower-case words tacked on after the sentence ended ("... into Claude. a lot")
+
+
+def engine_wanted():
+    """"parakeet" (the default) or "whisper", from Bubbl's settings (speech_engine)."""
+    import json, os
+    try:
+        path = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json")
+        return str(json.load(open(path, encoding="utf-8")).get("speech_engine", "parakeet")).lower()
+    except Exception:
+        return "parakeet"
 
 
 def tidy(text):
@@ -57,21 +71,43 @@ class Whisper:
     def __init__(self, size="base.en"):
         from faster_whisper import WhisperModel
         self.model = WhisperModel(size, device="cpu", compute_type="int8")
-        self.prompt = "Hey FreeFall, type into Claude. OK FreeFall, click Save."     # what it expects to hear; the app names on screen are added as they change
+        self.prompt = "Hey Bubbl, type into Claude. Hey Bubbl, click Save."     # what it expects to hear; the app names on screen are added as they change
         self.detail = False        # True: also keep each word with its timing and how sure the model was
         self.last = {}
         self.lock = threading.Lock()     # one transcription at a time: the live preview must never hold up the real one for long
         # A second, much smaller model just for the words shown while you are still talking: three times quicker, a little
-        # less exact. What FreeFall acts on always comes from the main model. Loaded in the background (it is fetched once,
+        # less exact. What Bubbl acts on always comes from the main model. Loaded in the background (it is fetched once,
         # about 75 MB); until it is ready, or if it cannot be had, the main model does both jobs.
         self.fast = None; self.fast_lock = threading.Lock()
         # And a third, larger one for when the words themselves matter: text being dictated, or a request about to go to an AI.
         # About three times slower than the main model and noticeably more exact. Fetched once (about 460 MB), in the background.
         self.best = None; self.best_lock = threading.Lock()
+        # NVIDIA's Parakeet (open, CC-BY-4.0): in a test on 60 real requests it heard as well as small.en in a third of the time
+        # base.en takes. Once it is loaded it does the real listening; Whisper keeps the live preview, and takes over again if
+        # Parakeet cannot be had (fetched once, about 650 MB, in the background). Set speech_engine to "whisper" to turn it off.
+        self.para = None; self.para_lock = threading.Lock()
+        self.engine = "whisper " + size
         if size != "tiny.en":
             threading.Thread(target=self._load_fast, daemon=True).start()
-        if size in ("base.en", "tiny.en"):
+        if size in ("base.en", "tiny.en") and engine_wanted() == "parakeet":
+            threading.Thread(target=self._load_para, daemon=True).start()
+        elif size in ("base.en", "tiny.en"):
             threading.Thread(target=self._load_best, daemon=True).start()
+
+    def _load_para(self):
+        try:
+            import onnx_asr
+            model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", quantization="int8")
+            model.recognize(np.zeros(16000, dtype="float32"), sample_rate=16000)     # first run is slow: get it out of the way
+            self.para = model; self.engine = "parakeet"
+            print("   speech: Parakeet loaded")
+        except Exception as e:
+            print(f"   speech: Parakeet not available ({type(e).__name__}: {e}); staying with Whisper")
+            self._load_best()
+
+    def _para(self, audio):
+        with self.para_lock:
+            return (self.para.recognize(np.asarray(audio, dtype="float32"), sample_rate=16000) or "").strip()
 
     def _load_best(self):
         try:
@@ -96,8 +132,16 @@ class Whisper:
         except Exception:
             self.fast = None
 
-    def quick(self, audio):
-        """A fast first guess at what is being said, for showing while the person is still talking. None if busy."""
+    def quick(self, audio, exact=False):
+        """A fast first guess at what is being said, for showing while the person is still talking. None if busy.
+        exact=True: the guess may be acted on (the early finish), so use Parakeet when it is there: quick and exact."""
+        if exact and self.para is not None:
+            if not self.para_lock.acquire(blocking=False):
+                return None
+            try:
+                return tidy((self.para.recognize(np.asarray(audio, dtype="float32"), sample_rate=16000) or "").strip())
+            finally:
+                self.para_lock.release()
         model, lock = (self.fast, self.fast_lock) if self.fast is not None else (self.model, self.lock)
         if not lock.acquire(blocking=False):
             return None
@@ -109,6 +153,13 @@ class Whisper:
             lock.release()
 
     def transcribe(self, audio):
+        if self.para is not None:
+            try:
+                text = self._para(audio)
+                self.last = {"words": [], "no_speech": None, "engine": "parakeet"} if self.detail else {}
+                return tidy(text)
+            except Exception:
+                pass                                   # fall through to Whisper for this one
         with self.lock:
             return tidy(self._transcribe(audio))
 
@@ -138,6 +189,9 @@ class Listener(threading.Thread):
         self.on_voice = None          # called with True when sound starts, "voice" once it has gone on long enough to be speech, False when it stops
         self.on_level = None          # called with the loudness, 0..1, several times a second while sound is coming in
         self.on_partial = None        # called with the words so far, while the person is still talking
+        self.complete = None          # called with the words so far at the first short pause: True when they already make a whole request
+                                      # Bubbl knows how to do, so it acts after a third of a second of quiet instead of the full patience
+        self.early = 0                # how many utterances were ended early that way
         self.talking = False          # True from the moment sound starts until that utterance has been turned into words
         self.off = threading.Event()  # set: the microphone is closed and nothing is heard (mute, with "stop listening completely" on)
         self.sounds = {}              # the last few things heard, with their sound, so one can be listened to again more carefully
@@ -149,7 +203,7 @@ class Listener(threading.Thread):
         self.heard = queue.Queue()
         self.busy = threading.Event()
         self.stop = threading.Event()
-        self.muted = threading.Event()  # set while FreeFall itself is speaking
+        self.muted = threading.Event()  # set while Bubbl itself is speaking
         self.lost = False             # True while the microphone cannot be opened or has gone quiet; it keeps trying
         self.problem = ""             # why, in the system's words
         self.reopened = 0             # how many times the microphone has been opened again
@@ -170,7 +224,7 @@ class Listener(threading.Thread):
                 self._listen()
             except Exception as e:
                 # The microphone went away (unplugged, a headset switched off, the PC woke from sleep). Without this the
-                # thread would end and FreeFall would sit there deaf. Say so once, then keep trying until one is back.
+                # thread would end and Bubbl would sit there deaf. Say so once, then keep trying until one is back.
                 self.problem = f"{type(e).__name__}: {e}"
                 if not self.lost:
                     print(f"   (microphone lost: {self.problem}; trying again)")
@@ -190,6 +244,7 @@ class Listener(threading.Thread):
         import sounddevice as sd
         with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio, device=getattr(self, "device", None)):
             floor, pre, buf, voiced, quiet, talking = 0.004, [], [], 0, 0, False
+            checked, known = False, None
             silent = 0
             while True:
                 try:
@@ -229,7 +284,19 @@ class Listener(threading.Thread):
                     continue
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
-                if loud: spoke = time.monotonic()
+                if loud: spoke = time.monotonic(); checked = False
+                if (self.ptt_vk is None and self.complete is not None and quiet == 12 and quiet < end_after and not checked
+                        and hasattr(self.whisper, "quick") and len(buf) >= 20):
+                    checked = True                                       # once per pause: a quick listen to everything said so far
+                    try:
+                        try:
+                            guess = self.whisper.quick(np.concatenate(buf[:len(buf) - 8]), exact=True)
+                        except TypeError:
+                            guess = self.whisper.quick(np.concatenate(buf[:len(buf) - 8]))     # a stand-in recogniser (tests)
+                        if guess and self.complete(guess):
+                            quiet = end_after; self.early += 1; known = guess      # a whole, known request: no need to wait out the pause
+                    except Exception:
+                        pass
                 if len(buf) % 2 == 0 and self.on_level:
                     self.on_level(min(1.0, (rms / 0.09) ** 0.6))
                 if len(buf) == 22 and quiet < 4 and self.on_voice:      # about a third of a second of it, still going: a voice, not a cough or a door
@@ -254,7 +321,9 @@ class Listener(threading.Thread):
                     talking, voiced, pre = False, 0, []
                     keep = len(buf) - max(0, quiet - 9)          # drop the silence that ended it (all but a quarter second): quicker, and
                     audio = np.concatenate(buf[:keep]) if keep >= 12 else None   # silence is where the recogniser makes words up
-                    text = self.whisper.transcribe(audio) if audio is not None else ""
+                    # A request already understood from the quick listen is taken as heard: the full listen would only say it again, half a second later.
+                    text = known or (self.whisper.transcribe(audio) if audio is not None else "")
+                    known = None
                     self.talking = False
                     if self.on_voice: self.on_voice(False)
                     if self.on_utterance and audio is not None:
@@ -283,26 +352,177 @@ class Listener(threading.Thread):
             return None
 
 
+import os as _os
+
+VOICE_DIR = _os.path.join(_os.environ.get("APPDATA") or _os.path.expanduser("~"), "Bubbl", "voices")
+KOKORO_FILES = {"kokoro-v1.0.int8.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx",
+                "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"}
+# The optional voices. Each is an original blend of Kokoro's open voices (Apache 2.0, runs on this PC), with a Windows voice
+# tuned the same way (pitch and pace) to stand in until the natural voices are fetched.
+VOICES = {
+    "deep": {"blend": {"am_onyx": 0.6, "am_michael": 0.4}, "speed": 0.88, "sapi": ("David", -7, -2), "sample": "Hello. I'm the deep narrator voice. Slow, low, and in no hurry at all."},
+    "warm": {"blend": {"af_heart": 0.6, "af_nicole": 0.4}, "speed": 0.95, "sapi": ("Zira", -2, -1), "sample": "Hi, it's me. I'll be right here whenever you need something."},
+    "bright": {"blend": {"af_bella": 0.7, "af_sky": 0.3}, "speed": 1.05, "sapi": ("Zira", 3, 1), "sample": "Hey! Bright helper here. Tell me what to do and I'm on it."},
+    "storyteller": {"blend": {"bm_george": 0.7, "bm_fable": 0.3}, "speed": 0.94, "sapi": ("David", -3, -1), "sample": "Good evening. Shall we begin? I'll read it out, nice and steady."},
+    "gentle": {"blend": {"bf_emma": 0.7, "bf_isabella": 0.3}, "speed": 0.96, "sapi": ("Zira", 0, -1), "sample": "Hello there. I'm the gentle guide. We'll take it one step at a time."},
+}
+
+
+def _xml(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def chosen_voice():
+    try:
+        import json
+        with open(_os.path.join(_os.path.dirname(VOICE_DIR), "settings.json"), encoding="utf-8") as f:
+            v = json.load(f).get("voice", "windows")
+        return v if v in VOICES else "windows"
+    except Exception:
+        return "windows"
+
+
+def natural_ready():
+    """True when the natural voices can speak here: the kokoro-onnx library and both model files."""
+    try:
+        import kokoro_onnx  # noqa: F401
+    except Exception:
+        return False
+    return all(_os.path.exists(_os.path.join(VOICE_DIR, n)) and _os.path.getsize(_os.path.join(VOICE_DIR, n)) > 1_000_000 for n in KOKORO_FILES)
+
+
+def fetch_natural(progress=lambda text: None):
+    """Fetch the natural voice files once (about 115 MB) from the kokoro-onnx releases on GitHub. True when they are there."""
+    import urllib.request
+    _os.makedirs(VOICE_DIR, exist_ok=True)
+    for name, url in KOKORO_FILES.items():
+        dest = _os.path.join(VOICE_DIR, name)
+        if _os.path.exists(dest) and _os.path.getsize(dest) > 1_000_000:
+            continue
+        progress(f"Fetching the natural voices ({name})...")
+        try:
+            urllib.request.urlretrieve(url, dest + ".part"); _os.replace(dest + ".part", dest)
+        except Exception as e:
+            print(f"   (voices: could not fetch {name}: {type(e).__name__})"); return False
+    return True
+
+
 class Mouth:
-    """Windows' built-in speech (SAPI). The listener is muted while it talks so it can't hear itself."""
+    """Spoken replies. Windows' built-in speech (SAPI) unless a natural voice is chosen in Settings and ready. The listener is
+    muted while it talks so it can't hear itself."""
 
     def __init__(self, listener=None):
         self.listener = listener
         self.voice = None
+        self._kokoro = None; self._fetching = False
         try:
             import comtypes.client
             self.voice = comtypes.client.CreateObject("SAPI.SpVoice")
             self.voice.Rate = 2
+            self._default_token = self.voice.Voice
         except Exception:
             pass
 
+    stopped = False      # set by "stop reading" (or anything else that wants the talking to end now)
+
+    def hush(self):
+        self.stopped = True
+        try:
+            self.voice.Speak("", 2)
+        except Exception:
+            pass
+        try:
+            import sounddevice as sd
+            sd.stop()
+        except Exception:
+            pass
+
+    def _sapi_for(self, vid):
+        """Pick the Windows voice for a preset, and say how to speak: (xml prefix, xml suffix)."""
+        if vid not in VOICES or not self.voice:
+            try:
+                if getattr(self, "_default_token", None) is not None: self.voice.Voice = self._default_token
+            except Exception:
+                pass
+            return "", ""
+        name, pitch, rate = VOICES[vid]["sapi"]
+        try:
+            for tok in self.voice.GetVoices():
+                if name.lower() in tok.GetDescription().lower():
+                    self.voice.Voice = tok; break
+        except Exception:
+            pass
+        return f'<pitch absmiddle="{pitch}"><rate absspeed="{rate}">', "</rate></pitch>"
+
+    def _natural(self):
+        if self._kokoro is None and natural_ready():
+            try:
+                from kokoro_onnx import Kokoro
+                self._kokoro = Kokoro(_os.path.join(VOICE_DIR, "kokoro-v1.0.int8.onnx"), _os.path.join(VOICE_DIR, "voices-v1.0.bin"))
+            except Exception as e:
+                print(f"   (voices: {type(e).__name__}: {e})"); self._kokoro = False
+        return self._kokoro or None
+
+    def _speak_natural(self, text, vid):
+        """Speak with the natural voice: made a sentence or two at a time so it starts quickly; Escape, a mouse move or stop ends it."""
+        import sounddevice as sd
+        k = self._natural(); cfg = VOICES[vid]
+        style = sum(w * k.get_voice_style(n) for n, w in cfg["blend"].items())
+        pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); x0, y0 = pt.x, pt.y
+        for chunk in re.findall(r"[^.!?]+[.!?]*", text) or [text]:
+            if not chunk.strip():
+                continue
+            audio, rate = k.create(chunk.strip(), voice=style, speed=cfg["speed"], lang="en-gb" if vid in ("storyteller", "gentle") else "en-us")
+            sd.play(audio, rate); end = time.monotonic() + len(audio) / rate
+            while time.monotonic() < end:
+                time.sleep(0.05); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+                if ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000 or abs(pt.x - x0) + abs(pt.y - y0) > 60 or self.stopped:
+                    sd.stop(); self.stopped = False; return
+        sd.wait()
+
+    def get_ready(self, progress=lambda text: None):
+        """Fetch the natural voices if a natural one is chosen and they are not here yet (once, in the background)."""
+        if chosen_voice() == "windows" or natural_ready() or self._fetching:
+            return
+        try:
+            import kokoro_onnx  # noqa: F401
+        except Exception:
+            return                                            # no library: the tuned Windows voice speaks instead
+        self._fetching = True
+        def go():
+            try: fetch_natural(progress)
+            finally: self._fetching = False
+        threading.Thread(target=go, daemon=True).start()
+
+    def sample(self):
+        """Settings > Hear it: a line in the chosen voice."""
+        vid = chosen_voice()
+        self.get_ready()
+        self.say(VOICES[vid]["sample"] if vid in VOICES else "Hello. This is the Windows voice, built in.")
+
     def say(self, text):
-        if not self.voice or not text:
+        if not text or (not self.voice and not natural_ready()):
             return
         if self.listener:
             self.listener.muted.set()
         try:
-            self.voice.Speak(text, 0)
+            vid = chosen_voice()
+            if vid in VOICES and self._natural():
+                try:
+                    self._speak_natural(text, vid); return
+                except Exception as e:
+                    print(f"   (natural voice failed, Windows voice instead: {type(e).__name__}: {e})")
+            if not self.voice:
+                return
+            pre, post = self._sapi_for(vid)
+            # Spoken in the background and watched: pressing Escape or moving the mouse stops it at once, so reading a long
+            # page aloud never holds the PC hostage. (The microphone is closed while it speaks, so it cannot hear itself.)
+            self.voice.Speak(pre + _xml(text) + post if pre else text, 1 | (8 if pre else 0))       # 8 = the text is SAPI XML
+            pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); x0, y0 = pt.x, pt.y
+            while not self.voice.WaitUntilDone(80):
+                ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+                if ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000 or abs(pt.x - x0) + abs(pt.y - y0) > 60 or self.stopped:
+                    self.voice.Speak("", 2); self.stopped = False; break       # purge: stop talking now
         finally:
             if self.listener:
                 time.sleep(0.15)

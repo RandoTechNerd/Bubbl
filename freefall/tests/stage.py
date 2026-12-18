@@ -1,4 +1,4 @@
-"""A plain dark backdrop that covers the screen, so demo screenshots show only FreeFall and the test pad."""
+"""A plain dark backdrop that covers the screen, so demo screenshots show only Bubbl and the test pad."""
 import sys
 
 from PyQt6.QtCore import Qt
@@ -16,6 +16,6 @@ class Stage(QWidget):
 
 
 app = QApplication(sys.argv)
-w = Stage(); w.setWindowTitle("FreeFall Stage"); w.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+w = Stage(); w.setWindowTitle("Bubbl Stage"); w.setWindowFlag(Qt.WindowType.FramelessWindowHint)
 w.showFullScreen()
 sys.exit(app.exec())

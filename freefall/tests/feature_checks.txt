@@ -1,0 +1,86 @@
+# The features added 2026-12-17: sticky notes, screenshot folder, window spots, screen notes and arrows, Visio, reading pace,
+# BREPcode models in a bubble. Run: route_check.py tests\feature_checks.txt   (exit code 1 if one fails)
+# BREPcode bubble lines need the BREPcode source folder and Node on this PC; elsewhere they go to the app or the website.
+
+# sticky notes (Bubbl's own; plain "open Sticky Notes" stays the Windows app)
+make a sticky note that says call Dana about the hinge prints => sticky note: call dana
+note to self buy clear PETG => sticky note: buy clear petg
+show my sticky notes => (sticky notes:
+pull up my post-its => (sticky notes:
+hide my sticky notes => put away
+open Sticky Notes => !(sticky notes:
+delete sticky note 2 => remove sticky
+clear all my sticky notes => clear
+
+# screenshot folder
+open my screenshots folder => (screenshot folder)
+take a screenshot => screenshots
+
+# windows in set places
+[Notepad - notes.txt] move this window to the top left corner => window spot: top left
+[Notepad - notes.txt] put it on the right third => window spot: right third
+[Notepad - notes.txt] snap this to the left two thirds of the screen => window spot: left two thirds
+[Notepad - notes.txt] remember this spot as writing => window spot saved: writing
+[Notepad - notes.txt] save my layout as work => layout work
+move the mouse to the top right corner => !window spot
+move the file to Documents => !window spot
+
+# screen notes and arrows
+label the people on my webcam as Dana and Sam => label faces: ['dana', 'sam']
+label the people on the screen => label faces: numbered
+write remember the tolerance on the screen => screen note at
+clear the labels => annotations cleared
+[Settings - Gmail] explain this screen with labels => explain the screen with labels
+
+# Visio
+make a visio diagram of this page => visio: this page
+save that as a visio diagram => (visio:
+make me a flowchart of the checkout steps in visio => visio: the checkout steps
+
+# reading pace
+scroll slowly so I can read => reading pace
+faster => !reading pace: stopped
+
+# BREPcode in a bubble (catalogue, links, looks)
+make me a phone stand => brepcode bubble: family phone-stand
+show me the jet engine => brepcode bubble: link jet-engine
+can you show me brepcode.com/m/hinged-coat-hook => brepcode bubble: link hinged-coat-hook
+show me the printmotor => brepcode bubble: link printmotor
+build a bird feeder => brepcode bubble: family bird-feeder
+make the text bigger => !brepcode bubble
+make a new folder => !brepcode bubble
+make a phone stand in brepcode => !brepcode bubble
+what brepcode models can you show => brepcode linked models
+
+# My clips: Bubbl's own clipboard (added 2026-12-17 evening). Plain copy / paste / "open the clipboard" stay Windows'.
+clip this => (clip the selection)
+grab the selected text => (clip the selection)
+copy this to my clips => (clip the selection)
+save that to my bubbl clipboard => (clip the selection)
+clip the screen => (clip the screen)
+clip this window => (clip the window)
+take a screenshot to my clips => (clip the screen)
+paste clip 2 => (paste
+paste the last clip => (paste
+paste the second clip here => (paste
+paste the clip about invoices => (paste
+paste my last screenshot => (paste
+copy clip 3 => to the Windows clipboard
+show my clips => (clip shelf
+hide my clips => (clip shelf put away)
+read my clips => (reading
+read clip 1 => (read clip
+delete clip 4 => (delete clip
+pin clip 2 => (pin clip
+clear my clips => (clear
+keep everything I copy => (keep every copy: on)
+stop keeping what I copy => (keep every copy: off)
+copy this => !(clip the selection)
+copy that => !(clip
+paste => !(paste clip
+paste it here => !(paste clip
+open the clipboard => !(clip shelf
+open clipboard history => !(clip shelf
+copy this to the clipboard => !(clip the selection)
+take a screenshot => !(clip the screen)
+clear the clipboard => !(clear

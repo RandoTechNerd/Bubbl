@@ -1,4 +1,4 @@
-"""FreeFall test run. Part 1 needs nothing but Python. Part 2 drives the real thing against the
+"""Bubbl test run. Part 1 needs nothing but Python. Part 2 drives the real thing against the
 test pad: it starts OK Zoomer and a small test window, moves the mouse and types for about a minute.
 
     python tests/run_tests.py            everything
@@ -239,12 +239,12 @@ def unit_talk():
     selfedit.remember("kept", "make the   bubble bigger", "I made the bubble bigger.\nFiles: magnifier.py"); selfedit.remember("undone", "undo your last change")
     mem = selfedit.recall()
     check("memory: every request and its outcome is written down and handed to the next change", len(mem) == 2 and 'kept: "make the bubble bigger" (I made the bubble bigger. Files: magnifier.py)' in mem[0]
-          and "undone" in mem[1] and "make the bubble bigger" in selfedit.build_prompt("and smaller again") and open(selfedit.MEMORY, encoding="utf-8").read().startswith("# FreeFall memory"))
+          and "undone" in mem[1] and "make the bubble bigger" in selfedit.build_prompt("and smaller again") and open(selfedit.MEMORY, encoding="utf-8").read().startswith("# Bubbl memory"))
     selfedit.MEMORY = keep
     check("memory: the harness notes ship with the source and the agent is told to read and add to them", os.path.exists(selfedit.HARNESS) and "## Lessons" in open(selfedit.HARNESS, encoding="utf-8").read()
           and "HARNESS.md" in selfedit.RULES and "\u2014" not in open(selfedit.HARNESS, encoding="utf-8").read())
     check("feedback: nothing is missing here, so there are no setup steps left", selfedit.agent({"self_edit_cmd": ["x"]}) == "custom" and all(isinstance(t, str) and (u is None or u.startswith("https://")) for t, u in selfedit.source_steps({})))
-    check("feedback: the walk-through only takes a plain answer", [freefall.normalize(freefall.voice_words(t)).lower() for t in ("Next.", "Hey FreeFall, next.", "Okay, done.")] == ["next", "next", "done"])
+    check("feedback: the walk-through only takes a plain answer", [freefall.normalize(freefall.voice_words(t)).lower() for t in ("Next.", "Hey Bubbl, next.", "Okay, done.")] == ["next", "next", "done"])
     tut = lambda t: ("show" if freefall.NO_CLICK.search(t) else "do") if freefall.TUTOR.search(t) else None
     check("tutor mode: 'show me how' does it by default, and only shows when told not to click", (tut("show me how to export this"), tut("walk me through saving a copy"), tut("how do i change the font"),
           tut("show me how to export but don't click anything"), tut("show me how to export without clicking"), tut("just show me how to do it, I'll do it myself"), tut("click save"), tut("show me what is on this page"))
@@ -265,11 +265,97 @@ def unit_talk():
           == ("W", "angle", "deviceT", "backH", None) and freefall.OUR_BREP_VIEW.match("front view").group(1) == "front" and bool(freefall.OUR_BREP_FIT.match("fit the model"))
           and bool(freefall.OUR_BREP_PARAMS.match("show me the parameters")) and freefall.OUR_BREP_SET.match("set the width to 34").group(2) == "34" and bool(freefall.OUR_BREP_BY.match("make the angle bigger"))
           and "error" in _bc.call("get_state", timeout=0.3) or True)
+    fl = lambda t: (lambda m: m and ((m.group(1) or m.group(2) or "").strip(" .")))(freefall.OUR_FLAG.match(freefall.normalize(t)))
+    check("flag that: the last request is marked as a problem, with any words that follow", (fl("flag that"), fl("flag that, it clicked the wrong save"), fl("that was wrong"), fl("flag it too slow"), fl("click save"))
+          == ("", "it clicked the wrong save", "", "too slow", None))
+    em = lambda t: (lambda m: m and (freefall.spoken_address(m.group("to") or m.group("to2") or "") if (m.group("to") or m.group("to2")) else "", (m.group("body") or "")))(freefall.OUR_EMAIL.match(freefall.normalize(t)))
+    check("email: who it is to and what it says are taken from the sentence, with no AI", em("can you compose a new email to randotechnerd.gmail.com and just say what's up my bro") == ("randotechnerd@gmail.com", "what's up my bro")
+          and em("write an email to sam at example dot com saying I am running late") == ("sam@example.com", "I am running late") and em("new email") == ("", "")
+          and em("email Dana and tell her the files are ready") == ("Dana", "the files are ready") and em("compose an email to Pat") == ("Pat", "") and em("click compose") is None and em("read my email") is None)
+    big = [{"id": i, "role": "dataitem", "name": f"Row {i} from someone", "rect": (0, i, 9, i + 1), "value": ""} for i in range(260)] + [{"id": 300, "role": "button", "name": "Compose", "rect": (0, 0, 5, 5), "value": ""},
+          {"id": 301, "role": "edit", "name": "Message Body", "rect": (0, 0, 5, 5), "value": ""}, {"id": 302, "role": "button", "name": "Send", "rect": (0, 0, 5, 5), "value": ""}]
+    shown, left = brain._narrow("send the message", big)
+    check("long pages: the model is shown the handful that matter, not every row", len(shown) <= brain.SHOWN and left > 150 and {"Compose", "Message Body", "Send"} <= {e["name"] for e in shown} and brain._narrow("x", big[:50])[1] == 0)
+    import vision
+    vz = lambda t: ("on" if freefall.OUR_VISION.match(freefall.normalize(t)) else "off" if freefall.OUR_VISION_OFF.match(freefall.normalize(t)) else None)
+    check("vision mode: switched by voice, and a map can be asked for as a document", (vz("vision mode"), vz("switch to vision only mode"), vz("turn on see and click mode"), vz("vision mode off"), vz("back to normal"), vz("click vision"))
+          == ("on", "on", "on", "off", "off", None) and bool(freefall.OUR_MAPDOC.match("save that to a document")) and bool(freefall.OUR_MAPDOC.match("make a word document of the map")) and not freefall.OUR_MAPDOC.match("open word"))
+    check("vision mode: action words are never treated as places to go", not vision._label("Delete everything") and not vision._label("Save") and not vision._label("12345") and bool(vision._label("Orders")) and bool(vision._label("On hand"))
+          and screen.sees_nothing([{"role": "button", "name": "Close"}]) and not screen.sees_nothing([{"role": "button", "name": f"B{i}"} for i in range(9)]))
+    sh = lambda t: (lambda r: r and (r["kind"], tuple(sorted(r["dims"].items()))))(_bc.simple_shape(t))
+    check("BREPcode: plain solids are written with no AI, and designs are not mistaken for them", sh("a box 30 by 20 by 10") == ("box", (("x", 30.0), ("y", 20.0), ("z", 10.0))) and sh("box")[0] == "box"
+          and sh("a cylinder radius 10 height 30") == ("cylinder", (("h", 30.0), ("r", 10.0))) and sh("a ball")[0] == "sphere" and sh("a tube")[0] == "tube" and sh("a 25 mm cube") == ("box", (("x", 25.0), ("y", 25.0), ("z", 25.0)))
+          and sh("a box for my raspberry pi") is None and sh("a phone stand") is None and "return cube([width, depth, height]);" in _bc.simple_shape("box")["code"])
+    mdl = lambda t: (lambda m: m and next(g for g in m.groups() if g))(freefall.OUR_MODEL.match(freefall.normalize(t)))
+    check("BREPcode: asking for a model, the list of models, and a preview are all understood", mdl("find me a model of a phone stand") == "phone stand" and mdl("make a box in brepcode") == "box"
+          and bool(freefall.OUR_MODELS_LIST.match("what can you make in brepcode")) and bool(freefall.OUR_MODELS_LIST.match("list the models")) and freefall.OUR_SHAPE_SHOW.match("show me a box 30 by 20 by 10").group(1) == "box 30 by 20 by 10"
+          and not freefall.OUR_BREP_FIT.match("find me a model of a phone stand") and bool(freefall.OUR_BREP_FIT.match("fit the model")))
+    nf = lambda t: bool(freefall.COMMANDISH.match(freefall.normalize(t)))
+    check("open microphone: talk in the room is not sent to a model, requests are", (nf("in a weird way I miss it a little bit"), nf("it's so funny that I was"), nf("open notepad"), nf("can you make a box"), nf("what is on this page"))
+          == (False, False, True, True, True) and bool(freefall.FRAGMENT.match("can you")) and not freefall.FRAGMENT.match("can you open word"))
+    ss = lambda t: (lambda m: m and ((m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))))(freefall.OUR_SITE_SEARCH.match(freefall.normalize(t)))
+    check("recipes: searching a named site and starting a Google document need no AI", ss("search youtube for clear PETG settings") == ("youtube", "clear PETG settings") and ss("look up gaggia classic on amazon") == ("amazon", "gaggia classic")
+          and freefall.OUR_NEW_DOC.match("make a new google doc").group(1) == "doc" and bool(freefall.OUR_REPLY.match("reply and say thanks, see you then")) and ss("search for cats") is None)
+    wt = lambda t: (lambda m: m and (m.group("what"), m.group(2), m.group("unit"), freefall.watch_message(m.group("act"))))(freefall.OUR_WATCH.match(freefall.normalize(t)))
+    check("watching: a timed check and what to do when it goes quiet are taken from the sentence", wt("check claude every 30 minutes and if stuck prompt eta") == ("claude", "30", "minutes", "ETA?")
+          and wt("watch the download every 5 minutes and if it is stuck tell me") == ("the download", "5", "minutes", None) and wt("check on claude every half an hour") == ("claude", "half an", "hour", None)
+          and wt("monitor chrome every 10 mins and when it's not moving type are you still there") == ("chrome", "10", "mins", "Are you still there")
+          and bool(freefall.OUR_UNWATCH.match("stop watching claude")) and bool(freefall.OUR_WATCHES.match("what are you watching")) and wt("check my email") is None)
+    import everyday
+    ev = lambda t: (lambda h: h and h[0].__name__)(everyday.match(freefall.normalize(t)))
+    check("everyday: the same request said many ways lands on the same rule", ev("scroll down the page") == "scroll" and ev("reopen the tab I just closed") is not None and ev("bookmark this website") is not None
+          and ev("turn the volume up to 50 percent") == "volume_to" and ev("lower the volume just a little bit") == "volume_nudge" and ev("create a new folder on the desktop called 'Taxes'") == "new_item"
+          and ev("check how much battery I have left") == "battery" and ev("check what time it is in London") == "time_in" and ev("open the Calculator and multiply 45 by 12") == "sums"
+          and ev("set a timer for 15 minutes") == "timer" and ev("turn on Night Light") == "settings_page" and ev("paste what I just copied") is not None and ev("click save") is None and ev("open notepad") is None)
+    check("everyday: anything that cannot be taken back is a rule that asks first", {ev("empty the Recycle Bin"), ev("put the PC to sleep"), ev("restart my computer"), ev("shut down the computer"), ev("force close Google Chrome, it's frozen"), ev("print this document")}
+          == {"recycle", "power", "force_close", "printing"})
+    cl = lambda t: freefall.clauses(freefall.normalize(t))
+    check("several steps: a sentence is split where a new instruction starts, and lists, quotes and reasons stay whole", cl("open Chrome, search for cheap keyboards, and open the first link") == ["open Chrome", "search for cheap keyboards", "open the first link"]
+          and cl("open Notepad and type a grocery list: milk, eggs, and bread") == ["open Notepad", "type a grocery list: milk, eggs, and bread"]
+          and cl("reply all to this email, type 'Sounds good, see you then,' and click Send") == ["reply all to this email", "type 'Sounds good, see you then,'", "click Send"]
+          and cl("force close Google Chrome, it's frozen") == ["force close Google Chrome, it's frozen"] and cl("click save") == ["click save"])
+    freefall.HEARD.clear()
+    freefall.note_heard("Hey Bubbl, open Notepad and write down this is my channel and I want a script."); freefall.mark_heard("open Notepad and write down this is my channel and I want a script.", "asked")
+    freefall.note_heard("Idea two, show it working in email. Idea three, a long transcription."); freefall.mark_heard("Idea two, show it working in email. Idea three, a long transcription.", "asked")
+    freefall.mark_heard("Idea two, show it working in email. Idea three, a long transcription.", "ignored")
+    freefall.note_heard("OK Bubbl, click save"); freefall.mark_heard("click save", "asked")
+    sm = lambda t: bool(freefall.SAID_IT.match(freefall.normalize(t)))
+    check("memory: what was heard and left alone is kept, and a request is not mistaken for it", freefall.heard_unused() == ["Idea two, show it working in email. Idea three, a long transcription."]
+          and "not acted on] Idea two" in freefall.heard_block() and "a request, handled] click save" in freefall.heard_block())
+    check("memory: asking for what was said is understood many ways, and ordinary typing is not", sm("type what I just said") and sm("you missed a big chunk") and sm("type that out") and sm("add what I said earlier into notepad")
+          and sm("can you type the rest of what I said") and sm("put what you missed in notepad") and not sm("type hello world") and not sm("add a new slide") and not sm("type that I will be late"))
+    freefall.mark_heard("Idea two, show it working in email. Idea three, a long transcription.", "typed")
+    check("memory: once typed it is not offered again", freefall.heard_unused() == [])
+    freefall.HEARD.clear()
+    dw = lambda t: (lambda m: m and (m.group(1), m.group(2)))(freefall.DICT_WISH.match(t))
+    check("dictation: saying you want to dictate after another request starts dictation, with any first words kept", dw("can you close this window and open up a notepad for me? I want to dictate something.") == ("can you close this window and open up a notepad for me", None)
+          and dw("can you open up Notepad? I want to write down something. So write down, hey this is my channel.") == ("can you open up Notepad", "hey this is my channel.")
+          and dw("open notepad, let me type some notes") == ("open notepad", None) and dw("open notepad") is None and dw("open Chrome and go to youtube") is None and dw("type hello into notepad") is None)
+    th = lambda t: freefall.normalize(freefall.trim_chatter(freefall.tidy_heard(t)))
+    check("heard: chatter round a request and noise after it are dropped", th("please put the shape of an octahedron on screen. screen. 5 8 9 9 9") == "put the shape of an octahedron on screen"
+          and th("scroll down a little bit for me. 8 9 8") == "scroll down a little bit" and th("Wonderful, that looks really good. Can you put like a octahedron instead? Go ahead") == "put like a octahedron instead"
+          and th("I don't like this slide, delete it") == "delete it" and th("can you slowly scroll down the screen? Green.") == "slowly scroll down the screen")
+    sl = lambda t: next((k for rx, k in freefall.OUR_SLIDES if rx.match(t)), None)
+    check("slides: the end and the start of a presentation, said the long way", sl("go to the end of this presentation") == "end" and sl("go back to the first slide") == "home" and sl("last slide") == "end"
+          and bool(freefall.OUR_SLIDE_DEL.match("delete this slide")) and bool(freefall.OUR_SLIDE_DEL.match("delete it from the slide show")) and not freefall.OUR_SLIDE_DEL.match("delete the file"))
+    rs = lambda t: bool(freefall.OUR_READ_SCROLL.match(t)) and bool(re.search(r"slow|gentl|read|keep|auto|until|til|all the way|through|bit by bit|line at a time", t, re.I))
+    check("scrolling to read: slow, along, until the end; a plain scroll is not that", rs("slowly scroll down the screen") and rs("scroll down slowly so I can read it") and rs("keep scrolling down until the end") and rs("read along")
+          and not rs("scroll down") and not rs("scroll down a little bit"))
+    sm = freefall.spoken_marks
+    check("dictation: punctuation said out loud becomes the mark, and the same words used plainly are left alone", sm("Hi Sam comma see you at three period") == "Hi Sam, see you at three."
+          and sm("Dear Sam new line thanks") == "Dear Sam\nThanks" and sm("Is it ready question mark") == "Is it ready?" and sm("The period of the Romans was long") == "The period of the Romans was long"
+          and sm("plain words") == "plain words")
+    check("speed: a whole known request with the wake phrase is acted on at the first pause; half a request or no wake phrase is not", freefall.known_whole("Hey Bubbl, next slide.")
+          and freefall.known_whole("Hey Bubbl, page down three times") and not freefall.known_whole("Hey Bubbl, open the") and not freefall.known_whole("next slide")
+          and not freefall.known_whole("Hey Bubbl, summarize this page"))
     check("pop-ups: only buttons that dismiss are ever pressed", all(freefall.DISMISS.match(t) for t in ("Not now", "No thanks", "Close", "Skip", "Got it", "Cancel", "Maybe later"))
           and not any(freefall.DISMISS.match(t) for t in ("OK", "Yes", "Install update", "Don't save", "Delete", "Allow", "Accept", "No")) and bool(freefall.OUR_POPUP.match("close the popup")))
     check("mute: only the wake phrase plus 'unmute' brings it back", all(freefall.OUR_UNMUTE.match(t) for t in ("unmute", "un-mute", "on mute", "unmute yourself", "wake up"))
-          and voice.strip_wake("OK FreeFall, unmute")[1] and voice.strip_wake("Hey FreeFall unmute")[1] and not voice.strip_wake("unmute")[1] and not freefall.OUR_UNMUTE.match("click delete"))
-    check("mute: 'mute' is FreeFall, 'mute the sound' is the PC", bool(freefall.OUR_MUTE.match("mute")) and bool(freefall.OUR_MUTE.match("stop listening")) and bool(freefall.OUR_UNMUTE.match("unmute"))
+          and voice.strip_wake("OK FreeFall, unmute")[1] and voice.strip_wake("Hey Bubbl unmute")[1] and not voice.strip_wake("OK Bubbl, unmute")[1] and not voice.strip_wake("unmute")[1] and not freefall.OUR_UNMUTE.match("click delete"))
+    check("wake: Hey Bubbl (and the misheard bubble, Bobble) wakes it, OK Bubbl does not (Google's pattern), Hey FreeFall still does, a bubble chart does not",
+          all(voice.strip_wake(t)[1] for t in ("Hey Bubbl, open Notepad", "hey bubble open notepad", "Hi Bobble, scroll down", "Hey FreeFall, open Notepad", "OK FreeFall click save"))
+          and not any(voice.strip_wake(t)[1] for t in ("OK Bubbl open notepad", "bubble chart please", "the bubble popped")) and not voice.strip_wake("bubble chart please", name=True)[1])
+    check("mute: 'mute' is Bubbl, 'mute the sound' is the PC", bool(freefall.OUR_MUTE.match("mute")) and bool(freefall.OUR_MUTE.match("stop listening")) and bool(freefall.OUR_UNMUTE.match("unmute"))
           and freefall.local_key("mute the sound") == ("volumemute", 1) and freefall.local_key("mute") is None)
     check("connection: 'are you connected' asks for a check", bool(freefall.OUR_LINK.match("are you connected")) and bool(freefall.OUR_LINK.match("test the connection")))
     # ---- 2026-12-15: a new tab is a key, never a button called "A"; BREPcode by its misheard names; how visible it is
@@ -302,15 +388,15 @@ def unit_talk():
 def unit():
     print("Part 1: logic")
     w = voice.strip_wake
-    check("wake: Hey FreeFall", w("Hey FreeFall, click Save.") == ("click Save.", True))
+    check("wake: Hey Bubbl", w("Hey Bubbl, click Save.") == ("click Save.", True))
     check("wake: OK free fall", w("OK free fall scroll down") == ("scroll down", True))
     check("wake: bare phrase", w("Okay, Freefall.") == ("", True))
     check("wake: mishearing 'three fall'", w("hey three fall open settings")[1])
     check("wake: ignores ordinary talk", not w("free fall is a great song")[1])
     check("wake: old phrase no longer triggers", not w("OK Zoomer click save")[1])
-    check("wake: the name alone counts only when asked for, and never swallows 'FreeFall settings'", w("FreeFall, can you dim my screen?") == ("FreeFall, can you dim my screen?", False)
-          and voice.strip_wake("FreeFall, can you dim my screen?", name=True) == ("can you dim my screen?", True) and voice.strip_wake("Free fall. Click save", name=True) == ("Click save", True)
-          and not voice.strip_wake("FreeFall settings", name=True)[1] and not voice.strip_wake("I like free fall", name=True)[1] and voice.strip_wake("Hey FreeFall, click Save.", name=True) == ("click Save.", True))
+    check("wake: the name alone counts only when asked for, and never swallows 'Bubbl settings'", w("Bubbl, can you dim my screen?") == ("Bubbl, can you dim my screen?", False)
+          and voice.strip_wake("Bubbl, can you dim my screen?", name=True) == ("can you dim my screen?", True) and voice.strip_wake("Free fall. Click save", name=True) == ("Click save", True)
+          and not voice.strip_wake("Bubbl settings", name=True)[1] and not voice.strip_wake("I like free fall", name=True)[1] and voice.strip_wake("Hey Bubbl, click Save.", name=True) == ("click Save.", True))
     check("listening: the conversation stays open for a minute by default", __import__("freefall").OPEN_FOR == 60.0)
     import magnifier, types
     real_appdata, os.environ["APPDATA"] = os.environ.get("APPDATA"), tempfile.mkdtemp()      # the bubble's clicks, against a throwaway settings file
@@ -318,6 +404,7 @@ def unit():
         said = []
         bub = types.SimpleNamespace(_ring=0.0, _drag=None, set=lambda text, state, ttl: said.append((text, state)))
         bub.triple_click = lambda: magnifier.HomeBubble.triple_click(bub)
+        bub.click_do = lambda what: magnifier.HomeBubble.click_do(bub, what)      # what a click does is chosen in Settings > Bubble clicks
         press = types.SimpleNamespace(button=lambda: magnifier.Qt.MouseButton.LeftButton)
         dbl = lambda: magnifier.HomeBubble.mouseDoubleClickEvent(bub, None)
         third = lambda: magnifier.HomeBubble.mousePressEvent(bub, press)
@@ -360,6 +447,76 @@ def unit():
     unit_source()
     unit_show()
     unit_talk()
+    unit_recording()
+    unit_features()
+
+
+def unit_features():
+    """Sticky notes, window spots, Visio files, reading pace, voices and BREPcode in a bubble (2026-12-17)."""
+    import zipfile, xml.dom.minidom, numpy as np
+    from PIL import Image, ImageDraw
+    import extras, brepbubble, voice
+    # reading pace
+    img = Image.new("L", (700, 600), 250); d = ImageDraw.Draw(img)
+    for y in range(20, 580, 28): d.text((20, y), "the quick brown fox jumps over the lazy dog again and again " * 1, fill=20, font_size=18)
+    dens = extras.text_density(img)
+    check("reading: text density is found on a page of lines", bool(dens) and 0.1 < dens < 1.0, str(dens))
+    check("reading: a blank page has no density", extras.text_density(Image.new("L", (700, 600), 250)) is None)
+    page = np.random.default_rng(3).random((800, 300)) * 255
+    check("reading: how far a page moved is measured", extras.shift_between(page[:300], page[37:337]) == 37)
+    check("reading: denser text scrolls slower", extras.pace_from(0.5, 0.5, wpm=238) > extras.pace_from(0.2, 0.5, wpm=238))
+    # window spots
+    check("windows: spoken places", extras._spot_named("top left corner") == "top left" and extras._spot_named("the right third") == "right third" and extras._spot_named("left two thirds") == "left two thirds")
+    check("windows: a file is not a window", extras.OUR_MOVE.match("move the file to documents") is not None and extras._spot_named("documents") is None)
+    # sticky note phrases
+    check("notes: a sticky note is taken down", extras.OUR_NOTE_ADD.match("make a sticky note that says call Dana").group(1) == "call Dana")
+    check("notes: plain 'open sticky notes' is the Windows app", extras.OUR_NOTE_SHOW.match("open sticky notes") is None and bool(extras.OUR_NOTE_SHOW.match("show my sticky notes")))
+    # Visio
+    tmp = os.path.join(tempfile.mkdtemp(), "t.vsdx")
+    extras.write_vsdx(tmp, "Test & <title>", [{"id": "a", "label": "Start"}, {"id": "b", "label": "End", "note": "done"}], [["a", "b", "go"]])
+    z = zipfile.ZipFile(tmp); names = set(z.namelist()); ok = True
+    for n in names:
+        if n.endswith((".xml", ".rels")):
+            try: xml.dom.minidom.parseString(z.read(n))
+            except Exception: ok = False
+    check("visio: a .vsdx with every part, all well-formed XML", ok and {"[Content_Types].xml", "visio/document.xml", "visio/pages/page1.xml", "visio/pages/pages.xml"} <= names)
+    check("visio: arrows are glued to their boxes", b"<Connect " in z.read("visio/pages/page1.xml"))
+    # voices
+    check("voices: five optional voices", len(voice.VOICES) == 5 and all("sapi" in v and "blend" in v for v in voice.VOICES.values()))
+    # BREPcode in a bubble (with a made-up catalogue, so no Node is needed here)
+    brepbubble._cat = [{"id": "phone-stand", "category": "desk", "title": "Phone stand", "names": ["phone stand", "phone holder"], "examples": []},
+                       {"id": "bubble-letters", "category": "decor", "title": "Bubble letters", "names": ["bubble letters", "text"], "examples": []}]
+    f = brepbubble.find
+    check("brep: a catalogue design by name", (f("a phone holder") or ("", {}))[1].get("id") == "phone-stand")
+    check("brep: a link by name or address", f("the jet engine")[1]["slug"] == "jet-engine" and f("brepcode.com/m/hinged-coat-hook")[1]["slug"] == "hinged-coat-hook")
+    check("brep: looks by name", brepbubble.look_named("make it rainbow glitter") == "rainbow glitter" and brepbubble.look_named("in brushed steel") == "brushed steel")
+    cube = np.array([[[0, 0, 0], [1, 0, 0], [1, 1, 0]], [[0, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 0, 1], [1, 1, 1], [1, 0, 1]]] * 40, dtype="float32")
+    lm = brepbubble.light_mesh(cube, target=10)
+    check("brep: the bubble mesh is small and fits a unit ball", len(lm) <= 10 and float(np.abs(lm).max()) <= 1.0001)
+    brepbubble._cat = None
+
+
+def unit_recording():
+    """What went wrong in the launch-video recording (2026-12-16) and must not again. The routing half is
+    tests/recording_misses.txt, run through route_check.py."""
+    import freefall
+    cu = freefall.closes_unsent
+    check("safety: Ctrl+W on a Gmail draft waits for a yes", bool(cu("ctrl+w", "Compose Mail - me@gmail.com - Gmail - Google Chrome")))
+    check("safety: Alt+F4 on an unsaved Notepad waits for a yes", bool(cu("alt+f4", "*notes.txt - Notepad")))
+    check("safety: Ctrl+W on an ordinary page does not ask", not cu("ctrl+w", "GitHub - Google Chrome"))
+    check("safety: other keys never ask", not cu("ctrl+s", "Compose Mail - Gmail"))
+    check("sentences: 'vs.' does not end one", freefall.split_sentences("open the Brep vs. SDF Shaders PowerPoint. It's on the desktop.") ==
+          ["open the Brep vs. SDF Shaders PowerPoint.", "It's on the desktop."])
+    th = freefall.tidy_heard
+    check("heard: an um in the middle goes", th("can you open up um Bamboo Labs Studio?") == "can you open up Bambu Studio?", th("can you open up um Bamboo Labs Studio?"))
+    check("heard: 'prep code' is BREPcode", "BREPcode" in th("close the drawing and close prep code."))
+    check("heard: 'Default,' at the start is the name", th("Default, can you open it?").startswith("FreeFall,"))     # a mishearing of the old name, which still wakes it
+    check("heard: 'set the default, then' is left alone", th("set it as the default, please") == "set it as the default, please")
+    check("names: learned only between alike names", freefall.same_thing("Bamboo Labs Studio", "Bambu Studio") and not freefall.same_thing("browser up again", "Bambu Studio"))
+    q = brain.quick("write me out like a diagram that explains a rocket", [])
+    check("write: 'write me a diagram' is a request, not typing", not (q and q[0].get("do") == "type"), str(q))
+    q = brain.quick("write hello world", [])
+    check("write: 'write hello world' is still typing", bool(q) and q[0].get("do") == "type", str(q))
 
 
 # ------------------------------------------------------------------ part 2: the real thing
@@ -380,9 +537,9 @@ def live_source(screen):
     d = tempfile.mkdtemp(prefix="freefall_src_")
     page = os.path.join(d, "long.html")
     with open(page, "w", encoding="utf-8") as f:
-        f.write("<title>FreeFall Long Page</title><h1>Top of the page</h1>" + "".join(f"<p>Paragraph {n} of filler.</p>" for n in range(200))
+        f.write("<title>Bubbl Long Page</title><h1>Top of the page</h1>" + "".join(f"<p>Paragraph {n} of filler.</p>" for n in range(200))
                 + "<p>The bottom line says pineapple.</p>")
-    pdf = os.path.join(d, "FreeFall Manual.pdf")
+    pdf = os.path.join(d, "Bubbl Manual.pdf")
     make_pdf(pdf, [f"Page {n}.\nThe word on page {n} is walrus{n}." for n in range(1, 31)])
 
     def show(path, title):
@@ -401,7 +558,7 @@ def live_source(screen):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
         time.sleep(0.8)
 
-    proc, hwnd = show(page, "FreeFall Long Page")
+    proc, hwnd = show(page, "Bubbl Long Page")
     try:
         found = None
         for _ in range(5):
@@ -413,15 +570,15 @@ def live_source(screen):
         check("direct: whole web page, bottom line included", bool(found) and "pineapple" in found["text"] and "Top of the page" in found["text"])
         check("direct: fast (under 300 ms)", ms < 300, f"{ms:.0f} ms")
         check("direct: the screen alone does not show the bottom line", not any("pineapple" in e["name"] for e in screen.read(hwnd, rich=True)))
-        out = ff("--once", "read this page", "--window", "FreeFall Long Page", "--no-llm")
+        out = ff("--once", "read this page", "--window", "Bubbl Long Page", "--no-llm")
         check("direct: 'read this page' uses it", "read directly" in out, out.strip()[-120:])
         url, seen = fake_ai([{"do": "say", "text": "It says pineapple."}])
-        ff("--once", "what does the bottom line say", "--window", "FreeFall Long Page", "--brain-url", url, "--brain-model", "test")
+        ff("--once", "what does the bottom line say", "--window", "Bubbl Long Page", "--brain-url", url, "--brain-model", "test")
         sent = seen[0]["messages"][0]["content"] if seen else ""
         check("direct: a question sends the model the page's own text", "pineapple" in sent and "read directly" in sent, sent[-160:])
     finally:
         shut(proc, hwnd)
-    proc, hwnd = show(pdf, "FreeFall Manual")
+    proc, hwnd = show(pdf, "Bubbl Manual")
     try:
         found = None
         for _ in range(5):
@@ -447,15 +604,15 @@ def live():
     try:
         check("OK Zoomer starts and answers", bool(zoomer.ensure_running()))
         for _ in range(40):
-            if screen.find_window("FreeFall Test Pad"):
+            if screen.find_window("Bubbl Test Pad"):
                 break
             time.sleep(0.1)
         read = lambda: open(log, encoding="utf-8").read() if os.path.exists(log) else ""
-        hwnd = screen.find_window("FreeFall Test Pad")
+        hwnd = screen.find_window("Bubbl Test Pad")
         t0 = time.perf_counter(); els = screen.read(hwnd); ms = (time.perf_counter() - t0) * 1000
         check("screen: reads the test window", {"Save As", "Delete", "Notes"} <= {e["name"] for e in els}, str(len(els)))
         check("screen: fast (under 300 ms)", ms < 300, f"{ms:.0f} ms")
-        pad_args = ("--window", "FreeFall Test Pad", "--no-llm")
+        pad_args = ("--window", "Bubbl Test Pad", "--no-llm")
         ff("--once", "click save as", *pad_args); check("click: Save As", "CLICK Save As" in read())
         ff("--once", "press the export button", *pad_args); check("click: polite phrasing", "CLICK Export" in read())
         ff("--once", "click dark mode", *pad_args); check("click: checkbox", "CHECK Dark mode True" in read())
@@ -480,7 +637,7 @@ def live():
                           {"do": "click", "id": next(e["id"] for e in seen_by_model if e["name"] == "Settings" and e["role"] == "button"), "risky": False}])
         before = read().count("CLICK")
         # (worded so that nothing in it can be done locally: "save my work" alone is just Ctrl+S now, and never reaches a model)
-        ff("--once", "keep what I have so far and after that bring up the options", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test")
+        ff("--once", "keep what I have so far and after that bring up the options", "--window", "Bubbl Test Pad", "--brain-url", url, "--brain-model", "test")
         tail = read().splitlines()[-2:]
         check("plug-in AI: two-step command carried out", read().count("CLICK") == before + 2 and "Save" in tail[0] and "Settings" in tail[1], str(tail))
         # showing, not doing
@@ -494,7 +651,7 @@ def live():
         url, _ = fake_ai({"steps": [{"do": "point", "id": next(e["id"] for e in seen_by_model if e["name"] == "Notes"), "text": "Type here first."},
                                     {"do": "point", "id": next(e["id"] for e in seen_by_model if e["name"] == "Save" and e["role"] == "button"), "text": "Then press Save."}],
                           "done": True, "say": "Two steps."})
-        ff("--once", "show me how to save a note", "--window", "FreeFall Test Pad", "--brain-url", url, "--brain-model", "test"); time.sleep(0.5)
+        ff("--once", "show me how to save a note", "--window", "Bubbl Test Pad", "--brain-url", url, "--brain-model", "test"); time.sleep(0.5)
         check("show: a model walks through steps without clicking", bool((zoomer.ping() or {}).get("spot")) and read().count("CLICK") == before)
         ok = zoomer.diagram("How it works", [{"id": "a", "label": "Hear"}, {"id": "b", "label": "Match"}, {"id": "c", "label": "Act"}], [["a", "b", ""], ["b", "c", "found"], ["c", "a", "again"]], ttl=8)
         time.sleep(0.8); check("show: a diagram goes up", bool(ok and ok.get("ok")) and bool((zoomer.ping() or {}).get("spot")))
@@ -503,21 +660,21 @@ def live():
         live_source(screen)
         # bubble, menu, splash
         check("bubble: shows", bool(zoomer.bubble("", "listening", ttl=20))); time.sleep(0.8)
-        check("bubble: window is up", screen.find_window("FreeFall Bubble") is not None)
+        check("bubble: window is up", screen.find_window("Bubbl Bubble") is not None)
         for mood in ("heard", "working", "happy", "sad", "yield"):
             zoomer.bubble("", mood, ttl=20); time.sleep(0.25)
         check("bubble: every mood accepted", bool(zoomer.bubble("", "listening", ttl=20)))
-        ff("--once", "FreeFall settings"); time.sleep(0.6); check("menu: opens on 'FreeFall settings'", screen.find_window("FreeFall Menu") is not None)
-        ff("--once", "freefall faq"); time.sleep(0.4); names = " ".join(e["name"] for e in screen.read(screen.find_window("FreeFall Menu")))
+        ff("--once", "Bubbl settings"); time.sleep(0.6); check("menu: opens on 'Bubbl settings'", screen.find_window("Bubbl Menu") is not None)
+        ff("--once", "freefall faq"); time.sleep(0.4); names = " ".join(e["name"] for e in screen.read(screen.find_window("Bubbl Menu")))
         check("menu: FAQ page selected", "FAQ" in names)
-        ff("--once", "close the menu"); time.sleep(0.5); check("menu: closes on request", screen.find_window("FreeFall Menu") is None)
+        ff("--once", "close the menu"); time.sleep(0.5); check("menu: closes on request", screen.find_window("Bubbl Menu") is None)
         zoomer.bubble("", "listening", ttl=20); time.sleep(0.8)
         cx, cy = zoomer.ping()["bubble"]             # the bubble can be anywhere the person dragged it
         hands.glide_to(cx, cy, 0.1); hands.click(); time.sleep(0.06); hands.click(); time.sleep(0.8)
         check("mute: double-clicking the bubble mutes it", freefall.load_settings().get("muted") is True)
         hands.click(); time.sleep(0.06); hands.click(); time.sleep(0.8)
         check("mute: and again brings it back", not freefall.load_settings().get("muted"))
-        check("splash: plays", bool(zoomer.splash("FreeFall"))); time.sleep(1.7)
+        check("splash: plays", bool(zoomer.splash("Bubbl"))); time.sleep(1.7)
         # holding the zoom key takes the lens back
         el = next(e for e in els if e["name"] == "Save")
         zoomer.focus(rect=el["rect"], label="test", hold=5); time.sleep(0.5)

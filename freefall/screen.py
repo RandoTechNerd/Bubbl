@@ -4,6 +4,7 @@ One cached FindAll per window returns every visible control with its name, type 
 so a whole window costs a single cross-process call instead of a screenshot and a vision model.
 """
 import ctypes
+import time
 from ctypes import wintypes
 
 try:
@@ -96,7 +97,7 @@ def find_window(title_part):
     return None
 
 
-OURS = ("FreeFall Bubble", "FreeFall Menu", "OKZoomerLive", "OK Zoomer Live Settings", "Program Manager", "Windows Input Experience", "Search", "Start")
+OURS = ("Bubbl Bubble", "Bubbl Menu", "OKZoomerLive", "OK Zoomer Live Settings", "Program Manager", "Windows Input Experience", "Search", "Start")
 
 
 def list_windows():
@@ -269,9 +270,17 @@ def bring_here(hwnd, force=False):
     return True
 
 
+RECENTLY_CLOSED = []          # (time, title, was a browser) for "open that back up": newest last, a handful kept
+
+
+def still_open(hwnd):
+    return bool(hwnd) and bool(_user32.IsWindow(wintypes.HWND(hwnd))) and bool(_user32.IsWindowVisible(wintypes.HWND(hwnd)))
+
+
 def window_action(hwnd, what):
     """minimize / maximize / restore / close a window."""
     if what == "close":
+        RECENTLY_CLOSED.append((time.time(), window_title(hwnd), is_browser(hwnd))); del RECENTLY_CLOSED[:-8]
         _user32.PostMessageW(wintypes.HWND(hwnd), 0x0010, 0, 0)       # WM_CLOSE: the app still gets to ask about unsaved work
     else:
         _user32.ShowWindow(wintypes.HWND(hwnd), {"minimize": 6, "maximize": 3, "restore": 9}[what])
@@ -282,10 +291,13 @@ def main_textbox(elements):
     boxes = [e for e in elements if e["role"] == "edit"] or [e for e in elements if e["role"] == "document" and e["name"]]
     if not boxes:
         return None
-    for e in boxes:
-        if any(w in e["name"].lower() for w in ("prompt", "message", "reply", "chat", "ask", "write", "compose", "type", "search")):
-            return e
-    return max(boxes, key=lambda e: (e["rect"][2] - e["rect"][0]) * (e["rect"][3] - e["rect"][1]))
+    # A browser's own address bar is never where a message goes: the page's box is.
+    page = [e for e in boxes if not any(w in e["name"].lower() for w in ("address and search bar", "address bar", "search or enter", "search tabs", "url"))] or boxes
+    for words in (("message body", "prompt", "message", "reply", "chat", "write", "compose", "how can i help"), ("ask", "type"), ("search",)):      # a box named for writing beats one named for asking, which beats one for searching
+        for e in page:
+            if any(w in e["name"].lower() for w in words):
+                return e
+    return max(page, key=lambda e: (e["rect"][2] - e["rect"][0]) * (e["rect"][3] - e["rect"][1]))
 
 
 def _window_rect(hwnd):
@@ -306,9 +318,12 @@ def _read_one(hwnd, out, seen, rich=False):
     except comtypes.COMError:
         return
     wl, wt, wr, wb = _window_rect(hwnd)
-    for i in range(found.Length):
-        if len(out) >= MAX_ELEMENTS:
-            return
+    room = MAX_ELEMENTS - len(out); got = []; texts = sum(1 for e in out if e["role"] == "text")
+    if room <= 0:
+        return
+    for i in range(min(found.Length, 4000)):
+        if len(got) >= 1600:                  # a page can list thousands of rows: enough is gathered to choose well from
+            break
         el = found.GetElement(i)
         try:
             role = ROLES.get(el.CachedControlType)
@@ -321,8 +336,10 @@ def _read_one(hwnd, out, seen, rich=False):
             name = (el.CachedName or "").strip()
             if not name and role not in NAMELESS_OK:
                 continue
-            if role == "text" and (len(name) < 2 or sum(1 for e in out if e["role"] == "text") >= 90):
-                continue
+            if role == "text":
+                if len(name) < 2 or texts >= 90:
+                    continue
+                texts += 1
             r = el.CachedBoundingRectangle
             rect = (r.left, r.top, r.right, r.bottom)
             if rect[2] - rect[0] < 3 or rect[3] - rect[1] < 3:
@@ -336,9 +353,57 @@ def _read_one(hwnd, out, seen, rich=False):
             value = ""
             if role in ("edit", "combobox"):
                 value = str(el.GetCachedPropertyValue(P_VALUE) or "")[:80]
-            out.append({"id": len(out), "role": role, "name": name[:140 if role == "text" else 80], "rect": rect, "value": value})
+            got.append({"role": role, "name": name[:140 if role == "text" else 80], "rect": rect, "value": value})
         except comtypes.COMError:
             continue
+    if len(got) > room:
+        got = _most_useful(got, room, _focus_box(hwnd))
+    for e in got:
+        e["id"] = len(out); out.append(e)
+
+
+def _focus_box(hwnd):
+    """The panel the keyboard is in, when that is a part of the window and not the whole of it: a compose box, a dialog, a side
+    panel. (l, t, r, b), or None."""
+    try:
+        if foreground_window() != hwnd:
+            return None                                         # the keyboard is in some other window
+        uia = _client(); el = uia.GetFocusedElement(); walker = uia.ControlViewWalker
+        wl, wt, wr, wb = _window_rect(hwnd); area = max(1, (wr - wl) * (wb - wt)); best = None
+        for _ in range(40):
+            if el is None:
+                break
+            r = el.CurrentBoundingRectangle; box = (r.left, r.top, r.right, r.bottom); a = (box[2] - box[0]) * (box[3] - box[1])
+            if box[0] < wl - 4 or box[1] < wt - 4 or box[2] > wr + 4 or box[3] > wb + 4:
+                return None if best is None else best          # the focus is not in this window at all
+            if 0 < a <= 0.62 * area:
+                best = box                                      # the largest thing round the focus that is still only part of the window
+            elif a > 0.62 * area:
+                break
+            el = walker.GetParentElement(el)
+        return best
+    except Exception:
+        return None
+
+
+ROWS = ("dataitem", "listitem", "row", "cell", "treeitem", "text")
+
+
+def _most_useful(els, room, box):
+    """Too many controls to keep them all (an inbox, a long feed): keep the ones a person would be asking about. First whatever
+    is in the panel that has the keyboard (the message being written), then the page's own buttons, boxes, tabs and links, and
+    only then the rows of a long list, top to bottom. The order on screen is kept."""
+    seen = {}
+    for e in els:
+        seen[e["name"]] = seen.get(e["name"], 0) + 1
+    def rank(e):
+        l, t, r, b = e["rect"]; cx, cy = (l + r) / 2, (t + b) / 2
+        if box and box[0] <= cx <= box[2] and box[1] <= cy <= box[3]: return 0
+        if e["role"] in ("edit", "combobox"): return 1
+        if e["role"] in ROWS or seen[e["name"]] >= 4: return 3          # a row, or the same small button on every row ("Not starred")
+        return 2
+    order = sorted(range(len(els)), key=lambda i: (rank(els[i]), i))[:room]
+    return [els[i] for i in sorted(order)]
 
 
 def _read_window(hwnd):
@@ -368,14 +433,88 @@ def popups(hwnd):
     return out[:4]
 
 
+VISION = False            # see-and-click mode: ignore what apps say about themselves and work from the picture alone
+
+
+def sees_nothing(elements):
+    """True when a window has told Windows next to nothing about what is in it (a remote desktop, a canvas)."""
+    return sum(1 for e in elements if e["role"] != "ocr" and e["name"].strip().lower() not in ("minimize", "maximize", "close", "restore", "system")) < 8
+
+
+_WARM = {}          # hwnd -> (when, actions so far, controls): the window read ahead, while the person was still talking
+_WARMING = {}       # hwnd -> Event, set when a read ahead of time has finished
+WARM_FOR = 6.0      # seconds a reading stays good, if Bubbl has pressed nothing since
+
+def _fresh(hwnd):
+    import hands
+    w = _WARM.get(hwnd)
+    if w and time.time() - w[0] < WARM_FOR and w[1] == hands.ACTS[0] and foreground_window() == hwnd:
+        return w[2]
+    return None
+
+def warm(hwnd=None):
+    """Read the window in front now, in the background, so the request that is being spoken finds it already read.
+    Nothing leaves the PC: this is the same reading every request starts with, done a second or two sooner."""
+    import threading
+    hwnd = hwnd or foreground_window()
+    if not hwnd or hwnd in _WARMING or _fresh(hwnd) is not None:
+        return
+    done = threading.Event(); _WARMING[hwnd] = done
+    def go():
+        import hands
+        try:
+            import pythoncom; pythoncom.CoInitialize()
+        except Exception:
+            pass
+        try:
+            acts = hands.ACTS[0]; got = _read(hwnd, False)
+            _WARM[hwnd] = (time.time(), acts, got)
+        except Exception:
+            pass
+        finally:
+            done.set(); _WARMING.pop(hwnd, None)
+    threading.Thread(target=go, daemon=True).start()
+
 def read(hwnd, rich=False):
     """Controls of the window plus any popup (menu, dropdown, dialog) its process has open.
     rich=True also returns the readable text on the page, for questions like "what chats are open"."""
+    if not rich and not VISION:
+        busy = _WARMING.get(hwnd)
+        if busy is not None:
+            busy.wait(4.0)                                   # it is being read right now: wait for that rather than read it twice
+        got = _fresh(hwnd)
+        if got is not None:
+            return [dict(e) for e in got]
+    out = _read(hwnd, rich)
+    if not rich and not VISION:
+        import hands
+        _WARM[hwnd] = (time.time(), hands.ACTS[0], out)
+    return out
+
+def _read(hwnd, rich=False):
+    if VISION:
+        import vision
+        return vision.elements(hwnd)
     out, seen = [], set()
     pid = _pid(hwnd)
-    popups = [h for h in _top_windows() if h != hwnd and _pid(h) == pid][:4]
+    ml, mt, mr, mb = _window_rect(hwnd); area = max(1, (mr - ml) * (mb - mt)); popups = []
+    for h in _top_windows():
+        if h == hwnd or _pid(h) != pid:
+            continue
+        l, t, r, b = _window_rect(h); mine = _user32.GetWindow(wintypes.HWND(h), 4) == hwnd          # GW_OWNER: something this window put up
+        apart = bool(window_title(h)) and not mine and ((r - l) * (b - t) > 0.35 * area or r <= ml or l >= mr or b <= mt or t >= mb)
+        if not apart:              # another whole window of the same program (a second browser window, a second document) is not part of this one
+            popups.append(h)
+    popups = popups[:4]
     for h in popups + [hwnd]:  # popups first: an open menu is what the next command is about
         _read_one(h, out, seen, rich)
+    if not rich and sees_nothing(out):
+        # Nothing to go on (a remote desktop, a drawn interface): read the picture, so "click Orders" still has something to click.
+        try:
+            import vision
+            return vision.elements(hwnd)
+        except Exception:
+            pass
     if rich and sum(1 for e in out if e["role"] != "button") < 25:
         # The app tells Windows very little about itself (3D tools, slicers, canvases): read the pixels instead.
         try:
