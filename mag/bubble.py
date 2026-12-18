@@ -152,7 +152,10 @@ class HomeBubble(QWidget):
 
     def _save_home(self, why):
         sm = self.owner.settings_manager
-        sm.setValue("home_dx", str(self._off.x())); sm.setValue("home_dy", str(self._off.y())); sm.setValue("home_screen", self._home_scr)
+        try:
+            sm.setValue("home_dx", str(self._off.x())); sm.setValue("home_dy", str(self._off.y())); sm.setValue("home_screen", self._home_scr)
+        except Exception as e:                       # a home that cannot be saved is still where the bubble sits now; never a crash
+            log_msg(f"HOME NOT SAVED ({why}): {e}"); return
         log_msg(f"HOME SAVED ({why}): {self._off.x()}, {self._off.y()} on {self._home_scr or 'main screen'}, copy {INSTANCE or 'main'} port {os.environ.get('FREEFALL_PORT', '47800')}")
 
     def _place(self):

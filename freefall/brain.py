@@ -859,6 +859,8 @@ def run_openai(command, observe, execute, base_url, model, key="", log=print, he
             text = (msg.get("content") or "").strip()
             if not acted and not text:
                 return None
+            if not acted and re.search(r'[\[{]\s*\{?\s*"(?:do|steps)"\s*:', text):
+                return None                    # a model without tools wrote its plan as JSON: carried out by the text-plan loop, never read out as words
             return (text or "Done.")[:320]
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         said = None

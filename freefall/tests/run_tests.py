@@ -731,7 +731,7 @@ def live_source(screen):
         check("direct: 'read this page' uses it", "read directly" in out, out.strip()[-120:])
         url, seen = fake_ai([{"do": "say", "text": "It says pineapple."}])
         ff("--once", "what does the bottom line say", "--window", "Bubbl Long Page", "--brain-url", url, "--brain-model", "test")
-        sent = seen[0]["messages"][0]["content"] if seen else ""
+        sent = " ".join(str(m.get("content") or "") for m in seen[0]["messages"]) if seen and "messages" in seen[0] else ""      # every message: the instructions come first now
         check("direct: a question sends the model the page's own text", "pineapple" in sent and "read directly" in sent, sent[-160:])
     finally:
         shut(proc, hwnd)
