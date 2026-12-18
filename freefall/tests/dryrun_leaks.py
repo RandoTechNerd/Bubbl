@@ -47,6 +47,7 @@ subprocess.Popen = popen
 st = freefall.Steerer(argparse.Namespace(window=None, dry_run=True, yes=False, quiet=True, no_llm=True, model=None, model_given=False,
                                          brain_url=None, brain_model=None, brain_key_env=None, record=False), None, None)
 st.confirm = lambda *a, **k: False
+hands.DRY[0] = False             # the hands' own practice-mode net off: this check is there to see any path that would act without it
 n = 0
 for f in sorted(glob.glob(os.path.join(HERE, "*.txt"))):
     if re.search(r"page_sample|images_checks_notes|speech_model", f): continue

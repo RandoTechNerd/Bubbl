@@ -33,7 +33,12 @@ ACTS = [0]          # goes up with every key, click and scroll Bubbl sends: anyt
 ACTED_AT = [0.0]     # when Bubbl last pressed, clicked, typed or moved the pointer (for the timing line)
 
 
+DRY = [False]        # practice mode (a dry run): nothing is ever pressed, clicked, scrolled or moved, whatever asks
+
+
 def _send(*inputs):
+    if DRY[0]:
+        return
     ACTS[0] += 1; ACTED_AT[0] = time.monotonic()
     arr = (INPUT * len(inputs))(*inputs)
     _user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
@@ -59,6 +64,8 @@ def cursor():
 
 def glide_to(x, y, seconds=0.18):
     """Move the pointer in a short ease-out so the person can follow it."""
+    if DRY[0]:
+        return
     sx, sy = cursor()
     steps = max(1, int(seconds / 0.012))
     for n in range(1, steps + 1):
@@ -104,7 +111,7 @@ def scroll(notches):
 def over(hwnd, fn):
     """Run fn (a wheel turn) with the pointer over the window hwnd. The wheel goes to whatever is under the pointer, not to
     the window in front, so when the pointer is somewhere else it slips to the middle of hwnd for that moment and back."""
-    if not hwnd:
+    if not hwnd or DRY[0]:
         return fn()
     r = ctypes.wintypes.RECT(); _user32.GetWindowRect(hwnd, ctypes.byref(r)); x, y = cursor()
     if r.left <= x < r.right and r.top <= y < r.bottom and _user32.WindowFromPoint(ctypes.wintypes.POINT(x, y)) and \

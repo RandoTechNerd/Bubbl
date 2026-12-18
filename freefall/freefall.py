@@ -1027,6 +1027,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
         except Exception:
             pass
         self.args, self.listener, self.mouth = args, listener, mouth
+        hands.DRY[0] = bool(getattr(args, "dry_run", False))     # practice mode: the hands themselves refuse to act (the net under every path)
         if getattr(args, "dry_run", False):
             global SETTINGS_FROZEN
             SETTINGS_FROZEN = True

@@ -301,8 +301,8 @@ class ModelMixin:
             self.narrate(f"{verb} {name}.")
             fast = ff.load_settings().get("pace") == "fast"          # fast mode: barely pause, for when you trust it
             zoomer.focus(rect=el["rect"], label=f"{verb} {name}", hold=ff.DWELL + 12)
-            hands.glide_to(cx, cy)
             if not self.args.dry_run:
+                hands.glide_to(cx, cy)                          # practice mode never moves the real pointer
                 zoomer.lens_on(el["rect"])                       # never click ahead of the lens: the place is framed first, in fast mode too
             quick_again = time.monotonic() - self.last_click < 3.0     # mid-job: the lens is already there, no need to linger
             pause = 0.12 if fast else (0.3 if quick_again else ff.DWELL)

@@ -754,6 +754,7 @@ def live():
     import screen
     import zoomer
     print("Part 2: live (hands off the mouse for a minute)")
+    import hands as _hands; _hands.DRY[0] = False          # the unit part made practice-mode steerers; this part drives the real pointer
     log = os.path.join(tempfile.mkdtemp(prefix="freefall_test_"), "pad.log")
     port = os.environ.get("FREEFALL_PORT", "47800"); inst = os.environ.get("FREEFALL_INSTANCE", "") or ("" if port in ("", "47800") else "port" + port)
     zlog = os.path.join(os.path.dirname(ROOT), "OK_ZOOMER_LOG.txt" if not inst else f"OK_ZOOMER_LOG_{inst}.txt")
