@@ -37,6 +37,11 @@ def read():
     nl = _reg(r"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate", "Data")
     out["night light"] = ("on" if isinstance(nl, str) and len(nl) > 38 and nl[36:38] == "15" else "off") if nl else "(not set)"
     out["do not disturb"] = {0: "on", 1: "off"}.get(_reg(r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings", "NOC_GLOBAL_SETTING_TOASTS_ENABLED"), "off")
+    try:      # the person's own Bubbl (its real settings, whatever APPDATA a test uses): a test must never pause or mute it
+        real = json.load(open(os.path.join(os.path.expanduser("~"), "AppData", "Roaming", "Bubbl", "settings.json"), encoding="utf-8"))
+        out["their Bubbl paused"], out["their Bubbl muted"] = bool(real.get("paused")), bool(real.get("muted"))
+    except (OSError, ValueError):
+        pass
     return out
 
 

@@ -84,8 +84,9 @@ class HomeBubble(QWidget):
         self._pin = None                                                             # while set, the bubble sits here (say, on the box being typed into) instead of at home
         self._linked = False; self._menu = None                                     # a model is connected (the bubble flashes orange when it connects)
         sm = owner.settings_manager
-        try: self._off = QPoint(int(str(sm.value("home_dx", "0"))), int(str(sm.value("home_dy", "0"))))
-        except: self._off = QPoint(0, 0)
+        dx0, dy0 = ("-420", "-300") if INSTANCE else ("0", "0")    # a test copy rests away from the person's own bubble, so a test's clicks never land on theirs
+        try: self._off = QPoint(int(str(sm.value("home_dx", dx0))), int(str(sm.value("home_dy", dy0))))
+        except: self._off = QPoint(int(dx0), int(dy0))
         self._home_scr = str(sm.value("home_screen", "") or "")                      # which screen the home is on (several screens)
         self._font = QFont("Century Gothic", 11); self._font.setWeight(QFont.Weight.DemiBold)
         self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
@@ -145,8 +146,8 @@ class HomeBubble(QWidget):
         return int(max(160.0 * self.k, min(680.0 * self.k, self._vis[1] - self._vis[0] - 16.0 - 96.0 * self.k)))
 
     def reset_home(self):
-        """Back to where it starts: the middle of the screen, just above the taskbar."""
-        self._off = QPoint(0, 0); self._home_scr = QGuiApplication.primaryScreen().name(); self._pin = None
+        """Back to where it starts: the middle of the screen, just above the taskbar (a test copy: its own spot, off to one side)."""
+        self._off = QPoint(-420, -300) if INSTANCE else QPoint(0, 0); self._home_scr = QGuiApplication.primaryScreen().name(); self._pin = None
         self._save_home("reset"); self._place(); self._ring = max(self._ring, 0.6); self._run(12)
 
     def _save_home(self, why):

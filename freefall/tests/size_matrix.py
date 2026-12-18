@@ -122,7 +122,7 @@ def main():
             if not front(he): raise RuntimeError("the Edit Pad would not come to the front, so nothing was sent")
             out, secs, lens, cards = ff("put the bubble back", "Bubbl Edit Pad"); time.sleep(0.3)
             v = winreg.QueryValueEx(winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY), "home_dx")[0]
-            return v == "0", secs, None, cards, None, out
+            return v == "-420", secs, None, cards, None, out          # a test copy's own home spot, off to one side of the person's
         def to_start(): U.SetForegroundWindow(he); time.sleep(0.2)
         TASKS = [
             ("click", pad_click("Save As")),
