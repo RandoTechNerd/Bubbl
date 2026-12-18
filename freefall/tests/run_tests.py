@@ -369,6 +369,17 @@ def unit_talk():
           and freefall.bubble_size_wanted("make the bubble smaller", 60) == 60 and freefall.bubble_size_wanted("the bubble is pretty", 100) is None)
     check("bubble: 'put the bubble back' and 'reset bubble position' send it home", all(freefall.OUR_BUBBLE_HOME.match(t) for t in ("put the bubble back", "reset bubble position", "where is the bubble"))
           and not freefall.OUR_BUBBLE_HOME.match("put the bubble chart back in the doc"))
+    # ---- 2026-12-18, from his recordings and the size matrix
+    check("speed: a short request the recogniser closed with a full stop is acted on at the first pause; a trailing or two-sentence one is not",
+          freefall.sounds_finished("Hey Bubble, compose a new message.") and freefall.sounds_finished("Okay, bubble. What time?")
+          and not freefall.sounds_finished("Hey Bubbl, open Notepad. And then") and not freefall.sounds_finished("Hey bubble, what's the average cost of")
+          and not freefall.sounds_finished("He bubbles.") and not freefall.sounds_finished("compose a new message."))
+    import everyday, screen as _screen
+    hit, start = everyday.match("open the file menu"), everyday.match("open the start menu")
+    check("menus: 'open the file menu' is the menu of the window in front, never File Explorer; the Start menu is not that rule",
+          bool(hit) and hit[0] is everyday.open_menu and (start is None or start[0] is not everyday.open_menu))
+    check("speech: Parakeet's <unk> mark (and the half word it sat in) is never kept", voice.tidy("Hey bubble, can you open this f<unk>?") == "Hey bubble, can you open this?")
+    check("screen: a button hanging off the screen is seen as off it", _screen.off_screen((-200, 100, -100, 140)) and not _screen.off_screen((100, 100, 200, 140)))
     check("mute: 'mute' is Bubbl, 'mute the sound' is the PC", bool(freefall.OUR_MUTE.match("mute")) and bool(freefall.OUR_MUTE.match("stop listening")) and bool(freefall.OUR_UNMUTE.match("unmute"))
           and freefall.local_key("mute the sound") == ("volumemute", 1) and freefall.local_key("mute") is None)
     check("connection: 'are you connected' asks for a check", bool(freefall.OUR_LINK.match("are you connected")) and bool(freefall.OUR_LINK.match("test the connection")))

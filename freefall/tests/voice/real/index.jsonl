@@ -1,0 +1,20 @@
+{"audio": "1218_101446.wav", "said": "He bubbles.", "expect": "woke"}
+{"audio": "1218_101702.wav", "said": "Okay, bubble. What time is it?", "expect": "woke"}
+{"audio": "1217_222223.wav", "said": "Hey bubble, open my notes.", "expect": "woke"}
+{"audio": "1217_222359.wav", "said": "Ebubble. What kind of stuff can you do?", "expect": "woke"}
+{"audio": "1217_231003.wav", "said": "Hey Bubble, can you draw me a picture?", "expect": "woke"}
+{"audio": "1218_004205.wav", "said": "Hey Bubble, let's do the voice set up.", "expect": "woke"}
+{"audio": "1218_004347.wav", "said": "Hey Bubble, can you enter basic mode?", "expect": "woke"}
+{"audio": "1218_004410.wav", "said": "Hey Bubble, what can you do?", "expect": "woke"}
+{"audio": "1218_004623.wav", "said": "Hey Bubble, can you open Notepad for me?", "expect": "woke"}
+{"audio": "1218_004729.wav", "said": "Hey bubble.", "expect": "woke"}
+{"audio": "1218_004741.wav", "said": "Okay Bubble, can you delete the last sentence in this notepad document?", "expect": "woke"}
+{"audio": "1218_004844.wav", "said": "Hey Bubble, will you close the notepad?", "expect": "woke"}
+{"audio": "1218_004925.wav", "said": "Hey Bubble, can you open the start menu?", "expect": "woke"}
+{"audio": "1218_004931.wav", "said": "Hey Bubble, can you open Google Chrome?", "expect": "woke"}
+{"audio": "1218_004941.wav", "said": "Hey Bubble, close the Start menu.", "expect": "woke"}
+{"audio": "1218_005054.wav", "said": "Hey Bubble, compose a new message.", "expect": "woke"}
+{"audio": "1218_001002.wav", "said": "Okay Bubble, click the plus button.", "expect": "woke"}
+{"audio": "1218_000949.wav", "said": "Okay bubble, get a new tab in Notepad.", "expect": "woke"}
+{"audio": "1217_235526.wav", "said": "Okay.", "expect": "no wake"}
+{"audio": "1218_004401.wav", "said": "Hey Bubble, what can you do in basic mode?", "expect": "woke"}
