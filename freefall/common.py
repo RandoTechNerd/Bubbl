@@ -349,7 +349,13 @@ def calc(expr):
 
 # ------------------------------------------------------------------ about Bubbl (the FAQ, as the app answers it)
 FAQ = [
-    (r"what can you do|what do you do|what are you able to do|what are you good at|help me|what can i (?:say|ask)|what commands (?:are there|do you know|can i use)"
+    (r"what can you do (?:in basic mode|without (?:ai|a model|the internet|a key))|what works (?:in basic mode|without (?:ai|a model|a key))|what is basic mode",
+     "Without AI, in basic mode, I still open and arrange windows, click buttons by name, type and edit text, take notes and sticky notes, "
+     "set timers, tell the time and weather, do sums and keep a clipboard of my own. Questions about a page and jobs of many steps need a model.", "faq-basic"),
+    (r"(?:i want |is there |what'?s )?(?:an? )?(?:easy |quick |simple )?way to (?:mute|silence|quiet|pause) you(?:[ .,?].*)?|how (?:do|can|would) i (?:mute|silence|quiet|pause|turn off) you(?:[ .,?].*)?",
+     "Double-click me to mute me, or say Hey {name}, mute. To bring me back, double-click me again or say Hey {name}, unmute.", "faq-mute"),
+    (r"what (?:kinds?|sorts?|types?) of (?:things|stuff|jobs|tasks) can you do|what else can you do|what can you help (?:me )?with|what (?:things|stuff) can you do|"
+     r"what can you do|what do you do|what are you able to do|what are you good at|help me|what can i (?:say|ask)|what commands (?:are there|do you know|can i use)"
      r"|how do i use you|how does this work|show me what you can do|what (?:all )?can (?:bubbl|bubble) do|what are your features|list (?:your )?(?:commands|features)",
      "I can open and arrange windows, click and type, answer quick questions, set timers and alarms, check the weather and the time anywhere, do sums "
      "and conversions, look things up, and keep a clipboard of my own. Say open the FAQ for the full list.", "faq-what"),

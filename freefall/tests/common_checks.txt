@@ -79,3 +79,8 @@ what is this => !built in
 # Look-ups still go to the quick look-up
 who painted the mona lisa => quick look-up && !built in
 what is a black hole => quick look-up && !built in
+# From his recorded requests (2026-12-18 replay): help asked his own way
+what kind of things can you do => !couldn't match && !needs an AI && !went wrong
+What kind of stuff can you do? => !couldn't match && !needs an AI && !went wrong
+what can you do in basic mode => Without AI
+I want an easy way to mute you. What should I do? => Double-click me
