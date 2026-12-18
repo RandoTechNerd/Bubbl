@@ -6,7 +6,7 @@ import time
 import json
 import math
 from PyQt6.QtWidgets import QApplication, QWidget, QSystemTrayIcon, QMenu
-from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRectF, QSettings, QSharedMemory, QProcess
+from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRect, QRectF, QSettings, QSharedMemory, QProcess
 from PyQt6.QtGui import (
     QPainter, QBrush, QPen, QColor, QPixmap, QFont, QFontMetrics, QPainterPath, QCursor, QIcon, QGuiApplication)
 from PyQt6.QtNetwork import QUdpSocket, QHostAddress
@@ -208,10 +208,13 @@ class Magnifier(QWidget):
             spot = self._ai_home() if self.home.isVisible() else None      # where the bubble is, in raw screen pixels
             lens = {"at": [int(self._ai_pos[0]), int(self._ai_pos[1])], "target": [int(self._ai["tx"]), int(self._ai["ty"])]} if (self._ai is not None and self._ai_shown) else None   # raw pixels: where the lens is, and where it is going
             return {"ok": True, "app": APP_NAME, "version": VERSION, "busy": self._is_active, "frame_closed": self.spot.frame_closed, "bubble": [int(spot[0]), int(spot[1])] if spot else None, "spot": self.spot.active(),
-                    "lens": lens, "bubble_size": round(self.home.k, 3), "bubble_box": [self.home.x(), self.home.y(), self.home.width(), self.home.height()] if self.home.isVisible() else None,
+                    "lens": lens, "bubble_size": round(self.home.k, 3), "bubble_card": self._card_raw(), "bubble_box": [self.home.x(), self.home.y(), self.home.width(), self.home.height()] if self.home.isVisible() else None,
                     "showing": ("zoom" if self.spot._zoom is not None else "model" if self.spot._model is not None else "sketch" if self.spot._sketch is not None else "diagram" if self.spot._diagram is not None else "cover" if self.spot._cover is not None else "spot") if self.spot.active() else ""}
         if cmd == "release": self._ai_release(); return {"ok": True}
-        if cmd == "resense": self.home._screens_changed(); return {"ok": True, "bubble_size": round(self.home.k, 3)}    # as after a screen change (the tests use it)
+        if cmd == "resense":                       # as after a screen change (the tests use it); "work": [l, t, r, b] logical stands in a smaller work area, [] puts the real one back
+            wk = msg.get("work")
+            if isinstance(wk, list): self.home._work_override = QRect(int(wk[0]), int(wk[1]), int(wk[2] - wk[0]), int(wk[3] - wk[1])) if len(wk) == 4 else None
+            self.home._screens_changed(); return {"ok": True, "bubble_size": round(self.home.k, 3)}
         if cmd == "restart": QTimer.singleShot(150, self.restart_app); return {"ok": True}   # Bubbl asks for this after improving itself
         if cmd == "splash":
             # Droplet hits the screen and a wake races outward. x,y (raw pixels) are optional: default is screen centre.
@@ -492,6 +495,14 @@ class Magnifier(QWidget):
         if pt is None: return None
         scr = QGuiApplication.screenAt(QPoint(int(pt.x()), int(pt.y()))) or QGuiApplication.primaryScreen(); sg = scr.geometry(); d = scr.devicePixelRatio()
         return sg.x() + (pt.x() - sg.x()) * d, sg.y() + (pt.y() - sg.y()) * d
+
+    def _card_raw(self):
+        """The bubble's drawn card in raw screen pixels [l, t, r, b] (None when hidden), and the screen's work area."""
+        c = getattr(self.home, "_card", None)
+        if c is None or not self.home.isVisible(): return None
+        scr = QGuiApplication.screenAt(c.center().toPoint()) or QGuiApplication.primaryScreen(); g = scr.geometry(); d = scr.devicePixelRatio(); a = getattr(self.home, "_work_override", None) or scr.availableGeometry()
+        raw = lambda x, y: [int(g.x() + (x - g.x()) * d), int(g.y() + (y - g.y()) * d)]
+        return {"card": raw(c.left(), c.top()) + raw(c.right(), c.bottom()), "work": raw(a.left(), a.top()) + raw(a.right() + 1, a.bottom() + 1)}
 
     def _ai_release(self):
         # Don't just vanish: shrink back into a small bubble and return to the status bubble.

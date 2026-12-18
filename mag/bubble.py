@@ -157,12 +157,13 @@ class HomeBubble(QWidget):
     def _place(self):
         """Keep this window wholly on screen and put the bubble where it belongs inside it. Near an edge the bubble
         sits toward that side of the window, so its text has the whole window to grow into, away from the edge."""
-        scr = self._home_screen(); a = scr.availableGeometry(); m = int(self.R) + 8
+        scr = self._home_screen(); a = getattr(self, "_work_override", None) or scr.availableGeometry(); m = int(self.R) + 8   # (the tests can stand in a smaller screen)
         ax = max(a.left() + m, min(a.right() - m, a.center().x() + self._off.x()))          # where the bubble itself is, on screen
-        ay = max(a.top() + m, min(a.bottom() + 30 - 62, a.bottom() - 32 + self._off.y()))
-        kept = QPoint(ax - a.center().x(), ay - (a.bottom() - 32))
-        if kept != self._off and self._pin is None and abs(kept.x() - self._off.x()) + abs(kept.y() - self._off.y()) > 2:
-            self._off = kept; self._save_home("kept on screen")                         # a home off the screen (a smaller screen, a new scale) comes back onto it
+        ay = max(a.top() + m, min(a.bottom() - max(32.0, self.R + 6.0), a.bottom() - 32 + self._off.y()))   # a big bubble sits higher: all of it above the taskbar
+        ay = int(ay)
+        hx, hy = a.center().x() + self._off.x(), a.bottom() - 32 + self._off.y()      # where the saved home itself is
+        if self._pin is None and not (a.left() <= hx <= a.right() and a.top() <= hy <= a.bottom()):
+            self._off = QPoint(ax - a.center().x(), ay - (a.bottom() - 32)); self._save_home("kept on screen")   # a home off the screen (a smaller screen, a new scale) comes back onto it
         if self._pin is not None:
             scr = QGuiApplication.screenAt(self._pin) or scr; a = scr.availableGeometry()
             ax = max(a.left() + m, min(a.right() - m, self._pin.x())); ay = max(a.top() + m, min(a.bottom() - m, self._pin.y()))
@@ -618,6 +619,7 @@ class HomeBubble(QWidget):
             sag = 1.0 - (0.10 if self._state == "sad" else 0.0); R = R0 * (1.0 + max(0.24 * self._vb, 0.20 * self._ib) + (0.07 * lv if self._state == "sound" else 0.0)); w = max(self._w * pop, R * 2)
             c.setY(c.y() + (1 - min(1.0, self._pop)) * 70)   # it rises out of the taskbar and sinks back into it
             h = max(self._h * pop, R * 2); left, top = self._box(w, h, R, c)      # grows upward and inward, never off the screen
+            self._card = QRectF(self.x() + left, self.y() + top, w, h)            # where it is drawn, on screen (the tests ask)
             lobes = []
             if w > R * 2 + 3:
                 body = QPainterPath(); body.addRoundedRect(QRectF(left, top, w, h), R, R)
