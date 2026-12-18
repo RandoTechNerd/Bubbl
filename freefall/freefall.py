@@ -585,6 +585,22 @@ def known_whole(text):
                 or OUR_BUBBLE_SIZE.match(plain) or OUR_BUBBLE_HOME.match(plain))
 
 
+def sounds_finished(text):
+    """Heard so far, at the first short pause: is it a finished request? Either one Bubbl knows by heart (known_whole), or
+    a short one with the wake phrase that the recogniser closed with a full stop or question mark and that does not trail
+    off ("Hey Bubbl, compose a new message."). Then it is acted on after a third of a second instead of the full pause.
+    Measured on his recordings (2026-12-18): the full pause was 1.2-1.5 s of every request's wait."""
+    if known_whole(text):
+        return True
+    import voice
+    words, woke = voice.strip_wake(text or "")
+    w = words.strip()
+    if not woke or not w or not w.endswith((".", "?", "!")) or voice.UNFINISHED.search(w.rstrip(".!?")):
+        return False
+    n = len(w.rstrip(".!?").split())
+    return 2 <= n <= 10 and len(re.findall(r"[.?!](?=\s|$)", w)) == 1     # one whole sentence: "Okay, bubble. What time?" yes, "Open Notepad. And then" no
+
+
 # A short whole question ("what time is it", "how's the weather"): nothing more is coming, so no need to wait out the pause.
 SHORT_QUESTION = re.compile(r"^(?:what|what's|whats|how|how's|who|who's|when|where|where's|which|is|are|do|does|can|could|will|should)\b(?:\s+\S+){2,7}$", re.I)
 
@@ -1202,7 +1218,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             zoomer.bubble("", "heard", ttl=30, heard=plain[:240])      # it heard you: your own words, on their own grey line with a microphone, before anything happens
         if not keep_app:
             self.forced = None      # each new command starts from whatever window is in front...
-        for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, zoomer.panel_close)):
+        for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, self.close_menu)):
             if pattern.match(plain):
                 print(f"\n> {command}")
                 act()
@@ -1528,7 +1544,7 @@ def main():
     zoomer.bubble("Getting my ears ready..." if cached else "First run: downloading the speech model. About a minute, once.", "working", ttl=600)
     print(f"Loading the speech model ({args.whisper})...")
     listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=0xA3 if args.ptt else None, patience=float(saved.get("patience", 1.15)))
-    listener.complete = known_whole
+    listener.complete = sounds_finished
     listener.device = None
     if saved.get("mic"):                                         # the microphone chosen by voice ("use the headset microphone")
         try:
@@ -1946,7 +1962,7 @@ def main():
         # Don't act on half a sentence: if it trails off on "and", "into", a comma... wait for the rest.
         plain_cmd = cmd.strip().rstrip(".!?")
         short_order = bool(voice.COMMANDISH.match(cmd)) and len(cmd.split()) <= 7 or (bool(DICT_ASK.match(plain_cmd)) and len(plain_cmd.split()) > 1) \
-            or known_whole(heard)                    # a whole request it knows: no waiting to see if more is coming
+            or known_whole(heard) or (listener.early_last and sounds_finished(heard))    # whole, or closed off at the first pause: no waiting to see if more is coming
         if not busy and cmd and not args.ptt and not short_order:
             # People pause mid-thought. Before acting, give them a moment to go on: if they start talking again, it is all one request.
             deadline = time.monotonic() + 1.2

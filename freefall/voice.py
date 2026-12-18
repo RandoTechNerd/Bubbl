@@ -123,6 +123,8 @@ def engine_wanted():
 
 
 def tidy(text):
+    text = re.sub(r"\s+([?.!,])", r"\1", re.sub(r"\w*<unk>\w*", "", text or "")).strip()   # Parakeet's mark for a sound it has no letters for (and the half word it was in): never typed or acted on
+    text = re.sub(r"\s{2,}", " ", text)
     for _ in range(3):
         text = STRAY.sub("", MADE_UP.sub("", text).strip()).strip()
     return text
@@ -253,6 +255,7 @@ class Listener(threading.Thread):
         self.complete = None          # called with the words so far at the first short pause: True when they already make a whole request
                                       # Bubbl knows how to do, so it acts after a third of a second of quiet instead of the full patience
         self.early = 0                # how many utterances were ended early that way
+        self.early_last = False       # and whether the last one was
         self.talking = False          # True from the moment sound starts until that utterance has been turned into words
         self.off = threading.Event()  # set: the microphone is closed and nothing is heard (mute, with "stop listening completely" on)
         self.sounds = {}              # the last few things heard, with their sound, so one can be listened to again more carefully
@@ -308,7 +311,7 @@ class Listener(threading.Thread):
         import sounddevice as sd
         with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio, device=getattr(self, "device", None)):
             floor, pre, buf, voiced, quiet, talking = 0.004, [], [], 0, 0, False
-            checked, known = False, None
+            checked, known, real_quiet = 0, None, 0
             silent = 0
             while True:
                 try:
@@ -349,10 +352,10 @@ class Listener(threading.Thread):
                     continue
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
-                if loud: spoke = time.monotonic(); checked = False
-                if (self.ptt_vk is None and self.complete is not None and quiet == 12 and quiet < end_after and not checked
+                if loud: spoke = time.monotonic(); checked = 0
+                if (self.ptt_vk is None and self.complete is not None and quiet in (12, 20) and quiet < end_after and checked < (1 if quiet == 12 else 2)
                         and hasattr(self.whisper, "quick") and len(buf) >= 20):
-                    checked = True                                       # once per pause: a quick listen to everything said so far
+                    checked += 1                                         # at the first short pause, and once more a quarter second on: a quick listen to everything said so far
                     try:
                         try:
                             guess = self.whisper.quick(np.concatenate(buf[:len(buf) - 8]), exact=True)
@@ -361,7 +364,7 @@ class Listener(threading.Thread):
                         if guess and self.on_partial:
                             self.on_partial(guess)                                 # the exact words so far, at the first pause: the bubble shows them at once
                         if guess and self.complete(guess):
-                            quiet = end_after; self.early += 1; known = guess      # a whole, known request: no need to wait out the pause
+                            real_quiet = quiet; quiet = end_after; self.early += 1; known = guess      # a whole, known request: no need to wait out the pause
                     except Exception:
                         pass
                 if len(buf) % 2 == 0 and self.on_level:
@@ -386,13 +389,14 @@ class Listener(threading.Thread):
                     threading.Thread(target=preview, daemon=True).start()
                 if quiet >= end_after or len(buf) > 500:  # 15 s cap
                     talking, voiced, pre = False, 0, []
-                    keep = len(buf) - max(0, quiet - 9)          # drop the silence that ended it (all but a quarter second): quicker, and
+                    keep = len(buf) - max(0, (real_quiet if known else quiet) - 9)          # drop the silence that ended it (all but a quarter second; ended early, only the pause it really had): quicker, and
                     audio = np.concatenate(buf[:keep]) if keep >= 12 else None   # silence is where the recogniser makes words up
                     # A request already understood from the quick listen is taken as heard: the full listen would only say it again, half a second later.
                     ended = time.monotonic(); self.talking = False
                     if self.on_voice: self.on_voice(False)          # the bubble says "heard you" now, before the words are worked out
                     text = known or (self.whisper.transcribe(audio) if audio is not None else "")
                     self.timing = {"spoke": spoke, "ended": ended, "decoded": time.monotonic(), "early": bool(known)}   # for the per-stage timing line
+                    self.early_last = bool(known)
                     known = None
                     if self.on_utterance and audio is not None:
                         try: self.on_utterance(text, audio, dict(getattr(self.whisper, "last", {}) or {}))
