@@ -4,7 +4,7 @@
 
 # sticky notes (Bubbl's own; plain "open Sticky Notes" stays the Windows app)
 make a sticky note that says call Dana about the hinge prints => sticky note: call dana
-note to self buy clear PETG => sticky note: buy clear petg
+note to self buy clear PETG => (note)
 show my sticky notes => (sticky notes:
 pull up my post-its => (sticky notes:
 hide my sticky notes => put away
@@ -28,7 +28,7 @@ move the file to Documents => !window spot
 # screen notes and arrows
 label the people on my webcam as Dana and Sam => label faces: ['dana', 'sam']
 label the people on the screen => label faces: numbered
-write remember the tolerance on the screen => screen note at
+write remember the tolerance on the screen => (marks: text 'remember the tolerance')
 clear the labels => annotations cleared
 [Settings - Gmail] explain this screen with labels => explain the screen with labels
 

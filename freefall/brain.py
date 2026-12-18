@@ -19,6 +19,25 @@ import hands
 import screen
 
 
+def simple():
+    """Simple replies (Settings): short, plain answers, one sentence."""
+    try:
+        import os
+        with open(os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json"), encoding="utf-8") as f:
+            return bool(json.load(f).get("simple", False))
+    except Exception:
+        return False
+
+
+SIMPLE_RULE = ("\n\nSimple replies are on: whatever you finally say to the person is one short, plain sentence of at most fifteen "
+               "words, with no extra detail, lists or suggestions. Questions you must ask (to confirm something risky) stay short too.")
+
+
+def system():
+    """The instructions, with the Simple replies rule added when that setting is on. (Two fixed versions, so the cache stays warm.)"""
+    return SYSTEM + SIMPLE_RULE if simple() else SYSTEM
+
+
 def effort():
     """How long the model may think: the Speed or accuracy slider in Settings (low, medium or high)."""
     try:
@@ -32,6 +51,87 @@ def effort():
 DEFAULT_MODEL = "claude-opus-5-5"
 used = {"in": 0, "out": 0, "model": ""}     # tokens the current command has spent so far (the caller resets and reads it)
 FAST_MODEL = "claude-haiku-5-5"             # short, plain requests go here when the fast lane is on: seconds matter more than depth
+
+
+# ---------------------------------------------------------------- connections kept open between requests
+# A fresh secure connection to a model service costs a few hundred milliseconds before a single word is sent.
+# So one Claude client is kept (it holds its connections open), other services go through a small pool of open
+# connections, and warm() opens them while the person is still talking.
+import threading as _threading
+_CLAUDE = {}
+_POOL = {}
+_POOL_LOCK = _threading.Lock()
+_WARMED = {}
+
+
+def claude(timeout=600.0, retries=2):
+    """The shared Claude client for the key in use now (a new key gets a new client)."""
+    import os
+    import anthropic
+    k = (os.environ.get("ANTHROPIC_API_KEY", ""), float(timeout), int(retries))
+    c = _CLAUDE.get(k)
+    if c is None:
+        c = _CLAUDE[k] = anthropic.Anthropic(timeout=timeout, max_retries=retries)
+    return c
+
+
+def http(method, url, body=None, headers=None, timeout=120.0):
+    """One request over a kept-open connection to that host. Returns (status, bytes). Raises OSError when nothing answers."""
+    import http.client
+    import ssl
+    import urllib.parse
+    u = urllib.parse.urlsplit(url); key = (u.scheme, u.netloc)
+    path = (u.path or "/") + (("?" + u.query) if u.query else "")
+    data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode("utf-8")
+    for attempt in (0, 1):
+        with _POOL_LOCK:
+            conn = _POOL.pop(key, None)
+        reused = conn is not None
+        if conn is None:
+            if u.scheme == "https":
+                conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=ssl.create_default_context())
+            else:
+                conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
+        conn.timeout = timeout
+        try:
+            if conn.sock is not None:
+                conn.sock.settimeout(timeout)
+            conn.request(method, path, body=data, headers=dict(headers or {}))
+            r = conn.getresponse(); out = r.read()
+            if r.will_close:
+                conn.close()
+            else:
+                with _POOL_LOCK:
+                    old = _POOL.pop(key, None)
+                    _POOL[key] = conn
+                if old is not None:
+                    old.close()
+            return r.status, out
+        except (http.client.HTTPException, ConnectionError, OSError):
+            conn.close()
+            if reused and attempt == 0:
+                continue                                 # the server had quietly closed a kept connection: open a new one, once
+            raise
+    raise OSError("no answer")
+
+
+def warm(base_url=None, key=""):
+    """Get the model service ready while the person is still talking: open the connection and, for Claude, load the fixed
+    instructions into the cache. At most every 20 s (Claude's cache: every 4 minutes per model, which keeps it from expiring)."""
+    import os
+    target = base_url or ("claude" if os.environ.get("ANTHROPIC_API_KEY") else None)
+    if not target or time.monotonic() - _WARMED.get(target, -1e9) < 20.0:
+        return
+    _WARMED[target] = time.monotonic()
+    def go():
+        try:
+            if target == "claude":
+                claude().models.list(limit=1)
+            else:
+                http("GET", target.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=6.0)
+        except Exception:
+            pass
+    _threading.Thread(target=go, daemon=True).start()
 
 
 def _keyed(elements, ids):
@@ -307,7 +407,7 @@ def fix_text(text, context="", ask=None):
         return re.sub(r"^```[a-z]*\s*|\s*```\s*$", "", out).strip() or None
     try:
         import anthropic
-        resp = anthropic.Anthropic(timeout=12.0, max_retries=1).messages.create(
+        resp = claude(12.0, 1).messages.create(
             model="claude-haiku-5-5", max_tokens=2000, output_config={"effort": "low"},
             system="The user dictated the text below through speech recognition, into the app described. Correct only clear recognition "
                    "mistakes (a wrong word that sounds like the right one, a misheard name or product, a missing or stray capital, broken "
@@ -329,7 +429,7 @@ def ask_text(prompt, model=DEFAULT_MODEL, ask=None, max_tokens=3000):
         if ask is not None:
             return ask(prompt) or ""
         import anthropic
-        resp = anthropic.Anthropic(timeout=60.0, max_retries=1).messages.create(model=model, max_tokens=max_tokens, output_config={"effort": effort()},
+        resp = claude(60.0, 1).messages.create(model=model, max_tokens=max_tokens, output_config={"effort": effort()},
                                                                                  messages=[{"role": "user", "content": prompt}])
         u = getattr(resp, "usage", None)
         if u is not None:
@@ -345,19 +445,58 @@ CAD_RULES = ("You write a 3D-printable model as BREPcode code. Reply with the co
              "(these become sliders). Build the shape with: cube([x, y, z]) (corner at the origin), cylinder({ r, h }) or cylinder({ r1, r2, h }) (axis up from z = 0), sphere({ r }), "
              "translate([x, y, z], shape), rotate([xDeg, yDeg, zDeg], shape), union(a, b, ...), difference(a, b, ...), intersection(a, b), "
              "linearExtrude({ h }, polygon([[x, y], ...])). Plain JavaScript is allowed (let, for, Math, arrays). The last statement is `return <shape>;`. "
-             "Keep it simple and solid: flat on the bed (z = 0), printable without supports where you can, nothing thinner than 1.2 mm.")
+             "Keep it simple and solid: flat on the bed (z = 0), printable without supports where you can, nothing thinner than 1.2 mm. "
+             "Build exact: a rounded box is fillet({ r, edges: \"z\" }, cube([x, y, z])); a taper is cylinder({ r1, r2, h }); a curved outline is "
+             "path2d with bezierTo (about 6 curves a side), never a polygon of 20 or more sampled points; overlapping cutters one difference() at a time.")
 
 
-def write_cad(wanted, model=DEFAULT_MODEL, error=None, previous=None, ask=None):
+def _image_block(path):
+    """A picture as a Claude image block (shrunk to 1400 px, JPEG), or None."""
+    try:
+        import base64, io
+        from PIL import Image
+        with Image.open(path) as im:
+            im = im.convert("RGB"); im.thumbnail((1400, 1400)); b = io.BytesIO(); im.save(b, "JPEG", quality=88)
+        return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(b.getvalue()).decode("ascii")}}
+    except Exception:
+        return None
+
+
+def describe_for_cad(path, model=DEFAULT_MODEL):
+    """What object a picture shows, as a maker would order it: "a small tapered cactus planter, about 80 mm across and 70 mm
+    tall, with a drainage hole and a saucer". One line, for the BREPcode catalogue and for the code. '' on failure."""
+    blk = _image_block(path)
+    if blk is None:
+        return ""
+    try:
+        resp = claude(60.0, 1).messages.create(model=model, max_tokens=1200, output_config={"effort": "low"}, messages=[{"role": "user", "content": [blk, {"type": "text", "text":
+               "Name the main object in this picture as something to 3D print, in one line: what it is and its overall shape, starting "
+               "with 'a' or 'an', then a semicolon, then believable sizes in exactly this form: 'height N mm, width N mm, depth N mm' "
+               "and, if it is round, also 'top diameter N mm, bottom diameter N mm', and 'wall N mm' if it is hollow. Leave out colours, "
+               "plants, soil, backgrounds and anything that is not the object itself. No other words."}]}])
+        u = getattr(resp, "usage", None)
+        if u is not None:
+            used["in"] += int(getattr(u, "input_tokens", 0) or 0); used["out"] += int(getattr(u, "output_tokens", 0) or 0)
+        return next((b.text for b in resp.content if b.type == "text"), "").strip().strip(".")[:200]
+    except Exception as e:
+        print(f"   (could not describe the picture: {type(e).__name__}: {str(e)[:120]})")
+        return ""
+
+
+def write_cad(wanted, model=DEFAULT_MODEL, error=None, previous=None, ask=None, image=None):
     """The code for a model that is in nobody's catalogue, in one call. error and previous: the last try and what the kernel said about
-    it, for one repair. ask: a function(prompt) -> text for a plugged-in model, instead of Claude. Returns the code or None."""
-    prompt = f"Make: {wanted}" + (f"\n\nYour last attempt did not build. The kernel said: {error}\n\nThat attempt:\n{previous}\n\nSend the corrected code, whole." if error else "")
+    it, for one repair. ask: a function(prompt) -> text for a plugged-in model, instead of Claude. image: a picture of the
+    object to model (Claude only), sent with the words. Returns the code or None."""
+    prompt = f"Make: {wanted}" + (" Model the object in the attached picture: match its proportions and features, simplified to print well." if image else "") \
+        + (f"\n\nYour last attempt did not build. The kernel said: {error}\n\nThat attempt:\n{previous}\n\nSend the corrected code, whole." if error else "")
     try:
         if ask is not None:
             out = ask(CAD_RULES + "\n\n" + prompt) or ""
         else:
             import anthropic
-            resp = anthropic.Anthropic(timeout=60.0, max_retries=1).messages.create(model=model, max_tokens=4000, output_config={"effort": effort()}, system=CAD_RULES, messages=[{"role": "user", "content": prompt}])
+            blk = _image_block(image) if image else None
+            content = [blk, {"type": "text", "text": prompt}] if blk else prompt
+            resp = claude(60.0, 1).messages.create(model=model, max_tokens=4000, output_config={"effort": effort()}, system=CAD_RULES, messages=[{"role": "user", "content": content}])
             u = getattr(resp, "usage", None)
             if u is not None:
                 used["in"] += int(getattr(u, "input_tokens", 0) or 0); used["out"] += int(getattr(u, "output_tokens", 0) or 0)
@@ -536,13 +675,13 @@ def run_api(command, observe, execute, model=DEFAULT_MODEL, log=print, header=la
     Returns the spoken summary, or raises if no credentials are available."""
     import anthropic
 
-    client = anthropic.Anthropic()
+    client = claude()
     ids = {}
     elements = _keyed(observe(), ids)
     messages = [{"role": "user", "content": f"Command: {command}\n\n{header()}Controls:\n{_listing(command, elements)}"}]
     # cache_control: the instructions, the tools and everything already said are kept warm by the service between steps,
     # so each further step sends only what is new. That is most of the speed, and most of the cost.
-    kwargs = dict(model=model, max_tokens=4000, system=SYSTEM, tools=TOOLS, output_config={"effort": effort()}, cache_control={"type": "ephemeral"})
+    kwargs = dict(model=model, max_tokens=4000, system=system(), tools=TOOLS, output_config={"effort": effort()}, cache_control={"type": "ephemeral"})
     # Opus and Fable can decline a request with stop_reason "refusal"; the server-side fallback lets
     # another model pick the turn up instead of the command silently dying.
     use_fallback = model.startswith(("claude-opus-5", "claude-fable-5"))
@@ -623,7 +762,7 @@ def plan_cli(command, elements, model=DEFAULT_MODEL, header=""):
     exe = shutil.which("claude")
     if not exe:
         return None
-    prompt = _CLI_PROMPT.format(system=SYSTEM, command=command, controls=screen.as_text(elements), header=header)
+    prompt = _CLI_PROMPT.format(system=system(), command=command, controls=screen.as_text(elements), header=header)
     try:
         out = subprocess.run([exe, "-p", "--output-format", "json", "--model", model], input=prompt,
                              capture_output=True, text=True, encoding="utf-8", timeout=120,
@@ -636,19 +775,11 @@ def plan_cli(command, elements, model=DEFAULT_MODEL, header=""):
 def plan_openai(command, elements, base_url, model, api_key="", header=""):
     """Plug in any other AI: one-shot plan from any server that speaks the OpenAI chat-completions
     format (OpenAI, Gemini's compatible endpoint, Ollama, LM Studio, llama.cpp, vLLM, OpenRouter...)."""
-    import urllib.error
-    import urllib.request
-    prompt = _CLI_PROMPT.format(system=SYSTEM, command=command, controls=screen.as_text(elements), header=header)
-    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}]}).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=body, headers=headers)
+    prompt = _CLI_PROMPT.format(system=system(), command=command, controls=screen.as_text(elements), header=header)
+    reply, err = _post(base_url, api_key, {"model": model, "messages": [{"role": "user", "content": prompt}]}, timeout=120)
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            reply = json.loads(r.read().decode("utf-8"))
-        return _parse_plan(reply["choices"][0]["message"]["content"] or "", elements)
-    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return _parse_plan(reply["choices"][0]["message"]["content"] or "", elements) if reply else None
+    except (KeyError, IndexError, TypeError):
         return None
 
 
@@ -697,20 +828,18 @@ NO_TOOLS = set()        # (address, model) pairs that said they cannot use tools
 
 
 def _post(base_url, key, body, timeout=120):
-    import urllib.error
-    import urllib.request
     headers = {"Content-Type": "application/json", "X-Title": "Bubbl"}          # OpenRouter shows the app's name, nothing about the person
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", headers=headers, data=json.dumps(body).encode("utf-8"))
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode("utf-8")), None
-    except urllib.error.HTTPError as e:
-        try: why = e.read().decode("utf-8", "replace")[:400]
-        except Exception: why = str(e)
-        return None, f"{e.code} {why}"
-    except (urllib.error.URLError, OSError, ValueError) as e:
+        status, out = http("POST", base_url.rstrip("/") + "/chat/completions", body, headers, timeout=timeout)
+    except OSError as e:
+        return None, str(e)[:200]
+    if status >= 400:
+        return None, f"{status} {out.decode('utf-8', 'replace')[:400]}"
+    try:
+        return json.loads(out.decode("utf-8")), None
+    except ValueError as e:
         return None, str(e)[:200]
 
 
@@ -722,7 +851,7 @@ def run_openai(command, observe, execute, base_url, model, key="", log=print, he
         return None
     ids = {}
     elements = _keyed(observe(), ids)
-    messages = [{"role": "system", "content": SYSTEM},
+    messages = [{"role": "system", "content": system()},
                 {"role": "user", "content": f"Command: {command}\n\n{header()}Controls:\n{_listing(command, elements)}"}]
     acted = False
     for _ in range(MAX_STEPS):
@@ -767,18 +896,14 @@ def run_openai(command, observe, execute, base_url, model, key="", log=print, he
     return "That took too many steps, so I stopped."
 
 
-def ask_openai(prompt, base_url, model, api_key=""):
-    import urllib.error
-    import urllib.request
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", headers=headers,
-                                 data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}]}).encode("utf-8"))
+def ask_openai(prompt, base_url, model, api_key="", max_tokens=None, timeout=180):
+    body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+    if max_tokens:
+        body["max_tokens"] = int(max_tokens)
+    reply, err = _post(base_url, api_key, body, timeout=timeout)
     try:
-        with urllib.request.urlopen(req, timeout=180) as r:
-            return json.loads(r.read().decode("utf-8"))["choices"][0]["message"]["content"] or ""
-    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return (reply["choices"][0]["message"]["content"] or "") if reply else None
+    except (KeyError, IndexError, TypeError):
         return None
 
 
@@ -789,7 +914,7 @@ def run_loop(goal, observe, execute, ask, header=lambda: "", max_turns=12, progr
     for turn in range(1, max_turns + 1):
         progress(turn)
         elements = observe()
-        reply = ask(_LOOP_PROMPT.format(system=SYSTEM, goal=goal, history="\n".join(history[-14:]) or "(nothing yet)",
+        reply = ask(_LOOP_PROMPT.format(system=system(), goal=goal, history="\n".join(history[-14:]) or "(nothing yet)",
                                         header=header(), controls=screen.as_text(elements)))
         if reply is None:
             return None

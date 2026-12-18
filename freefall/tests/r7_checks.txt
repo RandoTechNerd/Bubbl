@@ -1,0 +1,48 @@
+# Round 7 (2026-12-18): marks on the screen and simple diagrams, by rules. (Dry run: the marks file is not changed.)
+# --- shapes
+[Untitled - Notepad] draw a circle => (marks: circle here)
+[Untitled - Notepad] draw a big red circle here => (marks: big red circle here)
+[Untitled - Notepad] draw a box in the middle => (marks: box in the middle)
+[Untitled - Notepad] draw a thin blue line in the middle => (marks: thin blue line in the middle)
+[Untitled - Notepad] draw an arrow here => (marks: arrow here)
+[Untitled - Notepad] draw a star at the top left => (marks: star at the top left)
+[Untitled - Notepad] put a green check mark here => (marks: green check mark here)
+[Untitled - Notepad] draw an X in the top right corner => (marks: x in the top right corner)
+[Untitled - Notepad] draw a huge yellow square on the right => (marks: huge yellow square on the right)
+[Untitled - Notepad] add a small orange circle at the bottom => (marks: small orange circle at the bottom)
+[Untitled - Notepad] draw a box around the search field => (marks: draw a box around search field)
+[Untitled - Notepad] put an arrow pointing at the save button => (marks: arrow at the save button)
+[Untitled - Notepad] draw a circle here that says start here => (marks: circle here)
+# --- point things out
+[Untitled - Notepad] circle the Save button => (marks: circle Save button)
+[Untitled - Notepad] point at the address bar => (marks: point at address bar)
+[Untitled - Notepad] point to the file menu => (marks: point to file menu)
+[Untitled - Notepad] highlight the total => (marks: highlight total)
+[Untitled - Notepad] underline the second paragraph => (marks: underline second paragraph)
+[Untitled - Notepad] box the search field => (marks: box search field)
+[Untitled - Notepad] circle the send button in red => (marks: circle send button)
+[Untitled - Notepad] show me the settings button => (marks: show me settings button)
+# --- words on the screen
+[Untitled - Notepad] put text on the screen that says step one => (marks: text 'step one')
+[Untitled - Notepad] write hello world on the screen => (marks: text 'hello world')
+[Untitled - Notepad] add a caption at the bottom that says welcome back => (marks: caption 'welcome back')
+[Untitled - Notepad] add a caption saying this is the menu => (marks: caption 'this is the menu')
+# --- diagrams
+[Untitled - Notepad] draw boxes A to B to C => (marks: diagram: A -> B -> C)
+[Untitled - Notepad] flowchart: idea, then sketch, then print => (marks: diagram: Idea -> Sketch -> Print)
+[Untitled - Notepad] make a diagram with Start, then a decision, yes goes to Ship, no goes to Fix => (marks: diagram: Start -> Decision? -> Ship -> Fix)
+[Untitled - Notepad] draw a flowchart of plan, build, test, ship, celebrate => (marks: diagram: Plan -> Build -> Test -> Ship -> Celebrate)
+[Untitled - Notepad] diagram: wake up, coffee, email => (marks: diagram: Wake up -> Coffee -> Email)
+# --- clearing
+[Untitled - Notepad] clear the screen => (marks: cleared)
+[Untitled - Notepad] clear the marks => (marks: cleared)
+[Untitled - Notepad] erase everything on the screen => !(marks: diagram
+# --- not marks
+[Untitled - Notepad] draw a conclusion => !(marks:
+[Untitled - Notepad] that's a circle of friends => !(marks:
+[Untitled - Notepad] I'll point that out to him => !(marks:
+[Untitled - Notepad] highlight of my day => !(marks:
+[Untitled - Notepad] circle back to this tomorrow => !(marks:
+[Untitled - Notepad] draw me a picture of a cat => !(marks:
+[Untitled - Notepad] show me the money => !(marks:
+[Untitled - Notepad] box it up => !(marks:

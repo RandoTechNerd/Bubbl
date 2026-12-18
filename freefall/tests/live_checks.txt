@@ -1,0 +1,11 @@
+# Live look-ups (2026-12-17): his two flight questions, as heard. Run: route_check.py tests\live_checks.txt
+what's the average cost of a flight to sanity => (live look-up: flight)
+What is the cost of a flight to Santa Fe, New Mexico for this week? => (live look-up: flight)
+how much is a hotel in Denver this weekend => (live look-up: hotel)
+what's Apple's stock price => (live look-up: stock)
+how much is gas right now => (live look-up: price)
+find flights from Boston to Miami next week => (live look-up: flight)
+my airport is Seattle => (home airport: Seattle)
+what's the price of this => !live look-up
+how tall is Mount Everest => !live look-up
+click the flight button => !live look-up

@@ -1,0 +1,81 @@
+# Built-in answers with no AI (common.py, 2026-12-17). Run: route_check.py tests\common_checks.txt
+# The time and dates
+what time is it in Tokyo => In Tokyo it is
+tell me the time in Lisbon => In Lisbon it is
+time in germany => In Germany it is
+what time is it in pacific time => In Pacific Time it is
+current time => built in: time && It is
+tell me the date => Today is
+what year is it => It is 20
+what day is tomorrow => Tomorrow is
+how many days until christmas => Christmas is
+how long until valentine's day => Valentine's Day is
+how many days until thanksgiving => Thanksgiving is
+when is christmas eve => Christmas Eve is
+how many days until the 1st of may => 1st of May is in
+what day was july 4 1976 => July 4, 1976 was a Sunday
+what day is january 1 2030 => January 1, 2030 is a Tuesday
+when is the next full moon => !built in
+# The weather (Open-Meteo is not asked in a dry run)
+what's the weather in Paris => built in: weather && Checking the weather in Paris
+is it raining in London => Checking the weather in London
+what's the forecast for this week => built in: weather && !in This Week
+do i need an umbrella tomorrow => built in: weather
+how cold is it in Tokyo => Checking the weather in Tokyo
+what's the temperature => built in: weather && !quick look-up
+what's the temperature of the sun => !built in: weather
+set my weather city to Seattle => weather city: seattle
+# Sums, percentages, tips, conversions
+what is 2 to the power of 10 => is 1,024
+what is twelve times eleven => is 132
+what's the square root of 144 => is 12
+what is 18 percent of 250 => is 45
+what percent is 30 of 120 => 25 percent of 120
+what is an 18 percent tip on 75 => An 18 percent tip on $75 is $13.50, making $88.50
+what's the tip on a 52 dollar bill => $10.40
+how many kilometers is 5 miles => 8.05 kilometers
+60 mph to km/h => 96.56 km/h
+what is 100 kph in mph => 62.14 mph
+what is 350 fahrenheit in celsius => 176.7 degrees Celsius
+how many cups in a quart => 1 quart is 4 cups
+how many days in a year => 365 days
+how many teaspoons is 2 tablespoons => 6 teaspoons
+convert 5 gb to mb => 5,000 mb
+how many letters in the alphabet => 26 letters
+# Chance and games
+flip a coin => built in: coin
+roll two dice => You rolled
+roll a d20 => You rolled a
+pick a number between 1 and 10 => built in: random
+let's play rock paper scissors => say rock, paper or scissors
+scissors => I picked
+should i order pizza => built in: eight-ball
+should i reply to this email => !built in
+pick pizza or tacos => built in: choose
+how do you spell necessary => N E C E S S A R Y
+# Timers, alarms and the stopwatch (timers.py)
+set a countdown for 5 minutes => (timer: 5 minutes)
+remind me to drink water in 30 minutes => (timer: 30 minutes, drink water)
+set an alarm for 7 am => (alarm: 7:00 AM
+wake me up at 6:30 am => (alarm: 6:30 AM
+cancel my alarm => There's no alarm set
+start a stopwatch => Stopwatch started
+how long has the stopwatch been running => so far
+stop the stopwatch => Stopped at
+# About Bubbl, and small talk
+is it free => Bubbl is free
+is it a virus => For any other file, have Windows Security scan it first
+does it work on mac => Windows 10 and 11
+what's the wake word => Say Hey
+do you record me => no audio is saved
+who made you => RandoTechNerd
+good morning => built in: hello
+thank you so much => built in: thanks
+tell me a joke => built in: joke
+i'm tired => short break
+are you a robot => computer program
+what's up => built in: hello && !quick look-up
+what is this => !built in
+# Look-ups still go to the quick look-up
+who painted the mona lisa => quick look-up && !built in
+what is a black hole => quick look-up && !built in

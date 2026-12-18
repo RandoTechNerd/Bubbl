@@ -198,10 +198,22 @@ def to_windows(clip):
     return hands.set_files(clip.get("files") or [], private=False)
 
 
+def mirror():
+    """Work like the Windows clipboard (on unless turned off): every copy lands here, and a pasted clip stays on the clipboard."""
+    return bool(_settings().get("clips_watch", True))
+
+
 def paste(clip):
-    """Paste a clip into whatever has the keyboard. The Windows clipboard is put back afterwards."""
+    """Paste a clip into whatever has the keyboard. Working like the Windows clipboard (the default), the clip stays on it
+    afterwards, so Ctrl+V gives it again; otherwise the Windows clipboard is put back as it was."""
     global quiet_until
     quiet_until = time.time() + 3
+    if mirror():
+        try:
+            to_windows(clip); time.sleep(0.08); hands.press("ctrl+v")
+            return True
+        finally:
+            quiet_until = time.time() + 1.5
     try:
         if clip["kind"] == "text":
             return hands.paste_text(clip["text"])
@@ -231,7 +243,7 @@ _seen = [None]
 def watch_tick():
     """Called about once a second. With clips_watch on, an ordinary copy in any app lands on the shelf too."""
     now = seq()
-    if _seen[0] is None or not _settings().get("clips_watch"):
+    if _seen[0] is None or not mirror():
         _seen[0] = now; return
     if now == _seen[0]:
         return
@@ -271,6 +283,8 @@ OUR_CLIP_DEL = re.compile(r"^(?:delete|remove|throw away|bin|drop) (?:my |the )?
 OUR_CLIP_PIN = re.compile(r"^(?P<un>un)?pin (?:my |the )?(?:(?P<which>" + _N + r")(?:st|nd|rd|th)? )?" + _OWN + r"?clip(?: (?:number )?(?P<n>" + _N + r"))?$", re.I)
 OUR_CLIP_CLEAR = re.compile(r"^(?:clear|empty|wipe|delete all(?: of)?|throw away all(?: of)?|clean out)(?: all)?(?: of)? " + _SHELF + r"$", re.I)
 OUR_CLIP_WATCH = re.compile(r"^(?:(?P<off>stop|don'?t|quit) (?:keeping|saving|collecting|catching|remembering|keep|save|collect)|(?:keep|save|collect|catch|remember)) (?:everything|whatever|all(?: of)?(?: what)?|what) i copy(?: (?:in|on|to) " + _SHELF + r")?$"
+                            r"|^(?:make|let|have) " + _SHELF + r" (?P<off2>stop (?:working|acting) |not (?:work|act) )?(?:work|act|be|behave)? ?(?:like|the same as|as) (?:the |my )?(?:regular|windows|normal|real|system) clip ?board$"
+                            r"|^(?P<off3>un)?(?:sync|link|connect) " + _SHELF + r" (?:with|to) (?:the |my )?(?:windows |regular )?clip ?board$"
                             r"|^turn (?P<onoff>on|off) (?:clip collecting|collecting clips|the copy (?:catcher|collector))$", re.I)
 
 
@@ -426,9 +440,10 @@ def handle(st, plain, command, save_settings=None):
 
     m = OUR_CLIP_WATCH.match(p)
     if m:
-        on = not (m.group("off") or (m.group("onoff") or "").lower() == "off")
+        on = not (m.group("off") or m.group("off2") or m.group("off3") or (m.group("onoff") or "").lower() == "off")
         print(f"\n> {command}   (keep every copy: {'on' if on else 'off'})")
         if save_settings and not dry: save_settings({"clips_watch": on})
-        st.say("Okay. Everything you copy also goes into your clips." if on else "Okay. Only what you clip goes into your clips now.", "happy")
+        st.say("Okay. My clips works like your Windows clipboard: everything you copy lands there, and a clip you paste stays ready for Ctrl+V." if on
+               else "Okay. My clips is separate now: only what you clip goes in, and pasting a clip puts your clipboard back.", "happy")
         return True
     return False

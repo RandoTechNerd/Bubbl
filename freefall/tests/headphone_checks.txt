@@ -1,0 +1,24 @@
+# Headphone mode, where am I, Bluetooth (2026-12-17). Run: route_check.py tests\headphone_checks.txt
+headphone mode on => (headphone mode on)
+turn on headphones mode => (headphone mode on)
+I'm on headphones => (headphone mode on)
+I can't see the screen => (headphone mode on)
+talk me through everything => (headphone mode on)
+headphone mode off => (headphone mode off)
+I can see the screen again => (headphone mode off)
+turn off eyes free mode => (headphone mode off)
+where am I => (where am I)
+what's on my screen => (where am I)
+what bluetooth devices do I have => (bluetooth devices)
+what's connected => (bluetooth devices)
+open bluetooth settings => ms-settings:bluetooth
+connect my earbuds => (bluetooth connect: my earbuds)
+connect to my headphones over bluetooth => (bluetooth connect: my headphones)
+disconnect the speaker => (bluetooth disconnect: the speaker)
+pair new headphones => (bluetooth pair: headphones)
+connect the dots => !bluetooth
+add a slide => !bluetooth
+open my email => !bluetooth
+# as he said it, 2026-12-17 (the recogniser put a period after "A bubble")
+Connect my earbuds. I'm using my um => (bluetooth connect: my earbuds)
+Connect my headphones. => (bluetooth connect: my headphones)

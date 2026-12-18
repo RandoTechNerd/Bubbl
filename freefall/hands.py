@@ -278,7 +278,8 @@ VK = {
 VK.update({f"f{n}": 0x6F + n for n in range(1, 13)})
 VK.update({"volumeup": 0xAF, "volumedown": 0xAE, "volumemute": 0xAD, "playpause": 0xB3, "nexttrack": 0xB0, "prevtrack": 0xB1,
            "plus": 0xBB, "minus": 0xBD, "printscreen": 0x2C, "insert": 0x2D,
-           "add": 0x6B, "subtract": 0x6D})          # the number pad's + and -: a PowerPoint slide show zooms with them
+           "add": 0x6B, "subtract": 0x6D,          # the number pad's + and -: a PowerPoint slide show zooms with them
+           "comma": 0xBC, "period": 0xBE, "semicolon": 0xBA, "slash": 0xBF})          # the real punctuation keys, by name
 
 
 def parse_combo(combo):
@@ -306,3 +307,38 @@ def press(combo):
     _send(*[_key(vk=k, flags=KEYEVENTF_KEYUP | ext(k)) for k in reversed(keys)])
     return True
 
+
+def middle_click():
+    _send(_mouse(0x0020), _mouse(0x0040))            # middle button down, up
+
+
+def hwheel(units):
+    """Sideways: positive scrolls right, negative left (120 units is one notch)."""
+    _send(_mouse(0x01000, int(units)))
+
+
+def _move_abs(x, y):
+    """A real mouse move (SendInput), which apps see as the mouse moving; SetCursorPos only puts the pointer there."""
+    vl, vt = _user32.GetSystemMetrics(76), _user32.GetSystemMetrics(77)
+    vw, vh = _user32.GetSystemMetrics(78), _user32.GetSystemMetrics(79)
+    i = INPUT(type=INPUT_MOUSE)
+    i.u.mi = MOUSEINPUT(int((x - vl) * 65535 / max(1, vw - 1)), int((y - vt) * 65535 / max(1, vh - 1)), 0, 0x0001 | 0x8000 | 0x4000, 0, None)
+    _send(i)
+
+
+def drag_real(x0, y0, x1, y1, seconds=0.8, hold=0.45):
+    """Drag that apps accept as a drag-and-drop: real moves with the button down, a small start, and a pause over the target."""
+    glide_to(x0, y0, 0.15); time.sleep(0.1)
+    _move_abs(x0, y0); time.sleep(0.05)
+    _send(_mouse(MOUSEEVENTF_LEFTDOWN)); time.sleep(0.2)
+    for d in range(1, 8):
+        _move_abs(x0 + d * 3, y0 + d * 2); time.sleep(0.02)
+    t0 = time.perf_counter(); sx, sy = x0 + 21, y0 + 14
+    while True:
+        f = min(1.0, (time.perf_counter() - t0) / seconds); t = 1 - (1 - f) ** 3
+        _move_abs(sx + (x1 - sx) * t, sy + (y1 - sy) * t); time.sleep(0.015)
+        if f >= 1:
+            break
+    for d in (2, -2, 0):
+        _move_abs(x1 + d, y1); time.sleep(hold / 3)                      # hover a moment so the target shows where it will land
+    _send(_mouse(MOUSEEVENTF_LEFTUP))

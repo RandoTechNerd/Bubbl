@@ -94,10 +94,14 @@ def find_window(title_part):
     for hwnd in _top_windows():
         if want in window_title(hwnd).lower():
             return hwnd
+    for hwnd in _top_windows(minimised=True):          # a minimised one counts too (activating it brings it back)
+        if want in window_title(hwnd).lower():
+            return hwnd
     return None
 
 
-OURS = ("Bubbl Bubble", "Bubbl Menu", "OKZoomerLive", "OK Zoomer Live Settings", "Program Manager", "Windows Input Experience", "Search", "Start")
+OURS = ("Bubbl Bubble", "Bubbl Menu", "OKZoomerLive", "OK Zoomer Live Settings", "Bubbl Settings", "About Bubbl", "Program Manager", "Windows Input Experience", "Search", "Start",
+        "ScreenRecorderWindow", "TargetScreenIndicatorWindow", "Click to Do", "Snipping Tool Overlay", "Bubbl Answer", "Bubbl Clips")    # overlays, never the target
 
 
 def list_windows():

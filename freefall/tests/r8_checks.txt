@@ -1,0 +1,37 @@
+# Round 8 + 8b (2026-12-18): saved answers (no AI), the What I can do window, the Try it tour, the memory file.
+[Untitled - Notepad] what can you do => (saved answer: what can you do)
+[Untitled - Notepad] what can I say => (saved answer: what can you do)
+[Untitled - Notepad] show me what you can do => (saved answer: what can you do)
+[Untitled - Notepad] help => (saved answer: what can you do)
+[Untitled - Notepad] open the tutorial => (saved answer: what can you do)
+[Untitled - Notepad] try it => (tour: start)
+[Untitled - Notepad] start the tour => (tour: start)
+[Untitled - Notepad] teach me how to use you => (tour: start)
+[Untitled - Notepad] stop the tour => (tour: none running)
+[Untitled - Notepad] how do I get an api key => (saved answer: api key)
+[Untitled - Notepad] how do I get a gemini key => (saved answer: api key for gemini)
+[Untitled - Notepad] where do I get a claude api key => (saved answer: api key for claude)
+[Untitled - Notepad] how do I get a cloudflare token => (saved answer: api key for cloudflare)
+[Untitled - Notepad] get a jev key => (saved answer: api key for cloudflare)
+[Untitled - Notepad] what's the difference between hardcoded and AI mode => (saved answer: the two modes)
+[Untitled - Notepad] what is basic mode => (saved answer: the two modes)
+[Untitled - Notepad] do I need an api key => (saved answer: the two modes)
+[Untitled - Notepad] how can I help => (saved answer: support)
+[Untitled - Notepad] how do I support this => (saved answer: support)
+[Untitled - Notepad] can I donate => (saved answer: support)
+[Untitled - Notepad] buy you a coffee => (saved answer: support)
+[Untitled - Notepad] how do I make a flowchart => (saved answer: how do I make a diagram)
+[Untitled - Notepad] how do I change the volume => (saved answer: how do I change the volume)
+[Untitled - Notepad] how do I write an email => (saved answer: how do I write an email)
+[Untitled - Notepad] how do I take a note => (saved answer: how do I take a note)
+[Untitled - Notepad] how do I copy a comment from youtube => (saved answer: how do I copy a comment)
+[Untitled - Notepad] how do I use keyboard shortcuts => (saved answer: how do I use the keyboard by voice)
+[Untitled - Notepad] how do I set a timer => (saved answer: how do I set a timer)
+[Untitled - Notepad] how do I make a picture => (saved answer: how do I make a picture)
+[Untitled - Notepad] how do I connect my headphones => (saved answer: how do I connect earbuds)
+[Untitled - Notepad] open my memory file => (memory file:
+[Untitled - Notepad] what do you remember about me => (memory file:
+# not saved answers
+[Untitled - Notepad] how do I fly a plane => !(saved answer
+[Untitled - Notepad] help me write a poem => !(saved answer
+[Untitled - Notepad] stop => !(tour:

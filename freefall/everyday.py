@@ -530,9 +530,48 @@ def memory(s, m):
     s.say(f"{v.available / 2**30:.1f} gigabytes of memory free, of {v.total / 2**30:.0f}. {v.percent:.0f} percent in use.", "heard")
 
 
+def _proc_times():
+    """{(pid, name): user + kernel time in 100 ns units} for every process, in ONE call to Windows. Opening each process
+    in turn (what psutil does) takes about five seconds on a busy PC; this takes a few milliseconds. None if it fails."""
+    import ctypes
+    import struct
+    size = 1 << 20
+    for _ in range(6):
+        buf = ctypes.create_string_buffer(size); need = ctypes.c_ulong(0)
+        st = ctypes.windll.ntdll.NtQuerySystemInformation(5, buf, size, ctypes.byref(need)) & 0xFFFFFFFF
+        if st == 0xC0000004:                                     # too small: try again with room to spare
+            size = max(size * 2, need.value + 65536); continue
+        if st != 0:
+            return None
+        out, off, raw = {}, 0, buf.raw
+        while True:
+            nxt = struct.unpack_from("<I", raw, off)[0]
+            user, kern = struct.unpack_from("<qq", raw, off + 40)
+            ln = struct.unpack_from("<H", raw, off + 56)[0]; ptr = struct.unpack_from("<Q", raw, off + 64)[0]
+            pid = struct.unpack_from("<Q", raw, off + 80)[0]
+            name = ctypes.wstring_at(ptr, ln // 2) if ptr and ln else ""
+            out[(pid, name)] = user + kern
+            if not nxt:
+                return out
+            off += nxt
+    return None
+
+
 def cpu_hogs(s, m):
     import psutil
     zoomer.bubble("Checking what is busy", "working", ttl=10)
+    try:
+        a = _proc_times(); t0 = time.perf_counter(); time.sleep(0.5); b = _proc_times(); wall = time.perf_counter() - t0
+    except Exception:
+        a = b = None
+    if a and b:
+        use = {}
+        for k, v in b.items():
+            if k in a and k[1]:
+                use[k[1]] = use.get(k[1], 0.0) + (v - a[k]) / 1e7 / wall / psutil.cpu_count() * 100.0
+        top = [(n, v) for n, v in sorted(use.items(), key=lambda kv: -kv[1]) if n.lower() not in ("system idle process", "idle")][:3]
+        s.say("Using the most processor right now: " + ", ".join(f"{n.removesuffix('.exe')} {v:.0f} percent" for n, v in top) + ".", "heard")
+        return
     procs = list(psutil.process_iter(["name"]))
     for p in procs:
         try: p.cpu_percent(None)
@@ -631,7 +670,7 @@ RULES = [(re.compile(p, re.I), f) for p, f in [
     (r"^(?:open|show)(?: me)? (?:my |the )?recent(?:ly opened)? (?:files|documents|things)$|^what (?:files )?(?:did i|have i) (?:open|opened|use|used) (?:recently|lately)$", explore("shell:recent", "Here are your recent files.")),
     (r"^(?:open|show)(?: me)? (?:the |my )?(?:recycle|recycling) bin$|^(?:open|show)(?: me)? (?:the )?(?:trash|bin)$", explore("shell:RecycleBinFolder", "Here's the Recycle Bin.")),
     (r"^(?:what(?:'s| is) (?:the |today'?s )?date(?: today)?|what day is (?:it|today)|what(?:'s| is) today|today'?s date)\??$", say_date),
-    (r"^(?:find|locate|where(?:'s| is)|show me where)(?: is)? (?:my|the) (?P<name>(?!(?:word|text|button|link|box)\b)[\w '.-]{2,40}?)(?: file| document| doc)?(?: is| are)?$", find_named),
+    (r"^(?:find|locate|where(?:'s| is)|show me where)(?: is)? (?:my|the) (?P<name>(?!(?:word|text|button|link|box|source code|code)\b)[\w '.-]{2,40}?)(?: file| document| doc)?(?: is| are)?$", find_named),
     (r"^(?:minimi[sz]e|hide) (?:everything|all(?: the| my)?(?: open)? windows|all)(?: and show(?: me)? (?:the |my )?desktop)?$|^show(?: me)? (?:the |my )?desktop$", key("win+d")),
     (r"^(?:open|launch|show|bring up|start) (?:the )?(?:windows )?settings(?: app)?$", key("win+i")),
     (r"^(?:open|launch|show|bring up|start) (?:the )?task manager$", key("ctrl+shift+escape")),

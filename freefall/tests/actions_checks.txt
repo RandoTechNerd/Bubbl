@@ -1,0 +1,90 @@
+# Round 4 (2026-12-18): actions 1 to 30 (window and app, mouse, browser), by the key named aloud and by plain words. Rules only.
+# --- 1-10 window and app
+[Untitled - Notepad] open calculator => calculator
+[Untitled - Notepad] press alt F4 => alt+f4
+[Untitled - Notepad] close this window => alt+f4
+[Untitled - Notepad] quit this app => alt+f4
+[Untitled - Notepad] minimize this window => minimi
+[Untitled - Notepad] maximize this window => maximi
+[Untitled - Notepad] restore the window => restor
+[Untitled - Notepad] press alt tab => alt+tab
+[Untitled - Notepad] switch to the next window => alt+tab
+[Untitled - Notepad] go back to the previous window => alt+tab
+[Untitled - Notepad] windows left => win+left
+[Untitled - Notepad] snap this to the right => to the right
+[Untitled - Notepad] press win shift left => win+shift+left
+[Untitled - Notepad] put this on the other monitor => win+shift+
+[Untitled - Notepad] move this window to the other screen => win+shift+
+[Untitled - Notepad] windows D => win+d
+[Untitled - Notepad] show the desktop => win+d
+[Untitled - Notepad] open task manager => ctrl+shift+escape
+[Untitled - Notepad] control shift escape => ctrl+shift+escape
+[Untitled - Notepad] force quit this app => force quit
+[Untitled - Notepad] next desktop => win+ctrl+right
+[Untitled - Notepad] switch to the desktop on the left => win+ctrl+left
+[Untitled - Notepad] press windows control right => win+ctrl+right
+# --- 11-19 mouse
+[Untitled - Notepad] click => click where the pointer is
+[Untitled - Notepad] left click here => click here
+[Untitled - Notepad] double click => double click here
+[Untitled - Notepad] double click the word cactus => double click
+[Untitled - Notepad] right click => right click here
+[Untitled - Notepad] right click on the text editor => right click
+[Untitled - Notepad] middle click => middle click here
+[Untitled - Notepad] hover over the file menu => hover
+[Untitled - Notepad] park the mouse => park the mouse
+[Untitled - Notepad] move the mouse out of the way => park the mouse
+[Untitled - Notepad] center the mouse => centre the mouse
+[Untitled - Notepad] scroll down => scroll
+[Untitled - Notepad] scroll up a little => scroll
+[Untitled - Notepad] scroll right => scroll right
+[Untitled - Notepad] scroll to the left => scroll left
+# --- 20-30 browser
+[Inbox - Gmail - Google Chrome] press control T => ctrl+t
+[Inbox - Gmail - Google Chrome] open a new tab => (new tab)
+[Inbox - Gmail - Google Chrome] control W => ctrl+w
+[Inbox - Gmail - Google Chrome] close this tab => ctrl+w
+[Inbox - Gmail - Google Chrome] control shift T => ctrl+shift+t
+[Inbox - Gmail - Google Chrome] bring back that tab => ctrl+shift+t
+[Inbox - Gmail - Google Chrome] reopen the last tab I closed => ctrl+shift+t
+[Inbox - Gmail - Google Chrome] go to the third tab => ctrl+3
+[Inbox - Gmail - Google Chrome] switch to tab 2 => ctrl+2
+[Inbox - Gmail - Google Chrome] next tab => ctrl+tab
+[Inbox - Gmail - Google Chrome] go to the last tab => ctrl+9
+[Inbox - Gmail - Google Chrome] control L => ctrl+l
+[Inbox - Gmail - Google Chrome] go to the address bar => ctrl+l
+[Inbox - Gmail - Google Chrome] press alt left => alt+left
+[Inbox - Gmail - Google Chrome] go back => alt+left
+[Inbox - Gmail - Google Chrome] go forward => alt+right
+[Inbox - Gmail - Google Chrome] press F5 => f5
+[Inbox - Gmail - Google Chrome] reload the page => f5
+[Inbox - Gmail - Google Chrome] hard reload => ctrl+shift+r
+[Inbox - Gmail - Google Chrome] press control shift R => ctrl+shift+r
+[Inbox - Gmail - Google Chrome] control D => ctrl+d
+[Inbox - Gmail - Google Chrome] bookmark this page => ctrl+d
+# --- Ctrl+H by app
+[Inbox - Gmail - Google Chrome] control H => ctrl+h
+[Inbox - Gmail - Google Chrome] show my history => ctrl+h
+[Untitled - Notepad] find and replace => ctrl+h
+[Untitled - Notepad] open replace => ctrl+h
+[Inbox - Gmail - Google Chrome] open my downloads => ctrl+j
+# --- spoken key names
+[Untitled - Notepad] press F four => f4
+[Untitled - Notepad] hit function twelve => f12
+[Untitled - Notepad] press control shift alpha => ctrl+shift+a
+[Untitled - Notepad] press home => home
+[Untitled - Notepad] press page down => pagedown
+[Untitled - Notepad] press control plus => ctrl+plus
+[Untitled - Notepad] press the up arrow => up
+# --- not actions
+[Untitled - Notepad] I'm going to close the deal => !(key:
+[Untitled - Notepad] control yourself => !(key:
+[Untitled - Notepad] that was a close call => !(key:
+[Untitled - Notepad] windows are dirty => !(key:
+[Untitled - Notepad] press the issue with the team => !(key:
+# --- dragging by name
+[Studio] drag that video onto the timeline => (drag: that video -> the timeline
+[explorer_test - File Explorer] drag the bubbl r4 file onto the Bubbl drop folder => (drag:
+[explorer_test - File Explorer] move the report file into the archive folder => (drag:
+[Untitled - Notepad] move this sentence to the end => !(drag:
+[Untitled - Notepad] put a label on the chart saying sales are up => !(drag:

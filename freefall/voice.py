@@ -20,7 +20,17 @@ FRAME = 480  # 30 ms
 _BUBBL = r"(?:bubbl|bubble|bubbles|bubbel|bobble|bubba|buble|bubl)"
 _FF = (r"(?:free[\s-]?fall|free[\s-]?fal|freefalls|free[\s-]?full?|free[\s-]?foal|free[\s-]?fault|three[\s-]?f(?:all|ull)|tree[\s-]?fall|cree[\s-]?fall?"
        r"|freefold|pre[\s-]?fall)")
-WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
+# "Hey Bubbl" said quickly often comes out as "A bubble" or "Ah bubble" (heard that way from his own voice, 2026-12-17).
+# That only counts when a comma or a request follows, so "a bubble popped" in conversation does not wake it.
+# Said fast, "Hey Bubbl" can run together into one word: "global run setup", "Google, open my email" (his voice, 2026-12-17,
+# quiet in the room), "Ebubble, what can you do". Those count only with a comma or a request right after, like "A bubble".
+_ONEWORD = r"(?:ebubble|abubble|hebubble|ebubbl|abubbl)(?=\s*[,.!?]|\s+\w)"                 # plainly the name: anything may follow
+_SOUNDALIKE = (r"(?:global|google|gobble|goble|hubble)(?=[\s,.!?]+(?:run|connect|disconnect|pair|open|close|click|show|type|search|scroll|switch|start|stop|set up|setup|"
+               r"make|draw|read|find|go to|turn|take|paste|copy|save|send|play|zoom|remind|cancel|pause|minimize|maximize)\b)")   # only before a command
+_SLURRED = (r"(?:" + _ONEWORD + r"|" + _SOUNDALIKE + r"|(?:a|ah|eh|uh)[\s,]+" + _BUBBL + r"(?=\s*,|[\s.!?]+(?:who|what|when|where|how|why|which|is|are|can|could|would|please|open|close|click|show|run|connect|disconnect|pair|"
+            r"turn|look|use|make|take|paste|copy|clip|tag|stop|start|keep|label|follow|calibrate|search|type|go|put|move|draw|find|read|scroll|set|switch|"
+            r"generate|create|remind|cancel|pause|resume|add|give|tell|play|define|calculate|minimize|maximize|write|save|send|reply|summarize|zoom)\b))")
+WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
 # The name on its own ("Bubbl, dim my screen"). Only counts once the full phrase has been said in this run, so a room
 # that happens to mention a bubble cannot start it.
 NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
@@ -45,7 +55,7 @@ def set_name(name, heard=()):
     name = (name or "").strip()
     CUSTOM["name"], CUSTOM["heard"] = (name if name.lower() not in ("bubbl", "bubble") else ""), list(heard or [])
     own = _alts(CUSTOM["name"], CUSTOM["heard"]) if CUSTOM["name"] else ""
-    WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
+    WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
                       + (r"|(?:ok|okay|o\.?k\.?|hey|hay|hi|yo)[\s,]*(?:" + own + r")" if own else "") + r")\b[\s,.!?:]*", re.I)
     NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + ("|" + own if own else "") +
                       r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
@@ -68,8 +78,20 @@ UNFINISHED = re.compile(r"(?:\b(?:and|then|to|into|in|on|the|a|an|my|with|for|of
 # While it is already working, or just after a command, speech that starts like this counts as the next instruction
 # without the wake phrase. Ordinary conversation in the room does not.
 COMMANDISH = re.compile(r"^\W*(?:and |then |also |now |next |please )*(?:click|press|hit|tap|type|write|scroll|open|close|switch|go|select|choose|"
-                        r"show|find|read|undo|save|copy|paste|search|improve)\b", re.I)   # questions still need the wake phrase
+                        r"show|find|read|undo|save|copy|paste|search|improve|connect|disconnect|pair)\b", re.I)   # questions still need the wake phrase
 YES = re.compile(r"^\W*(?:yes|yeah|yep|yup|confirm|do it|go ahead|sure|okay|ok)\b", re.I)
+
+
+def sounds_like_a_command(heard):
+    """Heard without the wake phrase, but it sounds like a request for Bubbl ("global run setup", "open my email"): short,
+    and a command at the start or right after one misheard word. Used only to say so, never to act."""
+    t = (heard or "").strip()
+    if not t or len(t.split()) > 10:
+        return False
+    rest = re.sub(r"^\W*\w+\W+", "", t, count=1); rest2 = re.sub(r"^\W*\w+\W+", "", rest, count=1)
+    sentences = [x for x in re.split(r"[.!?]+\s*", t) if x.strip()]
+    return bool(COMMANDISH.match(t) or COMMANDISH.match(rest) or COMMANDISH.match(rest2) or any(COMMANDISH.match(x) for x in sentences[:3])
+                or re.search(r"\b(?:run|start|do) (?:the )?(?:voice )?set ?up\b", t, re.I))
 
 
 def strip_wake(text, name=False):
@@ -236,6 +258,9 @@ class Listener(threading.Thread):
         self.marks = {}               # and when each began and ended (seconds, on the monotonic clock)
         self.gate = 0.012             # sound quieter than this is never speech; the setup chat sets it for the room and the voice
         self.floor = 0.004            # how loud the room is when nobody is talking, kept up to date
+        self.rms = 0.0                # the loudness of the last moment of sound from the microphone, whatever it was
+        self.sound_at = 0.0           # when the microphone last sent any real sound (monotonic): a muted or dead one sends none
+        self.frames_at = 0.0          # when it last sent anything at all
         self._previewing = False
         self.on_utterance = None      # called with (text, audio, detail) for everything it transcribes, command or not
         self.heard = queue.Queue()
@@ -302,10 +327,11 @@ class Listener(threading.Thread):
                     return                        # leaving this block closes the microphone
                 if frame is None:
                     continue
+                rms = float(np.sqrt(np.mean(frame * frame))); self.rms = rms; self.frames_at = time.monotonic()
+                if rms > 0.0008: self.sound_at = self.frames_at          # above digital silence: the microphone is picking something up
                 if self.muted.is_set():
                     pre, buf, voiced, quiet, talking = [], [], 0, 0, False
                     continue
-                rms = float(np.sqrt(np.mean(frame * frame)))
                 if self.ptt_vk is not None:
                     loud, end_after = self._held(), 1
                 else:

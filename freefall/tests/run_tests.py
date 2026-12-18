@@ -394,6 +394,12 @@ def unit():
     check("wake: mishearing 'three fall'", w("hey three fall open settings")[1])
     check("wake: ignores ordinary talk", not w("free fall is a great song")[1])
     check("wake: old phrase no longer triggers", not w("OK Zoomer click save")[1])
+    check("wake: 'Hey Bubbl' run into one word counts before a command (global run setup, Google, open my email, Ebubble. What...)",
+          w("global run setup.") == ("run setup.", True) and w("Google, open my email") == ("open my email", True) and w("Ebubble. What kind of stuff can you do?")[1]
+          and w("A bubble. Connect my earbuds. I'm using my um") == ("Connect my earbuds. I'm using my um", True) and not w("a bubble. it was huge")[1]
+          and not w("google is a big company")[1] and not w("global warming is real")[1] and not w("gobble gobble")[1] and not w("A bubble popped")[1])
+    check("no wake phrase but it sounds like a request: said so, never acted on", voice.sounds_like_a_command("global run setup.") and voice.sounds_like_a_command("Click Save.")
+          and not voice.sounds_like_a_command("Good job. Hahaha.") and not voice.sounds_like_a_command("we should open a restaurant one day maybe and sell soup"))
     check("wake: the name alone counts only when asked for, and never swallows 'Bubbl settings'", w("Bubbl, can you dim my screen?") == ("Bubbl, can you dim my screen?", False)
           and voice.strip_wake("Bubbl, can you dim my screen?", name=True) == ("can you dim my screen?", True) and voice.strip_wake("Free fall. Click save", name=True) == ("Click save", True)
           and not voice.strip_wake("Bubbl settings", name=True)[1] and not voice.strip_wake("I like free fall", name=True)[1] and voice.strip_wake("Hey Bubbl, click Save.", name=True) == ("click Save.", True))
@@ -470,7 +476,7 @@ def unit_name():
         said = []
         answers = iter(["Hey, Jerald.", "Hey Gerald.", "Hey Harold!"])
         stub = types.SimpleNamespace(listener=types.SimpleNamespace(sounds={}), args=types.SimpleNamespace(dry_run=False),
-                                     say=lambda t, mood="heard": said.append(t), ask=lambda q, wait=0: next(answers, ""))
+                                     say=lambda t, mood="heard": said.append(t), ask=lambda q, wait=0, expect=None: next(answers, ""))
         freefall.Steerer.learn_name(stub, "Gerald")
         check("name: three tries are learned, and it wakes on the name and on how it was heard",
               saved.get("name") == "Gerald" and saved.get("name_trained") == "Gerald" and set(saved.get("name_heard", [])) == {"jerald", "harold"}
@@ -480,9 +486,18 @@ def unit_name():
         saved.clear(); said.clear()
         lines = iter(["call you Jarvis", "Hey Jarvis, open my email and read the latest message.",
                       "Hey Jarvis, open my notes, and then, type a reminder for tomorrow.", "Hey, Jarvas.", "Chrome, Gmail and Word"])
-        ear = types.SimpleNamespace(sounds={}, floor=0.004, gate=0.01, marks={}, patience=1.0)
-        stub = types.SimpleNamespace(listener=ear, args=types.SimpleNamespace(dry_run=False), better=lambda h: None, answer=None,
-                                     say=lambda t, mood="heard": said.append(t), ask=lambda q, wait=0: (said.append(q), next(lines, ""))[1])
+        ear = types.SimpleNamespace(sounds={}, floor=0.004, gate=0.01, marks={}, patience=1.0, lost=False, sound_at=freefall.time.monotonic() + 3600)
+        def setup_stub(ear, answer):
+            st = types.SimpleNamespace(listener=ear, args=types.SimpleNamespace(dry_run=False), better=lambda h: None, answer=None, expect=None, read_prefix="",
+                                       setup_card=None, setup_skipped=False, setup_gave_up=False, voice_at=0.0, cards=[],
+                                       say=lambda t, mood="heard": said.append(t), ask=lambda q, wait=0, expect=None, title=None: (said.append(q), answer(st))[1])
+            st.show_read = lambda heard="", listening=False, final=False: (st.cards.append(dict(st.setup_card or {}, heard=heard)), True)[1]
+            st.mic_label = lambda: "Microphone: Test mic"
+            for m in ("_setup", "setup_ask", "stop_words", "mic_check"):
+                setattr(st, m, getattr(freefall.Steerer, m).__get__(st))
+            st.confirm = lambda q: False
+            return st
+        stub = setup_stub(ear, lambda st: next(lines, ""))
         real_sleep = freefall.time.sleep; freefall.time.sleep = lambda x: None
         try:
             freefall.Steerer.setup(stub)
@@ -493,7 +508,48 @@ def unit_name():
               saved.get("setup_done") and saved.get("name") == "Jarvis" and "jarvas" in saved.get("name_heard", [])
               and saved.get("mine", {}).get("browser") == "Chrome" and saved.get("mine", {}).get("email") == "Gmail"
               and any("Hey Jarvis, open my email" in t for t in said) and sum("Say:" in t and "Chrome" in t for t in said) == 0
-              and len([t for t in said if "Which apps" in t]) == 1 and said[-1].startswith("All set"), " | ".join(said)[-400:])
+              and len([t for t in said if "Which apps" in t]) == 1 and any(t.startswith("All set") for t in said), " | ".join(said)[-400:])
+        check("setup: the card shows the microphone and the words heard the whole way", stub.cards and all(c.get("mic") == "Microphone: Test mic" for c in stub.cards)
+              and stub.setup_card is None, str(stub.cards[:2]))
+        # nothing heard: it says why and asks again, instead of moving on
+        saved.clear(); said.clear()
+        seq = iter(["", "", "keep it"]); ear2 = types.SimpleNamespace(**{**ear.__dict__, "sound_at": freefall.time.monotonic() + 3600})
+        lines2 = iter(["", "Hey Bubbl, open my email and read the latest message."])
+        st2 = setup_stub(ear2, lambda st: next(seq, "") if any("call me something else" in t for t in said) and not any("normal voice" in t for t in said) else next(lines2, "stop"))
+        st2.voice_at = 0.0
+        freefall.time.sleep = lambda x: None
+        try:
+            freefall.Steerer.setup(st2)
+        finally:
+            freefall.time.sleep = real_sleep
+        check("setup: nothing heard means ask again (it does not move on), and it says why",
+              sum("call me something else" in t for t in said) == 1 and sum("didn't hear you" in t for t in said) >= 2
+              and said.index(next(t for t in said if "normal voice" in t)) > said.index(next(t for t in said if "didn't hear you" in t)), " | ".join(said)[-500:])
+        # a dead microphone: "No audio detected", with which one, and setup stops without being marked done
+        saved.clear(); said.clear()
+        ear3 = types.SimpleNamespace(**{**ear.__dict__, "sound_at": 0.0}); clock = [1000.0]
+        real_mono = freefall.time.monotonic; freefall.time.monotonic = lambda: (clock.__setitem__(0, clock[0] + 1.0), clock[0])[1]
+        st3 = setup_stub(ear3, lambda st: "")
+        freefall.time.sleep = lambda x: None
+        try:
+            freefall.Steerer.setup(st3)
+        finally:
+            freefall.time.sleep = real_sleep; freefall.time.monotonic = real_mono
+        check("setup: no sound from the microphone says No audio detected, names the mic, and stops (asked again next start)",
+              any(t.startswith("No audio detected from Test mic") for t in said) and not saved.get("setup_done") and "not hearing you" in said[-1]
+              and any(c.get("title") == "No audio detected" for c in st3.cards), " | ".join(said)[-300:])
+        # Skip setup (the button on the card)
+        saved.clear(); said.clear()
+        def press_skip(st):
+            st.setup_skipped = True; return "stop"
+        st4 = setup_stub(ear, press_skip)
+        freefall.time.sleep = lambda x: None
+        try:
+            freefall.Steerer.setup(st4)
+        finally:
+            freefall.time.sleep = real_sleep
+        check("setup: Skip setup ends it at once, says so, and it is not asked again", saved.get("setup_done") and said[-1].startswith("Okay, setup skipped")
+              and not any("normal voice" in t for t in said), " | ".join(said)[-300:])
     finally:
         freefall.save_settings, freefall.load_settings = real_save, real_load
         voice.set_name("")

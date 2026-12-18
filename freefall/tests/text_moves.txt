@@ -25,5 +25,5 @@ send this to Sam => !(cut
 send an email => !into a new Gmail message
 [Untitled - Notepad] put Chrome on the right third => !(cut
 [Untitled - Notepad] take a screenshot => !(cut
-[Untitled - Notepad] paste it here => !(paste the clipboard
+[Untitled - Notepad] paste it here => (paste the clipboard into '
 [Untitled - Notepad] summarize => (summarize this in

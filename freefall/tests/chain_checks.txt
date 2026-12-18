@@ -1,0 +1,15 @@
+# The chain he asked to be triple-checked (2026-12-17). Run: route_check.py tests\chain_checks.txt
+copy the second paragraph => (copy paragraph 2
+copy the sentence that starts with it has done => (copy a sentence
+copy the last sentence => (copy a sentence
+copy the third bullet => (copy a bullet
+copy the paragraph that mentions pricing => (copy a paragraph
+highlight the second paragraph => !marks on the screen
+paste that into a new email => (paste the clipboard into a new Gmail
+paste it into Notepad too => (paste the clipboard into
+open BREPcode => brepcode
+make a picture of a small cactus planter => (make a picture
+use that picture to make a model in BREPcode => (BREPcode model from the picture
+animate that => (make a video from the last
+save it to my desktop => (save to the desktop
+animate that as a 3 second draft video => (make a video from the last: 3 s, 16:9, 360p)

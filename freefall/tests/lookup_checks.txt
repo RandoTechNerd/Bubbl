@@ -1,0 +1,22 @@
+# Quick look-ups and turbo (2026-12-17 night). Run: route_check.py tests\lookup_checks.txt
+# A question about the world gets a quick answer card; anything about the screen, the page or the person does not.
+look up Ada Lovelace => quick look-up: ada lovelace
+quickly look up the speed of light => quick look-up
+how tall is mount everest => quick look-up
+who painted the mona lisa => quick look-up
+what does ubiquitous mean => quick look-up: define ubiquitous
+how many moons does jupiter have => quick look-up
+# these stay where they were
+search for hinge kits => !quick look-up
+google clear PETG => !quick look-up
+what is on this page => !quick look-up
+what time is it => !quick look-up
+look up my files => !quick look-up
+who sent this email => !quick look-up
+# JEV mode (a decision model) and turbo (a fast chat model) are different switches
+jev mode on => JEV mode
+turn off jev mode => JEV mode is off
+use the key I copied for jev => (JEV mode: key
+use the account id I copied for cloudflare => (JEV mode: account id
+use the key I copied for turbo => (turbo key from the clipboard)
+turbo mode => Fast mode

@@ -1,0 +1,23 @@
+# Any lens shape (2026-12-17 night). Run: route_check.py tests\lens_checks.txt
+make the lens a heart => (lens shape: heart)
+change the zoom shape to a star => (lens shape: star:5)
+heart shaped lens => (lens shape: heart)
+make a heart-shaped zoom => (lens shape: heart)
+make the magnifier a hexagon => (lens shape: polygon:6)
+lens shape triangle => (lens shape: polygon:3)
+make the lens a 7 pointed star => (lens shape: star:7)
+make the lens the letter B => (lens shape: text:B)
+make the zoom look like a cat => (lens shape: text:
+change the lens to an octagon => (lens shape: polygon:8)
+make the lens shaped like a cloud => (lens shape: cloud)
+make the lens look like a giraffe => (lens shape: drawn by AI: giraffe)
+make the lens round again => (lens shape: circle)
+reset the lens shape => (lens shape: circle)
+make the lens a rounded square => (lens shape: rounded)
+make the lens a crescent moon => (lens shape: moon)
+make the lens the word HELLO => (lens shape: text:HELLO)
+make the lens bigger => !lens shape
+make the zoom 3x => !lens shape
+make the lens stronger => !lens shape
+make the lens a little clearer => !lens shape
+make a heart => !lens shape

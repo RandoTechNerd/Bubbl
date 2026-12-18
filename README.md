@@ -112,7 +112,7 @@ It listens the way a person does:
 - **It keeps listening.** If the microphone goes away (a headset switched off, the PC waking from sleep), the
   bubble says so and Bubbl keeps trying until it can hear again.
 
-## New in 0.4 (source version)
+## New in 0.4
 
 | Say | What happens |
 |---|---|
@@ -131,6 +131,48 @@ It listens the way a person does:
 
 Settings also has a **Speed or accuracy** slider, five optional **voices** (natural voices fetched once; a tuned Windows voice
 stands in until then) and **Bubble clicks** (what double, triple and middle clicks on the bubble do).
+
+## New in 0.4.1
+
+| Say | What happens |
+|---|---|
+| "fix the second sentence", "change Tuesday to Wednesday", "make that all caps", "delete the last word", "type my email at gmail dot com" | **Edit what you wrote, without AI.** Pick a sentence, word or line by speaking, replace, remove, recase or move it, and spoken marks ("at", "dot", "period", "new line") become symbols. Works in Notepad, Word, browsers and mail. |
+| "new email to Dana", "subject lunch on Friday", "add a line", "attach my resume", "read it back" | **Email by its fields**: To, Cc, Subject and the message by name, with corrections ("no, Dana at work") and known-address matching. Send and discard always ask first. |
+| "note: buy filament", "what are my notes", "add milk to my to-do list", "mark milk done", "save this as shopping list" | **Notes and a to-do list** in Documents\Bubbl (Notes.md, To-do.md), opened in a Notepad window of their own; sticky notes can take what you copied. |
+| "press control shift t", "volume to 30", "mute my mic", "take a snip", "drag this file to Downloads", "zip the report", "rename it to final", "scroll to the comments", "find 'refund' on this page" | **A hundred everyday actions by rules**: spoken keys, volume, mic, audio device, media and call keys, snips, drag and drop, folders, zip and unzip, scroll to text. Locking, sleeping, Wi-Fi and emptying the bin ask yes or no. |
+| "circle the save button", "point to the comment by Lisa", "write 'start here' under it", "draw a flowchart: idea, sketch, print", "save that as a picture" | **Marks and simple diagrams on the screen**: circles, arrows, ticks, labels and captions that point at named things, plus boxes-and-arrows diagrams. Settings > Marks on the screen picks how long they stay. |
+| "what can you do", "how do I make a picture", "what is this", "give me the tour" | **What I can do**: a searchable window of everything Bubbl knows, saved answers to common questions, a short Try it tour, and "what is this" answered from the window in front. |
+| "open my memory file", Settings > Know me | **Know me** (all off until you turn them on): bookmarks, recent folders and apps help it understand you. Your memory file is plain text you can read and change. |
+| "find the comment by Lisa and copy it", "sort the comments by newest" | **YouTube comments by name**: it sorts by Newest when the featured comments hide the one you asked for, and copies only the comment text. |
+
+**A setup that really listens**: the first-run chat checks the microphone first and says "No audio detected" (and which
+microphone) if nothing is coming in. A card in the bubble shows the microphone it is using and your words as it hears them,
+and it asks again instead of moving on when it heard nothing. A **Skip setup** button ends it at any point.
+
+**The name**: the Settings window and its taskbar entry now say Bubbl, with the bubble icon. Its lens is built on
+[OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer); Settings > About explains it, and the lens tools
+(shapes, zoom, pointer styles, presentation and stealth capture) are a bonus to explore.
+
+Also in 0.4.1, from work since 0.4.0:
+
+| Say | What happens |
+|---|---|
+| "look up Ada Lovelace", "how tall is Mount Everest", "who painted the Mona Lisa", "what does ubiquitous mean" | **Quick answers** in a glass card by the bubble, with a picture when there is one, in well under a second. Wikipedia and DuckDuckGo are asked at the same time (free, no key); a fast model, if you have one, sums them up in a sentence or two. "open that" opens the source. Works in basic mode too. "search for ..." and "google ..." still open the browser. |
+| "use the key I copied for turbo", "turbo AI off", "is turbo on" | **Turbo**: copy a key from a fast service (Groq, Cerebras, Gemini, OpenRouter, xAI, OpenAI or Anthropic) and say the first line. Bubbl recognises the service from the key, picks a quick model, stores the key encrypted for your Windows account and clears it off the clipboard. Short, plain requests, quick answers and "fix that" then go to the turbo model; long, many-step jobs stay with your main model, and anything turbo can't do is handed to it. With only a turbo key, turbo does everything. |
+| "use the key I copied for Jev", "JEV mode on", "JEV mode off", "is JEV mode on" | **JEV mode**: a "System One" decision model (TypeSafe's Jev, or Cloudflare's Clef on Workers AI) that answers typed questions with probabilities in a fraction of a second. Bubbl uses it for quick calls: which control "click the blue export thing" means when the name match is not sure, and whether words heard without the wake phrase were meant for it. It acts only when Jev is confident (0.75); otherwise the main model takes the request as before. Copy a TypeSafe key or a Cloudflare API token (with Workers AI permission) and say the first line; Bubbl finds the Cloudflare account itself when the token may list it, else say "use the account id I copied for Cloudflare". |
+| "make me a picture of a red fox in the snow", "generate an image of a lighthouse", then "now make it night time"; "use the key I copied for pictures" | **Pictures**, with a Google Gemini key kept for that one job (Settings > AI services > Images key, or the voice line). The picture appears in a card, is saved to Pictures\Bubbl and lands in My clips. A follow-up within a couple of minutes edits the last picture. |
+| "set a timer for 10 minutes", "pasta timer for 12 minutes", "remind me in 20 minutes to call Dana", "how much time is left", "pause the timer", "add 5 minutes to the timer", "cancel all timers", "make the timer bigger" | **Timers** you can read across the room: a big countdown card per timer (several at once), drag them anywhere. It chimes and says so when time is up; "stop" or "OK" (no wake phrase needed while it rings) or a click puts it away. |
+| "what time is it in Tokyo", "how many days until Christmas", "what's the weather" ("my city is Seattle"), "do I need an umbrella", "set an alarm for 7 am", "what's an 18 percent tip on 75", "convert 350 Fahrenheit to Celsius", "flip a coin", "how do you spell necessary", "is it free", "tell me a joke" | **Built-in answers** for the everyday requests people make most, with no AI: of a test list of 1,000 (tests/common_requests.txt), all 967 that apply to the app are answered on the PC. Weather comes from Open-Meteo (free, no key); longer answers show in a card. |
+| "simple replies on", "keep it short", "turn off simple replies" | **Simple replies**: one short, plain sentence for every answer (also a switch in Settings). |
+| "what can my camera see", "tag the things on my webcam" | One picture from your camera, with everyday things boxed and named (person, cup, phone, laptop...), in a glass card. The picture is deleted when the card closes. |
+| "label the objects on my screen", "keep tagging", "stop tagging" | The same on screen (a camera app or video call if one is open). "keep tagging" redraws the labels twice a second for a minute so they follow things as they move. |
+| "follow my eyes", "show me where I'm looking", "calibrate my eyes for following", "stop following my eyes" | **Eye following**: a nine-dot setup, then the lens drifts to where you are reading (or a soft dot shows where it thinks you are looking). Move the mouse to take over. A webcam is good to about a palm's width on the screen. "follow my eyes to scroll" is still eye scrolling. |
+
+Faster all round: the connection to your AI service is kept open between requests and opened while you are still
+talking, so a request no longer waits for a fresh handshake; "what's using all my CPU" answers in half a second instead of five.
+Cards Bubbl puts up (drawings, diagrams, models, close-ups, answers) are frosted glass over what is behind them, and
+**My clips** matches the menu's look, can be dragged anywhere by its title (double-click the title to put it back), and has a keyboard mode: **Ctrl+Alt+V** opens it, arrows pick a clip, Enter pastes it where you were, and screen
+readers announce each clip.
 
 ## Bigger jobs
 
@@ -437,6 +479,6 @@ for cannot easily patch it themselves.
 
 ## License
 
-GPL-3.0. Bubbl is built with PyQt6, which is GPL-licensed.
+GPL-3.0. Bubbl is built with PyQt6, which is GPL-licensed. Its lens is built on [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer).
 
 Made by [RandoTechNerd](https://github.com/RandoTechNerd).

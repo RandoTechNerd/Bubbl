@@ -89,13 +89,101 @@ OUR_NOTE_DEL = re.compile(r"^(?:delete|remove|throw away|bin|cross off|tear off)
 OUR_NOTE_CLEAR = re.compile(r"^(?:clear|delete|remove|throw away|bin)(?: all)?(?: of)? (?:my|the|all(?: the)?) (?:sticky notes|stickies|post[- ]?its?|post[- ]?it notes|(?:freefall|bubbl|bubble) notes)$", re.I)
 
 
+_STK = r"(?:sticky(?: note)?|stickie|post[- ]?it(?: note)?|note)"
+OUR_NOTE_APPEND = re.compile(r"^(?:add|append|put|write)(?: this)? (?:to|on|onto|in) (?:that|the|this|my|the last|my last) " + _STK + r"[:,]? (?P<t>.+)$"
+                             r"|^(?:add|append|put|write) (?P<t2>.+?) (?:to|on|onto|in) (?:that|the|this|my last|the last) " + _STK + r"$", re.I)
+OUR_NOTE_CHANGE = re.compile(r"^(?:change|edit|update|rewrite|make) (?:that|the|this|my last|the last) " + _STK + r" (?:to say|to read|so it says|to|say)[:,]? (?P<t>.+)$", re.I)
+OUR_NOTE_DEL_THAT = re.compile(r"^(?:delete|remove|throw away|bin|tear off|get rid of) (?:that|this|the last|my last|the) " + _STK + r"$", re.I)
+OUR_WIN_STICKY = re.compile(r"\b(?:windows|microsoft) sticky notes\b|\bsticky notes app\b", re.I)
+LAST = {"id": None}
+
+
+def windows_sticky_state():
+    """The Windows Sticky Notes app, as it is now: 'missing', 'ready', or what its window says (updating, loading, sign in)."""
+    import subprocess
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-AppxPackage Microsoft.MicrosoftStickyNotes).Version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except Exception:
+        out = ""
+    if not out:
+        return "missing", ""
+    import screen
+    h = next((h for h, t in screen.list_windows() if t.strip() == "Sticky Notes"), None)
+    if not h:
+        os.startfile(r"shell:AppsFolder\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App")
+        for _ in range(30):
+            time.sleep(0.5)
+            h = next((h for h, t in screen.list_windows() if t.strip() == "Sticky Notes"), None)
+            if h: break
+        time.sleep(3)
+    if not h:
+        return "loading", "It didn't open."
+    screen.activate(h); time.sleep(0.8)                         # its words are read off the window, so it has to be in front
+    words = " ".join(e["name"] for e in screen.read(h) if e.get("name")).lower()
+    if not words.strip():
+        return "loading", "Windows Sticky Notes is open but shows nothing I can read yet."
+    if "needs an update" in words or "getting the update" in words:
+        return "updating", "Windows Sticky Notes says it needs an update and is getting it ready."
+    if "loading" in words:
+        return "loading", "Windows Sticky Notes is still loading."
+    if "sign in" in words or "sign-in" in words:
+        return "signin", "Windows Sticky Notes wants you to sign in first. I don't sign in for you."
+    if not re.search(r"\b(?:new note|add note|search|create)\b", words):
+        return "loading", "Windows Sticky Notes is open but isn't showing its notes yet."
+    return "ready", ""
+
+
+def _last_note(items):
+    return next((n for n in items if n.get("id") == LAST["id"]), None) or (items[-1] if items else None)
+
+
 def notes_cmd(st, plain, command):
+    if OUR_WIN_STICKY.search(plain) and re.search(r"\b(?:make|new|add|create|open|show|write)\b", plain, re.I):
+        print(f"\n> {command}   (Windows Sticky Notes)")
+        if st.args.dry_run:
+            return True
+        state, why = windows_sticky_state()
+        if state != "ready":
+            st.say((why or "Windows Sticky Notes isn't installed.") + " Bubbl's own sticky notes work now: say make a sticky note, and what it says.", "heard")
+            return True
+        st.say("Windows Sticky Notes is open.", "happy"); st.acted = True
+        return True
+    m = OUR_NOTE_APPEND.match(plain)
+    if m:
+        items = notes(); pick = _last_note(items); more = (m.group("t") or m.group("t2")).strip(" .")
+        print(f"\n> {command}   (sticky note: add {more[:40]!r})")
+        if not pick:
+            st.say("There's no sticky note yet. Say make a sticky note, and what it says.", "heard"); return True
+        if not st.args.dry_run:
+            pick["text"] = (pick["text"].rstrip() + (" " if re.search(r"[.!?]$", pick["text"].strip()) else ". ") + more[:1].upper() + more[1:])[:600]
+            save_notes(items); LAST["id"] = pick["id"]; zoomer._send({"cmd": "notes", "op": "refresh"})
+        st.acted = True; st.say("Added to it.", "happy"); return True
+    m = OUR_NOTE_CHANGE.match(plain)
+    if m:
+        items = notes(); pick = _last_note(items); new = m.group("t").strip(" .")
+        print(f"\n> {command}   (sticky note: change to {new[:40]!r})")
+        if not pick:
+            st.say("There's no sticky note yet.", "heard"); return True
+        if not st.args.dry_run:
+            pick["text"] = (new[:1].upper() + new[1:])[:600]; save_notes(items); LAST["id"] = pick["id"]; zoomer._send({"cmd": "notes", "op": "refresh"})
+        st.acted = True; st.say("Changed it.", "happy"); return True
+    if OUR_NOTE_DEL_THAT.match(plain):
+        items = notes(); pick = _last_note(items)
+        print(f"\n> {command}   (remove sticky: {pick['text'][:40] if pick else 'none'})")
+        if not pick:
+            st.say("There's no sticky note to take down.", "heard"); return True
+        if st.args.dry_run or not st.confirm(f"About to take down the sticky note that says: {pick['text'][:60]}"):
+            st.say("Kept it.", "heard"); return True
+        save_notes([n for n in items if n is not pick]); LAST["id"] = None; zoomer._send({"cmd": "notes", "op": "refresh"})
+        st.acted = True; st.say("Took it down.", "happy"); return True
     m = OUR_NOTE_ADD.match(plain)
     if m and len(m.group(1).split()) >= 1 and not re.match(r"^(?:in|into|on) (?:notepad|word|onenote)\b", m.group(1), re.I):
         text = m.group(1).strip(" .")
+        if re.fullmatch(r"(?:the clipboard|what i (?:just )?copied|what'?s (?:on the clipboard|copied)|that|it|this|the copied (?:text|comment))", text, re.I):
+            text = " ".join((hands._clip_text() or "").split())[:600] or text              # "make a sticky note with what I copied"
         print(f"\n> {command}   (sticky note: {text[:50]})")
         if not st.args.dry_run:
-            add_note(text[:1].upper() + text[1:]); zoomer._send({"cmd": "notes", "op": "show"})
+            LAST["id"] = add_note(text[:1].upper() + text[1:]); zoomer._send({"cmd": "notes", "op": "show"})
         st.acted = True; st.say("Stuck it up.", "happy")
         return True
     if OUR_NOTE_SHOW.match(plain) and (re.search(r"sticky|stickies|post|freefall|bubbl|board|note ?pad", plain, re.I) or notes()):
@@ -137,6 +225,8 @@ def notes_cmd(st, plain, command):
         print(f"\n> {command}   (remove sticky: {pick['text'][:40] if pick else 'none matched'})")
         if not pick:
             st.say("I can't find that note.", "sad"); return True
+        if st.args.dry_run or not st.confirm(f"About to take down the sticky note that says: {pick['text'][:60]}"):
+            st.say("Kept it.", "heard"); return True
         if not st.args.dry_run:
             save_notes([n for n in items if n is not pick]); zoomer._send({"cmd": "notes", "op": "refresh"})
         st.say("Took it down.", "happy")

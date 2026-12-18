@@ -1,0 +1,35 @@
+# His YouTube / comments / paste session, 2026-12-18 00:03-00:11, as heard (wake words already taken off). Run: route_check.py tests\youtube_session_checks.txt
+can you go to youtube.com forward slash at rando tech nerd => youtube.com/@randotechnerd
+can you go to the Rando Technerd YouTube channel please => (YouTube channel: Rando Technerd)
+actually can you go to the Rando Technerd YouTube channel please => (YouTube channel: Rando Technerd)
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Can you look at the comments on this YouTube video => (YouTube comments)
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Yes, try to find the comments => !(YouTube channel
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Great, find the second comment => (YouTube comments)
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Copy the entire comment by Lisa Zhang => (YouTube comments)
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Okay, click sort by => !(YouTube channel
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] sort the comments by newest => (YouTube comments)
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Okay, highlight this te uh highlight the text. Actually just copy the text that says text each tool all the way to second period. => (copy some words
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] will you get the paragraph that starts by test each tool? Copy that entire paragraph. => (copy a paragraph
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Okay, please paste it into a notepad, a new notepad. => (paste the clipboard into a new notepad
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] Okay, great. Actually do like an entirely new notepad and paste it in. => (new notepad, then paste)
+[Untitled - Notepad] get a new tab in Notepad => (new tab in notepad)
+[Untitled - Notepad] Paste the comment. => (paste the clipboard into 'Untitled - Notepad')
+[Untitled - Notepad] Yes, paste the comment. => (paste the clipboard into 'Untitled - Notepad')
+[Like Skydive, But Free and Open Source (FreeFall for Windows) - YouTube - Google Chrome] copy the second comment and paste it into a new notepad => (YouTube comments)
+# writing and editing (the two-task test)
+[Untitled - Notepad] write a paragraph about why a cactus planter needs a drainage hole => (write in
+[A cactus planter - Notepad] change the second sentence to say that soggy soil rots the roots => (change in
+[A cactus planter - Notepad] delete the last sentence => (edit: pick in
+[A cactus planter - Notepad] replace the word cactus with succulent => (edit: replace in
+[A cactus planter - Notepad] make it shorter => (rework in
+[A cactus planter - Notepad] fix the grammar => (rework in
+[A cactus planter - Notepad] add a sentence about using a saucer => (add in
+[Settings] change the volume to 50 => !(replace in
+# basic editing in the focused box: rules, no AI (dry run reaches edit_box only in an editor window)
+[Untitled - Notepad] delete the last word => (edit: pick in
+[Untitled - Notepad] select the second sentence => (edit: pick in
+[Untitled - Notepad] replace cactus with succulent => (edit: replace in
+[Untitled - Notepad] move this sentence to the end => (edit: move in
+[Untitled - Notepad] uppercase cactus => (edit: case in
+# hearing @ in a typed address (the To field showed "randotechnerd at gmail dot com", 2026-12-18 00:51)
+[Inbox (59,898) - Gmail - Google Chrome] Type randotechnerd at gmail dot com => type 'randotechnerd@gmail.com'

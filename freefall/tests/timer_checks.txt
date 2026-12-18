@@ -1,0 +1,10 @@
+# Timers (2026-12-17 night). Run: route_check.py tests\timer_checks.txt
+set a timer for 10 minutes => (timer: 10 minutes)
+pasta timer for 12 minutes => (timer: 12 minutes, pasta)
+timer for an hour and a half called laundry => (timer: 1 hour and 30 minutes, laundry)
+remind me in 20 minutes to call Dana => (timer: 20 minutes, call Dana)
+set a timer for two and a half minutes => (timer: 2 minutes and 30 seconds)
+how much time is left => There's no timer running
+cancel all timers => There's no timer running
+make the timer bigger => (timer size
+stop => !timer

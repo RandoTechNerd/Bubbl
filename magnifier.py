@@ -11,19 +11,23 @@ import math
 from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
                              QLabel, QSlider, QPushButton, QColorDialog,
                              QSystemTrayIcon, QMenu, QFrame, QCheckBox, QRadioButton,
-                             QButtonGroup, QScrollArea, QTabWidget, QStackedWidget, QLineEdit, QComboBox, QFileDialog)
-from PyQt6.QtCore import (Qt, QTimer, QPoint, QPointF, QRect, QRectF, QSettings, QSharedMemory, QUrl, QProcess)
+                             QButtonGroup, QScrollArea, QTabWidget, QStackedWidget, QLineEdit, QComboBox, QFileDialog, QToolTip, QPlainTextEdit, QSizePolicy, QMessageBox)
+from PyQt6.QtCore import (Qt, QTimer, QEvent, QAbstractNativeEventFilter, QPoint, QPointF, QRect, QRectF, QSettings, QSharedMemory, QUrl, QProcess, QMimeData, QObject)
 from PyQt6.QtGui import (QPolygonF, QPainter, QBrush, QPen, QColor, QPixmap, QImage, QFont, QFontMetrics, QTransform,
                          QConicalGradient, QLinearGradient, QRadialGradient,
                          QPainterPath, QPainterPathStroker, QCursor, QAction, QIcon, QGuiApplication, QDesktopServices)
 from PyQt6.QtNetwork import QUdpSocket, QHostAddress
 try: from PyQt6.QtSvg import QSvgRenderer
 except Exception: QSvgRenderer = None      # no icons then; everything else works
+try: from PyQt6.QtGui import QAccessible, QAccessibleEvent
+except ImportError: QAccessible = QAccessibleEvent = None   # some PyQt6 builds leave these out; setAccessibleName still tells screen readers itself
 
 # ==========================================
 # 1. CONSTANTS
 # ==========================================
-APP_NAME = "OK Zoomer Live"
+APP_NAME = "Bubbl"
+BUBBL_VERSION = "0.4.1"   # keep in step with freefall/installer.nsi
+OKZ_REPO = "https://github.com/RandoTechNerd/OK-Zoomer-Pointer"
 APP_ID = "RandoTechNerd.OKZoomer.Live.V4"
 LOG_FILE = "OK_ZOOMER_LOG.txt"
 VERSION = "v4.0"
@@ -135,6 +139,20 @@ def create_blank_cursor():
     xor_mask = (ctypes.c_ubyte * 128)(*(0x00 for _ in range(128)))
     return ctypes.windll.user32.CreateCursor(None, 0, 0, 32, 32, and_mask, xor_mask)
 
+_BUBBL_ICON = None
+def get_bubbl_icon():
+    """Bubbl's bubble, the same picture as Bubbl-Setup.exe and Bubbl.exe: bubble.ico when it ships alongside, else drawn."""
+    global _BUBBL_ICON
+    if _BUBBL_ICON is None:
+        here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+        for folder in (getattr(sys, "_MEIPASS", here), here, os.path.join(here, "freefall")):
+            f = os.path.join(folder, "bubble.ico")
+            if os.path.exists(f):
+                ic = QIcon(f)
+                if not ic.isNull(): _BUBBL_ICON = ic; break
+        if _BUBBL_ICON is None: _BUBBL_ICON = QIcon(bubble_pixmap(256, 1.3))
+    return _BUBBL_ICON
+
 def get_magnifier_icon():
     pix = QPixmap(256, 256); pix.fill(Qt.GlobalColor.transparent); p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -167,6 +185,189 @@ class WNDCLASSEX(ctypes.Structure):
 
 class MAGTRANSFORM(ctypes.Structure):
     _fields_ = [("v", ctypes.c_float * 9)]
+
+# ---- any lens shape. A spec string (see freefall/lensshape.py) becomes an outline in the box -1..1 each way, plus its
+# natural width/height ratio. The lens stretches that box to its own size; the native glass is clipped to the same outline.
+_LENS_CACHE = {}
+
+def _svg_path(d):
+    """SVG path data -> QPainterPath (M L H V C S Q T A Z, absolute and relative)."""
+    toks = re.findall(r"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", d)
+    path = QPainterPath(); i = 0; cmd = ""; cx = cy = sx = sy = 0.0; last_c = last_q = None
+    def num():
+        nonlocal i
+        v = float(toks[i]); i += 1; return v
+    def flag():
+        nonlocal i
+        t = toks[i]
+        if len(t) > 1 and t[0] in "01" and not t.startswith(("0.", "1.")):   # "a10 10 0 0110 10": flags written together
+            toks[i] = t[1:]; return float(t[0])
+        i += 1; return float(t)
+    def arc(x1, y1, rx, ry, phi, fa, fs, x2, y2):
+        if rx == 0 or ry == 0: path.lineTo(x2, y2); return
+        rx, ry = abs(rx), abs(ry); c, s = math.cos(math.radians(phi)), math.sin(math.radians(phi))
+        dx, dy = (x1 - x2) / 2, (y1 - y2) / 2; x1p, y1p = c * dx + s * dy, -s * dx + c * dy
+        lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
+        if lam > 1: rx *= math.sqrt(lam); ry *= math.sqrt(lam)
+        num_ = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p; den = rx * rx * y1p * y1p + ry * ry * x1p * x1p
+        co = math.sqrt(max(0.0, num_ / den)) if den else 0.0
+        if fa == fs: co = -co
+        cxp, cyp = co * rx * y1p / ry, -co * ry * x1p / rx
+        ccx, ccy = c * cxp - s * cyp + (x1 + x2) / 2, s * cxp + c * cyp + (y1 + y2) / 2
+        ang = lambda ux, uy, vx, vy: math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+        t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry); dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry)
+        if not fs and dt > 0: dt -= 2 * math.pi
+        elif fs and dt < 0: dt += 2 * math.pi
+        n = max(1, int(math.ceil(abs(dt) / (math.pi / 2)))); step = dt / n; k = 4 / 3 * math.tan(step / 4)
+        pt = lambda t: (ccx + rx * math.cos(t) * c - ry * math.sin(t) * s, ccy + rx * math.cos(t) * s + ry * math.sin(t) * c)
+        dv = lambda t: (-rx * math.sin(t) * c - ry * math.cos(t) * s, -rx * math.sin(t) * s + ry * math.cos(t) * c)
+        for j in range(n):
+            a0 = t1 + j * step; a1 = a0 + step; p0 = pt(a0); p1 = pt(a1); d0 = dv(a0); d1 = dv(a1)
+            path.cubicTo(p0[0] + k * d0[0], p0[1] + k * d0[1], p1[0] - k * d1[0], p1[1] - k * d1[1], p1[0], p1[1])
+    try:
+        while i < len(toks):
+            if re.fullmatch(r"[A-Za-z]", toks[i]): cmd = toks[i]; i += 1
+            if cmd in "Zz":
+                path.closeSubpath(); cx, cy = sx, sy; last_c = last_q = None; continue
+            rel = cmd.islower(); ox, oy = (cx, cy) if rel else (0.0, 0.0); C = cmd.upper()
+            if C == "M":
+                cx, cy = num() + ox, num() + oy; path.moveTo(cx, cy); sx, sy = cx, cy; cmd = "l" if rel else "L"; last_c = last_q = None
+            elif C == "L": cx, cy = num() + ox, num() + oy; path.lineTo(cx, cy); last_c = last_q = None
+            elif C == "H": cx = num() + ox; path.lineTo(cx, cy); last_c = last_q = None
+            elif C == "V": cy = num() + oy; path.lineTo(cx, cy); last_c = last_q = None
+            elif C == "C":
+                x1, y1, x2, y2, x, y = num() + ox, num() + oy, num() + ox, num() + oy, num() + ox, num() + oy
+                path.cubicTo(x1, y1, x2, y2, x, y); last_c = (x2, y2); last_q = None; cx, cy = x, y
+            elif C == "S":
+                x1, y1 = (2 * cx - last_c[0], 2 * cy - last_c[1]) if last_c else (cx, cy)
+                x2, y2, x, y = num() + ox, num() + oy, num() + ox, num() + oy
+                path.cubicTo(x1, y1, x2, y2, x, y); last_c = (x2, y2); last_q = None; cx, cy = x, y
+            elif C == "Q":
+                x1, y1, x, y = num() + ox, num() + oy, num() + ox, num() + oy; path.quadTo(x1, y1, x, y); last_q = (x1, y1); last_c = None; cx, cy = x, y
+            elif C == "T":
+                x1, y1 = (2 * cx - last_q[0], 2 * cy - last_q[1]) if last_q else (cx, cy); x, y = num() + ox, num() + oy
+                path.quadTo(x1, y1, x, y); last_q = (x1, y1); last_c = None; cx, cy = x, y
+            elif C == "A":
+                rx, ry, phi = num(), num(), num(); fa, fs = flag(), flag(); x, y = num() + ox, num() + oy
+                arc(cx, cy, rx, ry, phi, fa, fs, x, y); cx, cy = x, y; last_c = last_q = None
+            else: i += 1
+    except (IndexError, ValueError): pass                      # a cut-off path keeps what was read
+    return path
+
+def _silhouette(path):
+    """Only the outer outlines, filled solid: every outline that sits inside another one is dropped."""
+    polys = [p for p in path.toSubpathPolygons() if p.count() >= 3]
+    out = QPainterPath(); out.setFillRule(Qt.FillRule.WindingFill)
+    for j, p in enumerate(polys):
+        inside = any(k != j and q.boundingRect().contains(p.boundingRect()) and q.containsPoint(p.at(0), Qt.FillRule.OddEvenFill) for k, q in enumerate(polys))
+        if not inside: sub = QPainterPath(); sub.addPolygon(p); sub.closeSubpath(); out = out.united(sub)
+    return out if not out.isEmpty() else path
+
+def _named_path(kind, n=5):
+    """The built-in outlines, drawn in a 200 x 200 box (or wider, for the wide ones)."""
+    P = QPainterPath(); poly = lambda pts: (P.addPolygon(QPolygonF([QPointF(x, y) for x, y in pts])), P.closeSubpath())
+    ring = lambda cx, cy, rr, k, rot=-90.0: [(cx + rr * math.cos(math.radians(rot + 360.0 * j / k)), cy + rr * math.sin(math.radians(rot + 360.0 * j / k))) for j in range(k)]
+    if kind == "square": P.addRect(0, 0, 200, 200)
+    elif kind == "rectangle": P.addRect(0, 0, 300, 200)
+    elif kind == "oval": P.addEllipse(0, 0, 300, 200)
+    elif kind == "egg": P.moveTo(100, 0); P.cubicTo(165, 0, 190, 110, 175, 160); P.cubicTo(160, 200, 40, 200, 25, 160); P.cubicTo(10, 110, 35, 0, 100, 0)
+    elif kind == "pill": P.addRoundedRect(0, 0, 400, 200, 100, 100)
+    elif kind == "rounded": P.addRoundedRect(0, 0, 200, 200, 48, 48)
+    elif kind == "tv": P.addRoundedRect(0, 0, 320, 200, 30, 30)
+    elif kind == "polygon": poly(ring(100, 100, 100, n, -90.0 + (180.0 / n if n % 2 == 0 else 0)))
+    elif kind == "star": poly([pt for j in range(n) for pt in (ring(100, 100, 100, n)[j], ring(100, 100, 100 * (0.45 if n > 4 else 0.38), n, -90 + 180.0 / n)[j])])
+    elif kind == "diamond": poly([(100, 0), (200, 100), (100, 200), (0, 100)])
+    elif kind == "heart":
+        P.moveTo(100, 196); P.cubicTo(40, 150, 0, 112, 0, 62); P.cubicTo(0, 22, 30, 0, 58, 0); P.cubicTo(80, 0, 94, 12, 100, 30)
+        P.cubicTo(106, 12, 120, 0, 142, 0); P.cubicTo(170, 0, 200, 22, 200, 62); P.cubicTo(200, 112, 160, 150, 100, 196)
+    elif kind == "cross": poly([(65, 0), (135, 0), (135, 65), (200, 65), (200, 135), (135, 135), (135, 200), (65, 200), (65, 135), (0, 135), (0, 65), (65, 65)])
+    elif kind == "x": P.addPath(QTransform().translate(100, 100).rotate(45).translate(-100, -100).map(_named_path("cross")))
+    elif kind == "arrow": poly([(0, 65), (170, 65), (170, 0), (300, 100), (170, 200), (170, 135), (0, 135)])
+    elif kind == "moon":
+        a = QPainterPath(); a.addEllipse(0, 0, 200, 200); b = QPainterPath(); b.addEllipse(60, -20, 200, 200); P.addPath(a.subtracted(b))
+    elif kind == "drop": P.moveTo(100, 0); P.cubicTo(130, 60, 180, 100, 180, 140); P.cubicTo(180, 185, 145, 210, 100, 210); P.cubicTo(55, 210, 20, 185, 20, 140); P.cubicTo(20, 100, 70, 60, 100, 0)
+    elif kind == "speech":
+        P.addRoundedRect(0, 0, 260, 160, 50, 50); t = QPainterPath(); t.moveTo(60, 140); t.lineTo(40, 205); t.lineTo(120, 150); t.closeSubpath(); P = P.united(t)
+    elif kind == "lightning": poly([(120, 0), (30, 120), (95, 120), (70, 220), (170, 85), (105, 85), (140, 0)])
+    elif kind == "shield": P.moveTo(100, 0); P.lineTo(190, 30); P.cubicTo(190, 130, 160, 185, 100, 220); P.cubicTo(40, 185, 10, 130, 10, 30); P.closeSubpath()
+    elif kind == "ring": P.addEllipse(0, 0, 200, 200); P.addEllipse(55, 55, 90, 90)
+    elif kind == "flower":
+        for j in range(6):
+            pe = QPainterPath(); pe.addEllipse(70, 0, 60, 100); P.addPath(QTransform().translate(100, 100).rotate(60 * j).translate(-100, -100).map(pe))
+        c = QPainterPath(); c.addEllipse(55, 55, 90, 90); P.addPath(c); P.setFillRule(Qt.FillRule.WindingFill); P = P.simplified()
+    elif kind == "sun":
+        c = QPainterPath(); c.addEllipse(45, 45, 110, 110); P.addPath(c)
+        for j in range(12):
+            r = QPainterPath(); r.addPolygon(QPolygonF([QPointF(92, 30), QPointF(100, 0), QPointF(108, 30)])); r.closeSubpath()
+            P.addPath(QTransform().translate(100, 100).rotate(30 * j).translate(-100, -100).map(r))
+        P.setFillRule(Qt.FillRule.WindingFill); P = P.simplified()
+    elif kind == "gear":
+        poly([pt for j in range(10) for pt in ((100 + 100 * math.cos(math.radians(36 * j - 8)), 100 + 100 * math.sin(math.radians(36 * j - 8))), (100 + 100 * math.cos(math.radians(36 * j + 8)), 100 + 100 * math.sin(math.radians(36 * j + 8))),
+                                                (100 + 76 * math.cos(math.radians(36 * j + 14)), 100 + 76 * math.sin(math.radians(36 * j + 14))), (100 + 76 * math.cos(math.radians(36 * j + 22)), 100 + 76 * math.sin(math.radians(36 * j + 22))))])
+        P.addEllipse(70, 70, 60, 60)
+    elif kind == "semicircle": P.moveTo(0, 100); P.arcTo(0, 0, 200, 200, 180, -180); P.closeSubpath()
+    elif kind == "parallelogram": poly([(60, 0), (300, 0), (240, 200), (0, 200)])
+    elif kind == "trapezoid": poly([(60, 0), (240, 0), (300, 200), (0, 200)])
+    elif kind == "leaf": P.moveTo(0, 200); P.cubicTo(0, 60, 80, 0, 200, 0); P.cubicTo(200, 120, 140, 200, 0, 200)
+    elif kind == "keyhole": P.addEllipse(40, 0, 120, 120); k = QPainterPath(); k.addPolygon(QPolygonF([QPointF(75, 90), QPointF(125, 90), QPointF(150, 240), QPointF(50, 240)])); k.closeSubpath(); P.addPath(k); P.setFillRule(Qt.FillRule.WindingFill); P = P.simplified()
+    elif kind == "house": poly([(100, 0), (200, 90), (175, 90), (175, 200), (25, 200), (25, 90), (0, 90)])
+    elif kind == "cloud":
+        for x, y, r in ((60, 110, 55), (110, 80, 70), (165, 105, 55), (200, 135, 40), (25, 140, 35)):
+            c = QPainterPath(); c.addEllipse(QPointF(x, y), r, r); P.addPath(c)
+        b = QPainterPath(); b.addRoundedRect(20, 110, 200, 65, 30, 30); P.addPath(b); P.setFillRule(Qt.FillRule.WindingFill); P = P.simplified()
+    elif kind == "binoculars": P.addEllipse(0, 0, 200, 200); P.addEllipse(160, 0, 200, 200); P.setFillRule(Qt.FillRule.WindingFill); P = P.simplified()
+    else: P.addEllipse(0, 0, 200, 200)
+    return P
+
+def lens_unit_path(spec):
+    """(outline in the box -1..1, width / height) for a lens shape spec, or None for the classic circle."""
+    spec = str(spec or "").strip()
+    if not spec or spec == "circle": return None
+    if spec in _LENS_CACHE: return _LENS_CACHE[spec]
+    kind, _, arg = spec.partition(":"); path = None
+    try:
+        if kind == "text" and arg:
+            path = QPainterPath(); emoji = any(ord(ch) > 0x2000 for ch in arg)
+            f = QFont("Segoe UI Emoji" if emoji else "Arial Black"); f.setPixelSize(200)
+            if not emoji: f.setWeight(QFont.Weight.Black)
+            path.addText(0, 0, f, arg[:24]); path.setFillRule(Qt.FillRule.WindingFill); path = path.simplified()
+            if emoji: path = _silhouette(path)               # emoji outlines are line drawings: the lens takes their solid outer shape
+        elif kind == "svg" and arg: path = _svg_path(arg); path.setFillRule(Qt.FillRule.WindingFill); path = path.simplified()
+        elif kind in ("star", "polygon"): path = _named_path(kind, max(3, min(24, int(arg or 5))))
+        else: path = _named_path(kind)
+    except Exception as e: log_msg(f"lens shape {spec[:40]}: {e}"); path = None
+    if path is None or path.isEmpty(): return None
+    b = path.boundingRect()
+    if b.width() < 1 or b.height() < 1: return None
+    aspect = max(0.4, min(2.6, b.width() / b.height()))
+    # Fitted whole into a box of that ratio (a very long or tall shape gets a little empty space), then written in -1..1.
+    k = min(2.0 * aspect / b.width(), 2.0 / b.height()); t = QTransform(); t.scale(k / aspect, k)
+    t.translate(-b.center().x(), -b.center().y())
+    out = (t.map(path), aspect); _LENS_CACHE[spec] = out
+    if len(_LENS_CACHE) > 40: _LENS_CACHE.pop(next(iter(_LENS_CACHE)))
+    return out
+
+def lens_path(spec, center, rw, rh):
+    """The lens outline at its size on screen."""
+    got = lens_unit_path(spec); path = QPainterPath()
+    if got is None: path.addEllipse(center, rw, rh); return path
+    return QTransform().translate(center.x(), center.y()).scale(rw, rh).map(got[0])
+
+def lens_region(g32, spec, x0, y0, cw, ch):
+    """A Win32 region in the lens outline (the native magnifier window is clipped to it). 0 if it cannot be made."""
+    got = lens_unit_path(spec)
+    if got is None: return 0
+    polys = QTransform().translate(x0 + cw / 2.0, y0 + ch / 2.0).scale(cw / 2.0, ch / 2.0).map(got[0]).toSubpathPolygons()
+    polys = [p for p in polys if p.count() >= 3]
+    if not polys: return 0
+    pts = (wintypes.POINT * sum(p.count() for p in polys))(); counts = (ctypes.c_int * len(polys))(); k = 0
+    for j, p in enumerate(polys):
+        counts[j] = p.count()
+        for q in range(p.count()): pts[k].x = int(round(p.at(q).x())); pts[k].y = int(round(p.at(q).y())); k += 1
+    g32.CreatePolyPolygonRgn.restype = wintypes.HANDLE
+    g32.CreatePolyPolygonRgn.argtypes = [ctypes.POINTER(wintypes.POINT), ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int]
+    return g32.CreatePolyPolygonRgn(pts, counts, len(polys), 1) or 0          # ALTERNATE: holes stay holes
+
 
 class WinLiveMagnifier:
     _CLASS_NAME = "OKZoomerLiveHostClass"
@@ -237,7 +438,8 @@ class WinLiveMagnifier:
             if resized or clip != self._last_clip:
                 if resized: self.u32.SetWindowPos(self.hwnd_mag, wintypes.HWND(0), 0, 0, dw, dh, SWP_NOACTIVATE | SWP_NOZORDER)
                 cw, ch = (max(4, int(clip[0])), max(4, int(clip[1]))) if clip else (dw, dh); x0 = (dw - cw) // 2; y0 = (dh - ch) // 2
-                rgn = self.g32.CreateEllipticRgn(x0, y0, x0 + cw, y0 + ch) if circle else self.g32.CreateRectRgn(x0, y0, x0 + cw, y0 + ch)
+                rgn = lens_region(self.g32, circle, x0, y0, cw, ch) if isinstance(circle, str) else 0       # any other shape: its own outline
+                if not rgn: rgn = self.g32.CreateEllipticRgn(x0, y0, x0 + cw, y0 + ch) if circle else self.g32.CreateRectRgn(x0, y0, x0 + cw, y0 + ch)
                 self.u32.SetWindowRgn(self.hwnd_host, rgn, True)  # window takes ownership of rgn
                 self._last_dw = dw; self._last_dh = dh; self._last_circle = circle; self._last_clip = clip
             if zoom != self._last_zoom:
@@ -442,6 +644,82 @@ def glass_pill(p, rect, phase, tint=None):
     h = QLinearGradient(top.topLeft(), top.bottomLeft()); h.setColorAt(0, QColor(255, 255, 255, 40)); h.setColorAt(1, QColor(255, 255, 255, 0))
     p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(h)); p.drawRoundedRect(top, top.height() / 2.0, top.height() / 2.0)
 
+# ---------------------------------------------------------------- frosted glass
+def card_style():
+    """How Bubbl's cards look: "glass" (frosted, see-through, the default) or "solid" (the older near-black cards).
+    It is card_style in the settings file."""
+    return "solid" if str(ff_load().get("card_style", "glass")).strip().lower() == "solid" else "glass"
+
+def frost(img, w, h):
+    """A frosted copy of a picture of the screen, w by h logical pixels. It is shrunk a long way and grown back smoothly,
+    twice, which blurs it about as much as frosted glass does for almost no work. None when there is nothing to blur."""
+    if img is None or img.isNull() or w < 4 or h < 4: return None
+    ign, smooth = Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+    sz = lambda k: (max(2, int(w / k)), max(2, int(h / k)))
+    small = img.scaled(*sz(16), ign, smooth)                                # down to a sixteenth: the fine detail is gone
+    small = small.scaled(*sz(5), ign, smooth).scaled(*sz(22), ign, smooth)    # up a little and down again: the blocks melt
+    out = small.scaled(*sz(5), ign, smooth).scaled(int(w), int(h), ign, smooth)
+    out = out.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied); out.setDevicePixelRatio(1.0)
+    return out
+
+def grab_frost(screen, rect=None):
+    """A frosted picture of what is on a screen right now: rect in that screen's own logical pixels, or the whole of it.
+    None when the screen cannot be read (a locked desktop, or a test with no real screen): cards then use a darker tint."""
+    try:
+        g = screen.geometry(); r = QRect(rect) if rect is not None else QRect(0, 0, g.width(), g.height())
+        r = r.intersected(QRect(0, 0, g.width(), g.height()))
+        if r.width() < 4 or r.height() < 4: return None
+        pix = screen.grabWindow(0, r.x(), r.y(), r.width(), r.height())
+        if pix.isNull() or pix.width() < 4: return None
+        return frost(pix.toImage(), r.width(), r.height())
+    except Exception as e: log_msg(f"FROST GRAB ERROR: {e}"); return None
+
+def frost_fill(p, path, img, origin=QPointF(0, 0)):
+    """Lay the frosted picture inside path. path is in the painter's current coordinates, which may be moved or scaled;
+    the picture is always drawn where it really was on screen, so the card reads as a pane of glass over it."""
+    if img is None: return
+    p.save(); shape = p.transform().map(path); p.resetTransform(); p.setClipPath(shape); p.drawImage(origin, img); p.restore()
+
+def glass_card(p, path, centre, R, phase, img, origin=QPointF(0, 0), dark=0.6, strength=1.0):
+    """A frosted glass card: the blurred screen behind it, a see-through dark tint so white words read, a soft sheen
+    across the top and the oil-film rim. With no picture of the screen it falls back to a deeper tint only."""
+    frost_fill(p, path, img, origin)
+    paint_oil(p, path, centre, R, phase, dark=dark if img is not None else max(dark, 0.8), strength=strength)
+    b = path.boundingRect(); p.save(); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
+    g = QLinearGradient(b.topLeft(), QPointF(b.left(), b.top() + min(b.height() * 0.45, 140.0)))
+    g.setColorAt(0, QColor(255, 255, 255, 30)); g.setColorAt(1, QColor(255, 255, 255, 0)); p.setBrush(QBrush(g)); p.drawRect(b)
+    p.restore()
+
+def card_shadow(p, path, strength=1.0):
+    """A soft dark halo round a card, so it stands off a busy screen without the whole screen being dimmed."""
+    p.save(); p.setBrush(Qt.BrushStyle.NoBrush)
+    for w, al in ((26, 10), (16, 16), (8, 24)): p.setPen(QPen(QColor(0, 0, 0, int(al * strength)), w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.drawPath(path)
+    p.restore()
+
+def shadow_text(p, rect, flags, text, strength=1.0):
+    """Words on glass: a soft dark shadow just under them first, so they stay readable whatever shows through."""
+    pen = QPen(p.pen()); rect = QRectF(rect)
+    p.setPen(QColor(0, 0, 0, int(70 * strength)))
+    for dx, dy in ((-1.0, 1.0), (1.0, 1.0), (0.0, 2.2)): p.drawText(rect.translated(dx, dy), flags, text)
+    p.setPen(QColor(0, 0, 0, int(150 * strength))); p.drawText(rect.translated(0, 1.2), flags, text)
+    p.setPen(pen); p.drawText(rect, flags, text)
+
+def wrap_words(fm, text, max_w, max_lines):
+    """Break text into lines that fit max_w, keeping its own line breaks. Past max_lines the last line ends in an ellipsis."""
+    lines = []
+    for para in str(text).replace("\r", "").split("\n"):
+        cur = ""
+        for word in para.split():
+            trial = f"{cur} {word}".strip()
+            if fm.horizontalAdvance(trial) <= max_w or not cur: cur = trial
+            else: lines.append(cur); cur = word
+        lines.append(cur)
+    while lines and not lines[-1]: lines.pop()
+    if len(lines) > max_lines:
+        last = " ".join(l for l in lines[max_lines - 1:] if l)
+        lines = lines[:max_lines - 1] + [fm.elidedText(last + " …", Qt.TextElideMode.ElideRight, int(max_w)) if fm.horizontalAdvance(last) <= max_w else fm.elidedText(last, Qt.TextElideMode.ElideRight, int(max_w))]
+    return [fm.elidedText(l, Qt.TextElideMode.ElideRight, int(max_w)) for l in lines]
+
 # How the bubble carries itself. tint leans its colours (r, g, b, how much); amp and speed drive the wobble.
 MOODS = {
     "idle":      {"tint": None,                   "amp": 0.9, "speed": 1.0},
@@ -538,10 +816,13 @@ class HomeBubble(QWidget):
         # The window may hang past the screen edge, so the bubble always has room around it and its outline is never cut flat.
         x = max(a.left() - self.OVER, min(a.right() - self.W + 1 + self.OVER, ax - self.W // 2)); y = max(a.top() - 40, ay - (self.H - self.BASE))
         self.move(x, y); self._c = QPointF(ax - x, ay - y); self._vis = (float(max(0, a.left() - x)), float(min(self.W, a.right() + 1 - x)))
+        self._vband = (float(max(0, a.top() - y)), float(min(self.H, a.bottom() + 1 - y)))     # the screen's top and bottom (above the taskbar), inside this window
 
     def _box(self, w, h, R, c):
         """Where the text capsule goes: centred on the bubble, slid sideways and down as needed to stay inside the window."""
         lo, hi = self._vis; left = max(lo + 8.0, min(hi - 8.0 - w, c.x() - w / 2.0)); top = max(8.0, c.y() + R - h)   # words stay on the screen even where the window does not
+        vt, vb = getattr(self, "_vband", (0.0, float(self.H)))
+        if h > R * 2 + 3: top = max(vt + 8.0, min(top, vb - 8.0 - h))   # opened into a card (not the plain resting bubble, which may dip toward the taskbar): top to bottom too: a picture or reply near the top of the screen is never cut off by it (the top wins if both cannot fit)
         av = getattr(self, "_avoid", None)
         if av is not None and w > R * 2 + 3:
             # Never sit on top of the box someone is typing in: if the words would cover it, they ride just above it instead.
@@ -573,10 +854,14 @@ class HomeBubble(QWidget):
             if icon: self._icon_t0 = now              # a new topic: cloud over, go dark, show it
             self._icon = icon
         if state != self._state and state in ("happy", "sad", "yield"): self._kick = (now, state); self._ring = max(self._ring, 0.5 if state == "happy" else 0.3)
+        media = getattr(self, "_media", None)
+        if media and media.get("kind") != "busy" and text and state in ("hearing", "voice", "thinking", "working"): self._media_clear(); media = None   # a new request: the picture steps aside
+        if media or getattr(self, "_read", None): text = ""     # while a picture or a read-along is in the bubble, replies are spoken, not printed over it
         calm = not text and state in ("idle", "listening")
         if not calm: self._idle_since = None
         elif self._idle_since is None: self._idle_since = now
         self._text = text; self._state = state; self._until = (now + ttl) if ttl else 0.0
+        if media: self._until = 0.0
         if text:
             if text != self._shown_text or not getattr(self, "_all", None): self._scroll_t0 = now       # new words: start at the top
             self._shown_text = text; self._wrap_w = int(max(160.0, min(680.0, self._vis[1] - self._vis[0] - 16.0 - 96.0))); self._all = self._wrap(text, max_w=self._wrap_w, max_lines=400)
@@ -637,12 +922,247 @@ class HomeBubble(QWidget):
         if len(lines) > max_lines: lines = lines[:max_lines - 1] + [fm.elidedText(" ".join(lines[max_lines - 1:]), Qt.TextElideMode.ElideRight, max_w)]
         return [fm.elidedText(l, Qt.TextElideMode.ElideRight, max_w) for l in lines]
 
+    # ---- a picture or video Bubbl made, shown inside the bubble itself (it grows round it), with small icon actions under it
+    MEDIA_W, MEDIA_H, MPAD, CAP, ICON, TALL = 380.0, 290.0, 12.0, 40.0, 30.0, 600
+    MEDIA_ACTS = (("save", "Save a copy"), ("copy", "Copy"), ("window", "Open in a window"), ("ref", "Use as a reference"), ("close", "Close"))
+
+    def _media_size(self):
+        """(picture width, picture height) inside the bubble, keeping the picture's shape."""
+        m = self._media; img = m.get("img") if m else None
+        a = (img.width() / max(1.0, float(img.height()))) if img is not None and not img.isNull() else 16 / 9.0
+        pw, ph = (self.MEDIA_W, self.MEDIA_W / a) if a >= self.MEDIA_W / self.MEDIA_H else (self.MEDIA_H * a, self.MEDIA_H)
+        return max(220.0, pw), max(124.0, ph)
+
+    def _grow(self, on):
+        """The window is taller while a picture is in the bubble, so the bubble can grow upward round it."""
+        want = self.TALL if on else HomeBubble.H
+        if self.H != want: self.H = want; self.setFixedSize(self.W, self.H); self._place()
+
+    def show_media(self, kind, path="", prompt="", note=""):
+        """kind: "picture" or "video" (a finished one), "busy" (being made: a soft shimmer and the seconds), "clear"."""
+        if kind == "clear": self._media_clear(); return True
+        old = getattr(self, "_media", None) or (getattr(self, "_media_last", None) if kind == "busy" else None) or {}
+        if kind == "busy":
+            img = old.get("img")                                                 # changing a picture: the old one waits, dimmed, under the shimmer
+            m = {"kind": "busy", "what": note or "Making the picture", "img": img, "path": old.get("path", ""), "prompt": prompt or old.get("prompt", ""),
+                 "t0": old.get("t0") if old.get("kind") == "busy" else time.monotonic(), "for": old.get("for") or ("video" if "video" in (note or "").lower() else "picture")}
+        elif kind == "picture":
+            img = QImage(path)
+            if img.isNull(): return False
+            m = {"kind": "picture", "path": path, "img": img, "prompt": prompt, "note": note}
+        elif kind == "video":
+            m = {"kind": "video", "path": path, "img": old.get("img"), "prompt": prompt, "note": note or "Plays on a loop, without sound"}
+            try:
+                from PyQt6.QtMultimedia import QMediaPlayer, QVideoSink
+                if getattr(self, "_vplayer", None) is None:
+                    self._vplayer = QMediaPlayer(self); self._vsink = QVideoSink(self); self._vplayer.setVideoSink(self._vsink)       # no audio output: muted
+                    self._vsink.videoFrameChanged.connect(self._on_frame); self._vplayer.setLoops(QMediaPlayer.Loops.Infinite)
+                self._vplayer.setSource(QUrl.fromLocalFile(path)); self._vplayer.play()
+            except Exception as e: log_msg(f"bubble video: {e}")
+        else: return False
+        if kind != "video" and getattr(self, "_vplayer", None) is not None: self._vplayer.stop()
+        self._media = m; self._mhover = -1; self.setMouseTracking(True); self._grow(True)
+        self._text = ""; self._shown_text = ""; self._until = 0.0; self.alive = True; self._idle_since = None; self.wake(); self._run(16)
+        return True
+
+    def _on_frame(self, frame):
+        m = getattr(self, "_media", None)
+        if not m or m.get("kind") != "video": return
+        img = frame.toImage()
+        if not img.isNull(): m["img"] = img; self.update()
+
+    def _media_clear(self):
+        if getattr(self, "_vplayer", None) is not None: self._vplayer.stop()
+        if getattr(self, "_media", None) and self._media.get("kind") != "busy": self._media_last = dict(self._media, t0=None, kind="picture")   # an edit can show it dimmed while the new one is made
+        self._media = None; self._mhits = []; self._run(12)              # it shrinks back; the window follows once it is small (see _tick)
+
+    def _media_act(self, act):
+        m = self._media or {}; path = m.get("path", ""); owner = self.owner
+        if act == "close": self._media_clear(); return
+        if not path or not os.path.exists(path): return
+        if act == "save":
+            ext = os.path.splitext(path)[1]
+            f, _ = QFileDialog.getSaveFileName(None, "Save a copy", os.path.join(os.path.expanduser("~"), "Videos" if ext == ".mp4" else "Pictures", os.path.basename(path)), f"*{ext}")
+            if f:
+                import shutil
+                try: shutil.copyfile(path, f)
+                except OSError as e: log_msg(f"save copy: {e}")
+        elif act == "copy":
+            if m.get("kind") == "video" or path.endswith(".mp4"):
+                md = QMimeData(); md.setUrls([QUrl.fromLocalFile(path)]); QApplication.clipboard().setMimeData(md)
+            else: QApplication.clipboard().setImage(QImage(path))
+        elif act == "window":
+            if path.endswith(".mp4"): owner.video.show_video(path, m.get("prompt", ""))
+            else: owner.picture.show_result(path, m.get("prompt", ""), ""); owner.picture.open_panel(activate=True)
+        elif act == "ref" and not path.endswith(".mp4"):
+            owner.picture.open_panel(ref=path, activate=True)
+
+    def _paint_glyph(self, p, act, c, col):
+        """Small drawn icons (no lettering): a tray with an arrow, two sheets, a window with an arrow, a framed picture, an X."""
+        x, y = c.x(), c.y(); pen = QPen(col, 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin); p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush)
+        if act == "save":
+            p.drawLine(QPointF(x, y - 6), QPointF(x, y + 2)); p.drawPolyline(QPolygonF([QPointF(x - 3.5, y - 1.5), QPointF(x, y + 2), QPointF(x + 3.5, y - 1.5)]))
+            p.drawPolyline(QPolygonF([QPointF(x - 6, y + 2), QPointF(x - 6, y + 6), QPointF(x + 6, y + 6), QPointF(x + 6, y + 2)]))
+        elif act == "copy":
+            p.drawRoundedRect(QRectF(x - 6, y - 4, 9, 10), 2, 2); p.drawPolyline(QPolygonF([QPointF(x - 3, y - 4), QPointF(x - 3, y - 7), QPointF(x + 6, y - 7), QPointF(x + 6, y + 3), QPointF(x + 3, y + 3)]))
+        elif act == "window":
+            p.drawRoundedRect(QRectF(x - 6.5, y - 5.5, 13, 11), 2, 2); p.drawLine(QPointF(x - 6.5, y - 2.5), QPointF(x + 6.5, y - 2.5))
+            p.drawLine(QPointF(x - 1.5, y + 3), QPointF(x + 3, y - 0.5)); p.drawPolyline(QPolygonF([QPointF(x, y - 0.5), QPointF(x + 3, y - 0.5), QPointF(x + 3, y + 2.5)]))
+        elif act == "ref":
+            p.drawRoundedRect(QRectF(x - 6.5, y - 5, 13, 10), 2, 2); p.drawPolyline(QPolygonF([QPointF(x - 5, y + 3.5), QPointF(x - 1.5, y - 0.5), QPointF(x + 1, y + 2), QPointF(x + 2.5, y + 0.5), QPointF(x + 5, y + 3.5)]))
+            p.drawEllipse(QPointF(x + 2.8, y - 2.4), 1.2, 1.2)
+        elif act == "close":
+            p.drawLine(QPointF(x - 4.5, y - 4.5), QPointF(x + 4.5, y + 4.5)); p.drawLine(QPointF(x + 4.5, y - 4.5), QPointF(x - 4.5, y + 4.5))
+
+    def _paint_media(self, p, left, top, w, h, R):
+        m = self._media; P = self.MPAD; now = time.monotonic()
+        fade = max(0.0, min(1.0, (w - R * 2 - 30) / 120.0)); p.setOpacity(fade)
+        area = QRectF(left + P, top + P, w - 2 * P, max(10.0, h - 2 * P - 6 - self.CAP - self.ICON))
+        frame = QPainterPath(); frame.addRoundedRect(area, 14, 14)
+        img = m.get("img"); p.save(); p.setClipPath(frame); p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if img is not None and not img.isNull():
+            sc = min(area.width() / img.width(), area.height() / img.height()); dw, dh = img.width() * sc, img.height() * sc
+            p.setOpacity(fade * (0.35 if m["kind"] == "busy" else 1.0)); p.drawImage(QRectF(area.center().x() - dw / 2, area.center().y() - dh / 2, dw, dh), img); p.setOpacity(fade)
+        if m["kind"] == "busy":
+            # Being made: a soft glassy wash with a light that sweeps across it, and the seconds so far.
+            p.fillRect(area, QColor(255, 255, 255, 14)); u = (now * 0.45) % 1.0; bx = area.left() - area.width() * 0.6 + u * area.width() * 2.2
+            g = QLinearGradient(QPointF(bx, area.top()), QPointF(bx + area.width() * 0.6, area.bottom()))
+            g.setColorAt(0, QColor(255, 255, 255, 0)); g.setColorAt(0.5, QColor(190, 235, 255, 46)); g.setColorAt(1, QColor(255, 255, 255, 0)); p.fillRect(area, QBrush(g))
+            f = QFont(self._font); f.setPointSizeF(10.5); p.setFont(f); p.setPen(QColor(INK_TEXT))
+            shadow_text(p, area, Qt.AlignmentFlag.AlignCenter, f"{m.get('what', 'Making it')}, {int(now - m['t0'])} s", 0.9)
+        p.restore()
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1.0)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(frame)
+        # caption: the request, and a quiet line under it
+        f1 = QFont(self._font); f1.setPointSizeF(10.0); f2 = QFont("Segoe UI"); f2.setPointSizeF(8.5); fm1 = QFontMetrics(f1)
+        cy = area.bottom() + 6; txt = (m.get("prompt") or "").strip(); txt = txt[:1].upper() + txt[1:]
+        p.setFont(f1); p.setPen(QColor(INK_TEXT)); shadow_text(p, QRectF(area.left() + 2, cy, area.width() - 4, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm1.elidedText(txt, Qt.TextElideMode.ElideRight, int(area.width() - 4)), 0.8)
+        sub = m.get("note", "") if m["kind"] != "busy" else "You can keep working. It shows here when it's ready."
+        p.setFont(f2); p.setPen(QColor(160, 172, 190)); p.drawText(QRectF(area.left() + 2, cy + 19, area.width() - 4, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, QFontMetrics(f2).elidedText(sub, Qt.TextElideMode.ElideRight, int(area.width() - 4)))
+        # icon row, centred under the caption
+        acts = [a for a in self.MEDIA_ACTS if (m["kind"] != "busy" or a[0] == "close") and not (a[0] == "ref" and str(m.get("path", "")).endswith(".mp4"))]
+        gap = 8.0; d = self.ICON; total = len(acts) * d + (len(acts) - 1) * gap; x0 = left + w / 2 - total / 2; iy = top + h - P - d; self._mhits = []
+        for i, (act, tip) in enumerate(acts):
+            r = QRectF(x0 + i * (d + gap), iy, d, d); hov = (i == getattr(self, "_mhover", -1))
+            p.setPen(QPen(QColor(255, 255, 255, 70 if hov else 38), 1.0)); p.setBrush(QColor(255, 255, 255, 46 if hov else 18)); p.drawEllipse(r)
+            self._paint_glyph(p, act, r.center(), QColor(238, 243, 249, 255 if hov else 220)); self._mhits.append((r, act, tip if m["kind"] != "busy" else "Hide (it keeps going)"))
+        p.setOpacity(1.0)
+
+    def _media_hit(self, pos):
+        for i, (r, act, tip) in enumerate(getattr(self, "_mhits", []) or []):
+            if r.adjusted(-3, -3, 3, 3).contains(QPointF(pos)): return i
+        return -1
+
+    # ---- read-along: a sentence Bubbl asked for fills in word by word as it is heard, with what was heard under it
+    READ_W = 560.0
+    READ_COL = {"said": (238, 243, 249, 255), "todo": (238, 243, 249, 95), "missed": (255, 184, 107, 255), "ok": (176, 188, 206, 255), "off": (255, 184, 107, 255)}
+
+    def show_read(self, msg):
+        if msg is None or msg.get("clear"):
+            if getattr(self, "_read", None): self._read = None; self._run(12)
+            self._skip_pill(False); return
+        self._read = {"title": msg.get("title") or "Say this:", "words": msg.get("words") or [], "heard": msg.get("heard") or [], "final": bool(msg.get("final")),
+                      "note": msg.get("note") or "", "listening": bool(msg.get("listening")), "t": time.monotonic(),
+                      "mic": str(msg.get("mic") or "")[:80], "skip": bool(msg.get("skip")), "free": bool(msg.get("free"))}
+        self._read_layout(); self._text = ""; self._shown_text = ""; self._until = 0.0; self.alive = True; self._idle_since = None; self.wake(); self._run(16)
+
+    def _skip_pill(self, on, at=None):
+        """The Skip setup button on the setup card: a small window of its own, so it can take a click."""
+        pill = getattr(self, "_skip", None)
+        if not on:
+            if pill is not None: pill.hide()
+            return
+        if pill is None:
+            pill = self._skip = SkipPill(lambda: (ff_save({"ui_request": {"text": "skip setup", "t": time.time()}}), self._skip_pill(False)))
+        if at is not None and pill.pos() != at: pill.move(at)
+        if not pill.isVisible(): pill.show(); pill.raise_()
+
+    def _read_fonts(self):
+        big = QFont(self._font); big.setPointSizeF(12.5); small = QFont("Segoe UI"); small.setPointSizeF(9.0); return big, small
+
+    def _flow(self, words, fm, max_w, lead=0.0):
+        """Lay words out in lines: [(x, line, word, state)] and the widest line."""
+        out, x, line, widest, sp = [], lead, 0, 0.0, fm.horizontalAdvance(" ")
+        for w, st in words:
+            ww = fm.horizontalAdvance(w)
+            if x > lead and x + ww > max_w: widest = max(widest, x - sp); x = 0.0; line += 1
+            out.append((x, line, w, st)); x += ww + sp
+        return out, max(widest, x - sp), line + 1
+
+    def _read_layout(self):
+        r = self._read; big, small = self._read_fonts(); fb, fs = QFontMetrics(big), QFontMetrics(small)
+        lab = fs.horizontalAdvance("Heard:  ")
+        r["tw"], tw_w, tl = self._flow(r["words"], fb, self.READ_W)
+        hwords = r["heard"] or [["...", "ok"]] if (r["listening"] and not r["heard"]) else r["heard"]
+        r["hw"], hw_w, hl = self._flow(hwords, fs, self.READ_W, lead=lab)
+        hl = 0 if r["free"] else min(hl, 3); r["hl"] = hl; r["tl"] = tl
+        if r["free"]: hw_w = 0.0
+        ml = fs.lineSpacing() + 2 if r["mic"] else 0                    # which microphone it is listening on, under the title
+        r["w"] = max(260.0, min(self.READ_W, max(tw_w, hw_w, fs.horizontalAdvance(r["title"]) + 90 + (110 if r["skip"] else 0), fs.horizontalAdvance(r["mic"]) + 8 if r["mic"] else 0,
+                                                 fs.horizontalAdvance(r["note"]) if r["note"] else 0))) + 52
+        r["h"] = 12 + fs.lineSpacing() + 4 + ml + tl * fb.lineSpacing() + 8 + hl * fs.lineSpacing() + ((fs.lineSpacing() + 2) if r["note"] else 0) + 14
+        self._grow(r["h"] > 200)
+
+    def _paint_read(self, p, left, top, w, h, R):
+        r = self._read; big, small = self._read_fonts(); fb, fs = QFontMetrics(big), QFontMetrics(small); now = time.monotonic()
+        fade = max(0.0, min(1.0, (w - R * 2 - 30) / 120.0)); p.setOpacity(fade); x0 = left + 30; y = top + 12    # clear of the glint in the corner
+        p.setFont(small); p.setPen(QColor(141, 155, 176)); p.drawText(QRectF(x0, y, w - 40, fs.lineSpacing()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, r["title"])
+        if r["listening"] and not r["final"]:
+            # listening: a soft pulse and the word, so it is plain it is taking the words in
+            tx = x0 + fs.horizontalAdvance(r["title"]) + 12; k = 0.5 + 0.5 * math.sin(now * 6.0)
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(127, 211, 247, int(120 + 135 * k))); p.drawEllipse(QPointF(tx + 4, y + fs.lineSpacing() / 2), 3.2 + 1.2 * k, 3.2 + 1.2 * k)
+            p.setPen(QColor(127, 211, 247)); p.drawText(QRectF(tx + 14, y, 120, fs.lineSpacing()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "listening")
+        if r["skip"]:
+            gp = self.mapToGlobal(QPoint(int(left + w - 20 - SkipPill.W), int(y - 4)))
+            self._skip_pill(fade > 0.6, gp)
+        y += fs.lineSpacing() + 4
+        if r["mic"]:
+            p.setFont(small); p.setPen(QColor(141, 155, 176, 200))
+            p.drawText(QRectF(x0, y, w - 50, fs.lineSpacing()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fs.elidedText(r["mic"], Qt.TextElideMode.ElideRight, int(w - 50)))
+            y += fs.lineSpacing() + 2
+        p.setFont(big); ls = fb.lineSpacing()
+        for x, line, word, st in r["tw"]:
+            c = self.READ_COL.get(st, self.READ_COL["todo"]); rect = QRectF(x0 + x, y + line * ls, fb.horizontalAdvance(word) + 2, ls)
+            p.setPen(QColor(*c)); p.drawText(rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, word)
+            if st == "missed":
+                pen = QPen(QColor(255, 184, 107, 200), 1.4, Qt.PenStyle.DotLine); p.setPen(pen); p.drawLine(QPointF(rect.left(), rect.bottom() - 3), QPointF(rect.left() + fb.horizontalAdvance(word), rect.bottom() - 3))
+        y += r["tl"] * ls + 8; p.setFont(small); hs = fs.lineSpacing()
+        if not r["free"]: p.setPen(QColor(141, 155, 176)); p.drawText(QRectF(x0, y, 60, hs), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Heard:")
+        hw = [] if r["free"] else (r["heard"] or ([["...", "ok"]] if r["listening"] else [["nothing yet", "ok"]]))
+        for x, line, word, st in self._flow(hw, fs, self.READ_W, lead=fs.horizontalAdvance("Heard:  "))[0]:
+            if line >= 3: break
+            p.setPen(QColor(*self.READ_COL.get(st, self.READ_COL["ok"]))); p.drawText(QRectF(x0 + x, y + line * hs, fs.horizontalAdvance(word) + 2, hs), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, word)
+        y += r["hl"] * hs
+        if r["note"]:
+            good = r["note"].startswith("Got every")
+            p.setPen(QColor(139, 224, 164) if good else QColor(141, 155, 176)); p.drawText(QRectF(x0, y + 2, w - 50, hs), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fs.elidedText(r["note"], Qt.TextElideMode.ElideRight, int(w - 50)))
+        p.setOpacity(1.0)
+
+    def show_tag(self, text, ttl=7.0):
+        """A small quiet tag under the bubble: what the last AI request used ("1,240 tokens, about 0.4 cents")."""
+        self._tag = (str(text)[:80], time.monotonic() + max(2.0, min(30.0, float(ttl)))) if text else None
+        if self.isVisible(): self._run(40)
+
+    def _paint_tag(self, p, c, top, h, R):
+        tag = getattr(self, "_tag", None)
+        if not tag: return
+        now = time.monotonic()
+        if now > tag[1]: self._tag = None; return
+        a = min(1.0, (tag[1] - now) / 1.2); f = QFont("Segoe UI"); f.setPointSizeF(8.0); fm = QFontMetrics(f); tw = fm.horizontalAdvance(tag[0]) + 18
+        lo, hi = self._vis; x = max(lo + 6, min(hi - 6 - tw, c.x() - tw / 2)); y = top + max(h, R * 2) + 8
+        if y + 20 > self.height(): y = top - 26                 # no room under it: above it
+        p.setOpacity(a * 0.92); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(16, 22, 32, 200)); p.drawRoundedRect(QRectF(x, y, tw, 18), 9, 9)
+        p.setFont(f); p.setPen(QColor(176, 188, 206)); p.drawText(QRectF(x, y, tw, 18), Qt.AlignmentFlag.AlignCenter, tag[0]); p.setOpacity(1.0)
+
     def _target_w(self):
+        if getattr(self, "_read", None) and not getattr(self, "_media", None): return min(self.W - 60.0, self._vis[1] - self._vis[0] - 16.0, self._read["w"])
+        if getattr(self, "_media", None): return min(self.W - 60.0, self._vis[1] - self._vis[0] - 16.0, self._media_size()[0] + 2 * self.MPAD)
         if not self._text: return self.R * 2
         fm = QFontMetrics(self._font); room = self._vis[1] - self._vis[0] - 16.0        # what is actually on screen, not the whole window
         return min(self.W - 60.0, room, max(fm.horizontalAdvance(l) for l in (getattr(self, "_all", None) or self._lines)) + (90.0 if self._icon else 46.0 if getattr(self, "_logo", False) else 78.0))
 
     def _target_h(self):
+        if getattr(self, "_read", None) and not getattr(self, "_media", None): return self._read["h"]
+        if getattr(self, "_media", None): return self._media_size()[1] + 2 * self.MPAD + 6 + self.CAP + self.ICON
         if not self._text or len(self._lines) < 2: return self.R * 2
         return len(self._lines) * QFontMetrics(self._font).lineSpacing() + 24.0
 
@@ -653,7 +1173,9 @@ class HomeBubble(QWidget):
         if self._rest_taskbar and self._idle_since is not None and self._trav is None and now - self._idle_since > 4.0: self._want_pop = 0.0   # sink into the taskbar
         talking = self._state in ("voice", "hearing"); since = now - self._icon_t0
         showing = self._icon is not None and since > 0.14 and not talking        # the first moment is the milky cloud; then it goes dark
-        tw = self._target_w(); th = self._target_h(); td = 1.0 if (self._text or talking or showing) else (0.9 if self._theme == "dark" else 0.0)
+        media = getattr(self, "_media", None) or getattr(self, "_read", None)
+        if not media and self.H != HomeBubble.H and self._h < self.R * 2 + 6 and self._w < self.R * 2 + 6: self._grow(False)    # back to its small window once it has shrunk
+        tw = self._target_w(); th = self._target_h(); td = 1.0 if (self._text or talking or showing or media) else (0.9 if self._theme == "dark" else 0.0)
         self._ib += ((1.0 if (self._icon is not None and not talking) else 0.0) - self._ib) * ease(0.22)
         self._lvs += (self._lv - self._lvs) * ease(0.4); self._lv *= 0.94 ** steps; self._vb += ((1.0 if talking else 0.0) - self._vb) * ease(0.25)
         self._pop += (self._want_pop - self._pop) * ease(0.16); self._w += (tw - self._w) * ease(0.2); self._h += (th - self._h) * ease(0.2); self._dark += (td - self._dark) * ease(0.18)
@@ -684,7 +1206,9 @@ class HomeBubble(QWidget):
         if self._text and getattr(self, "_wrap_w", want) != want:        # the room on screen changed after the words were laid out: lay them out again
             self._wrap_w = want; self._all = self._wrap(self._text, max_w=want, max_lines=400); self._lines = self._all[:self.ROWS]
         scrolling = bool(self._text) and len(getattr(self, "_all", ())) > self.ROWS
-        self.timer.setInterval(16 if scrolling else 40 if settled else 12)    # the idle bubble only needs to breathe
+        if getattr(self, "_tag", None): settled = False                 # the tag fades out on its own
+        moving_media = bool(media) and (media.get("kind") in ("busy", "video") or bool(media.get("listening")))
+        self.timer.setInterval(16 if (scrolling or moving_media) else 40 if settled else 12)    # the idle bubble only needs to breathe
         self.update()
 
     def paintEvent(self, event):
@@ -737,7 +1261,12 @@ class HomeBubble(QWidget):
             if self._theme in BUBBLE_COLORS and self._dark < 0.5:
                 wash = QRadialGradient(c, R * 1.1); r_, g_, b_ = BUBBLE_COLORS[self._theme]; wash.setColorAt(0, QColor(r_, g_, b_, 28)); wash.setColorAt(1, QColor(r_, g_, b_, 96))
                 p.save(); p.setClipPath(body); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(wash)); p.drawPath(body); p.restore()
-            paint_oil(p, body, c, R, phase, dark=self._dark, strength=0.85 + 0.15 * self._dark, smoke=1.0, tint=tint, lobes=tuple(lobes))
+            # Stretched round words, the dark glass lets a little more of the screen through (the words carry a shadow instead).
+            stretch = max(0.0, min(1.0, (w - R * 2 - 3) / 60.0)) if self._dark > 0.01 else 0.0
+            paint_oil(p, body, c, R, phase, dark=self._dark * (1.0 - 0.17 * stretch), strength=0.85 + 0.15 * self._dark, smoke=1.0, tint=tint, lobes=tuple(lobes))
+            if stretch > 0.02:
+                p.save(); p.setClipPath(body); p.setPen(Qt.PenStyle.NoPen); sh = QLinearGradient(QPointF(0, top), QPointF(0, top + min(h * 0.5, 34.0)))
+                sh.setColorAt(0, QColor(255, 255, 255, int(34 * stretch * self._dark))); sh.setColorAt(1, QColor(255, 255, 255, 0)); p.setBrush(QBrush(sh)); p.drawRect(QRectF(left, top, w, h)); p.restore()
             ic = topic_icon(self._icon) if (self._icon and self._vb < 0.3) else None; since = now - self._icon_t0; gx, gy = ((left + R), (top + R)) if w > R * 2 + 3 else (c.x(), c.y())
             if ic is not None and 0.0 < since < 0.34:
                 # Milk let into water: for a moment pale clouds curl in from the rim, then the dark takes them and the icon lands.
@@ -780,12 +1309,15 @@ class HomeBubble(QWidget):
                     else: line.lineTo(c.x() + x, c.y() + y)
                 p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QBrush(pastel_text(QPointF(c.x() - ww / 2, 0), QPointF(c.x() + ww / 2, 0))), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                 p.drawPath(line); p.restore(); p.setOpacity(1.0)
-            if self._shown_text and self._dark > 0.25 and w > R * 2 + 30:
+            self._paint_tag(p, c, top, h, R)
+            if getattr(self, "_media", None) and w > R * 2 + 30: self._paint_media(p, left, top, w, h, R)
+            elif getattr(self, "_read", None) and w > R * 2 + 30: self._paint_read(p, left, top, w, h, R)
+            elif self._shown_text and self._dark > 0.25 and w > R * 2 + 30:
                 fm = QFontMetrics(self._font); inset = 58 if ic is not None else 22 if getattr(self, "_logo", False) else 46; tx = left + inset; tw = w - inset - (16 if ic is not None else 16); rows = getattr(self, "_all", None) or self._lines
                 p.setOpacity(min(1.0, (self._dark - 0.25) / 0.5)); p.setFont(self._font); p.setPen(QColor(INK_TEXT))
                 if len(rows) <= self.ROWS:
                     shown = "\n".join(fm.elidedText(l, Qt.TextElideMode.ElideRight, int(tw)) for l in rows)   # every line fits inside
-                    p.drawText(QRectF(tx, top, tw, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, shown)
+                    shadow_text(p, QRectF(tx, top, tw, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, shown, 0.9)
                 else:
                     # A long reply: the bubble stays where it is and the words roll up through it at reading pace, to the end.
                     ls = fm.lineSpacing(); box = QRectF(tx, top + 10.0, tw, self.ROWS * ls + 4.0); extra = len(rows) - self.ROWS
@@ -796,7 +1328,7 @@ class HomeBubble(QWidget):
                         if y > box.bottom() or y + ls < box.top(): continue
                         edge = min(1.0, max(0.0, (y + ls - box.top()) / ls), max(0.0, (box.bottom() - y) / ls))      # lines fade as they come and go
                         p.setOpacity(min(1.0, (self._dark - 0.25) / 0.5) * (0.25 + 0.75 * edge))
-                        p.drawText(QRectF(tx, y, tw, ls), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, fm.elidedText(l, Qt.TextElideMode.ElideRight, int(tw)))
+                        shadow_text(p, QRectF(tx, y, tw, ls), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, fm.elidedText(l, Qt.TextElideMode.ElideRight, int(tw)), 0.9)
                     p.restore()
                     if off < extra:                         # a small mark that there is more to come
                         p.setOpacity(0.55); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(INK_TEXT))
@@ -806,12 +1338,21 @@ class HomeBubble(QWidget):
 
     # Layered windows only take clicks where something is painted, so the empty space around the bubble stays click-through.
     def mousePressEvent(self, e):
+        if getattr(self, "_media", None) and e.button() == Qt.MouseButton.LeftButton:
+            i = self._media_hit(e.position())
+            if i >= 0: self._media_act(self._mhits[i][1]); self.update(); return       # an icon under the picture
         if e.button() == Qt.MouseButton.LeftButton and time.monotonic() - getattr(self, "_dbl_at", 0.0) < QApplication.doubleClickInterval() / 1000.0 + 0.05:
             return self.triple_click()                                        # a third click straight after a double-click
         if e.button() == Qt.MouseButton.LeftButton: self._drag = e.globalPosition().toPoint() - self.pos(); self._moved = False; self._ring = max(self._ring, 0.8); self._st = time.monotonic(); self._run(12)   # a poke: it wobbles
         elif e.button() == Qt.MouseButton.RightButton: self.quick_menu(e.globalPosition().toPoint())
         elif e.button() == Qt.MouseButton.MiddleButton: self.click_do(ff_load().get("click_middle", FF_CLICK_DEFAULTS["click_middle"]))
     def mouseMoveEvent(self, e):
+        if getattr(self, "_media", None) and self._drag is None:
+            i = self._media_hit(e.position())
+            if i != getattr(self, "_mhover", -1):
+                self._mhover = i; self.update()
+                if i >= 0: QToolTip.showText(e.globalPosition().toPoint(), self._mhits[i][2], self)
+                else: QToolTip.hideText()
         if self._drag is not None and (e.buttons() & Qt.MouseButton.LeftButton):
             was = self.pos(); self.move(e.globalPosition().toPoint() - self._drag); self._moved = True
             d = self.pos() - was                                              # the window jumped; the jelly stays behind for a moment
@@ -891,7 +1432,11 @@ class HomeBubble(QWidget):
             now_muted = not bool(ff_load().get("muted")); ff_save({"muted": now_muted})
             self.set(("Muted, microphone off. Double-click me to bring me back." if ff_load().get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.") if now_muted else "Listening again.", "muted" if now_muted else "happy", 20.0)
         elif what == "pause":
-            pausing = not bool(ff_load().get("paused")); ff_save({"paused": pausing, **({} if pausing else {"muted": False})}); self._ring = max(self._ring, 0.9)
+            pausing = not bool(ff_load().get("paused"))
+            if pausing:
+                if getattr(self, "_media", None): self._media_clear()          # a picture in the bubble steps aside, so "Paused" can be seen
+                if getattr(self, "_read", None): self._read = None; self._skip_pill(False)
+            ff_save({"paused": pausing, **({} if pausing else {"muted": False})}); self._ring = max(self._ring, 0.9)
             self.set("Paused. Everything is stopped and the microphone is off. Click me the same way to carry on." if pausing else "Listening again.", "muted" if pausing else "happy", 20.0)
         elif what == "menu": self.quick_menu(QCursor.pos())
         elif what == "settings": self.owner.panel.open("settings")
@@ -901,7 +1446,7 @@ class HomeBubble(QWidget):
             self.set({"notes": "Your sticky notes.", "screenshot": "Taking a screenshot.", "read": "Reading along: I'll scroll at reading pace.", "stop": "Stopping."}[what], "working", 4.0)
 
 # Whose key is this? Told from how it starts, so a person only has to paste it. (name, address its models are served from)
-KEY_KINDS = (("sk-ant-", "Claude", ""), ("sk-or-", "OpenRouter", "https://openrouter.ai/api/v1"), ("AIza", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+KEY_KINDS = (("sk-ant-", "Claude", ""), ("sk-or-", "OpenRouter", "https://openrouter.ai/api/v1"), ("AIza", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"), ("AQ.", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
              ("gsk_", "Groq", "https://api.groq.com/openai/v1"), ("xai-", "xAI", "https://api.x.ai/v1"), ("sk-", "OpenAI", "https://api.openai.com/v1"))
 
 WELCOME_HTML = """
@@ -926,6 +1471,8 @@ FAQ_HTML = """
 <p><b style='color:#7DD3FC'>Can I move the bubble?</b><br>Drag it anywhere. Right-click it for quick settings and this menu.</p>
 <p><b style='color:#7DD3FC'>How do I make it stop listening?</b><br><b>Double-click the bubble</b>, or say <b>mute</b>. It shows a crossed-out microphone and hears nothing but <i>Hey Bubbl, unmute</i>. Double-click again to bring it back.</p>
 <p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
+<p><b style='color:#7DD3FC'>What can it do?</b><br>Say <b>what can you do</b>, or <a href='bubbl:help' style='color:#7DD3FC'>open the What I can do window</a>: every group, things to say, and the shortcut keys. <b>Try it</b> there gives a short tour.</p>
+<p><b style='color:#7DD3FC'>How can I support Bubbl?</b><br>It's free. You can <a href='https://buymeacoffee.com/randotechnerd' style='color:#7DD3FC'>buy RandoTechNerd a coffee</a>, and <a href='https://github.com/RandoTechNerd/Bubbl' style='color:#7DD3FC'>star the project on GitHub</a>, where ideas and fixes are welcome too.</p>
 """
 
 QUICK_QSS = """
@@ -959,6 +1506,17 @@ QScrollBar::handle:vertical { background:rgba(255,255,255,60); border-radius:4px
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 """
 
+class WheelGuard(QObject):
+    """Drop-downs and sliders take the mouse wheel only once clicked into. Otherwise the wheel scrolls the page they sit on:
+    scrolling Settings past "Bubble clicks" once turned double- and triple-click to Nothing without a single click (2026-12-17)."""
+    def __init__(self, page_scroll):
+        super().__init__(); self.page_scroll = page_scroll
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            self.page_scroll(e); return True
+        return False
+
+
 class BubblePanel(QWidget):
     """Bubbl's menu: a big bubble wrapped around Settings and the FAQ."""
     W, H = 620, 800
@@ -966,6 +1524,7 @@ class BubblePanel(QWidget):
     def __init__(self, owner):
         super().__init__()
         self.owner = owner; self._drag = None; self._t0 = 0.0; self.setWindowTitle("Bubbl Menu")
+        self._ruler_f = None; self._ruler_hover = False; self._ruler_drag = False; self._ruler_pts = []; self.setMouseTracking(True)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground); self.setFixedSize(self.W, self.H)
         self.setStyleSheet(PANEL_QSS); lay = QVBoxLayout(self); lay.setContentsMargins(78, 66, 78, 70); lay.setSpacing(8)
@@ -1007,6 +1566,8 @@ class BubblePanel(QWidget):
             ids = [m for _, m in FF_MODELS]
             if changes.get("model") in ids: self.g_model.button(ids.index(changes["model"])).setChecked(True)
         self.s_speed.valueChanged.connect(speed_moved)
+        self.c_simple = QCheckBox("Simple replies"); self.c_simple.clicked.connect(lambda c: ff_save({"simple": bool(c)})); sl.addWidget(self.c_simple)
+        s_hint = QLabel("Short, plain answers: one sentence, no extra detail."); s_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); s_hint.setWordWrap(True); sl.addWidget(s_hint)
         head("Voice for spoken replies")
         self.c_voice = QComboBox()
         for label, vid in FF_VOICES: self.c_voice.addItem(label, vid)
@@ -1034,7 +1595,9 @@ class BubblePanel(QWidget):
         self.c_keepshots = QCheckBox("Keep every screenshot in that folder (off: only the clipboard)"); self.c_keepshots.clicked.connect(lambda c: ff_save({"keep_shots": bool(c)})); sl.addWidget(self.c_keepshots)
         b_notes = QPushButton("Show my sticky notes"); b_notes.clicked.connect(lambda: (ff_save({"bubble_request": ["notes", time.time()]}), self.hide())); sl.addWidget(b_notes)
         head("My clips (Bubbl's own clipboard)")
-        self.c_clipwatch = QCheckBox("Also keep everything I copy (off: only what I clip)"); self.c_clipwatch.clicked.connect(lambda c: ff_save({"clips_watch": bool(c)})); sl.addWidget(self.c_clipwatch)
+        self.c_clipwatch = QCheckBox("Work like my Windows clipboard"); self.c_clipwatch.clicked.connect(lambda c: ff_save({"clips_watch": bool(c)})); sl.addWidget(self.c_clipwatch)
+        cw_hint = QLabel("Everything you copy shows up here, and a clip you click stays on the clipboard, so Ctrl+V pastes it again.")
+        cw_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); cw_hint.setWordWrap(True); sl.addWidget(cw_hint)
         crow = QHBoxLayout(); b_clips = QPushButton("Show my clips"); b_cdir = QPushButton("Open the clips folder")
         b_clips.clicked.connect(lambda: (self.owner.shelf.show_shelf(), self.hide())); b_cdir.clicked.connect(lambda: (os.makedirs(clips_dir(), exist_ok=True), os.startfile(clips_dir())))
         crow.addWidget(b_clips); crow.addWidget(b_cdir); sl.addLayout(crow)
@@ -1044,30 +1607,142 @@ class BubblePanel(QWidget):
         self.c_ai = QCheckBox("Use AI for harder requests (off = basic mode: free, local only)"); self.c_ai.clicked.connect(self._save); sl.addWidget(self.c_ai)
         self.c_dark = QCheckBox("Dark bubble (black glass instead of clear)"); self.c_dark.clicked.connect(self._save); sl.addWidget(self.c_dark)
         self.c_speak = QCheckBox("Speak replies out loud"); self.c_speak.clicked.connect(self._save); sl.addWidget(self.c_speak)
-        head("Connect a model (for thinking, questions and bigger jobs)")
+        self.c_spend = QCheckBox("Let AI work without asking about cost"); self.c_spend.clicked.connect(lambda c: ff_save({"ai_spend": "free" if c else "ask"})); sl.addWidget(self.c_spend)
+        self.c_cost = QCheckBox("Show token use and cost after AI requests"); self.c_cost.clicked.connect(lambda c: ff_save({"show_cost": bool(c)})); sl.addWidget(self.c_cost)
+        sp_h = QLabel("With it on, videos and other paid work just go ahead, and a small tag under the bubble shows what each request used and roughly what it cost. Off: Bubbl says the price of a video and waits for your yes.")
+        sp_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); sp_h.setWordWrap(True); sl.addWidget(sp_h)
+        self.c_phones = QCheckBox("Headphone mode: talk me through everything"); self.c_phones.clicked.connect(lambda c: ff_save({"headphones": bool(c)})); sl.addWidget(self.c_phones)
+        ph = QLabel("For when you can't look at the screen. Bubbl still does the work, but says each step out loud, says where you land, and reads results. Or say: headphone mode on.")
+        ph.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); ph.setWordWrap(True); sl.addWidget(ph)
+        # Marks on the screen (circles, arrows, words, diagrams): how long they stay
+        self.l_marks = QLabel("Marks on the screen"); self.l_marks.setObjectName("head"); sl.addWidget(self.l_marks)
+        mrow = QHBoxLayout(); ml = QLabel("Clear marks after"); ml.setWordWrap(True); mrow.addWidget(ml, 1)
+        self.c_marks_ttl = QComboBox()
+        for label, secs in (("Never (until I say clear)", 0), ("10 seconds", 10), ("30 seconds", 30), ("1 minute", 60), ("5 minutes", 300)):
+            self.c_marks_ttl.addItem(label, secs)
+        self.c_marks_ttl.currentIndexChanged.connect(lambda i: ff_save({"marks_ttl": int(self.c_marks_ttl.itemData(i) or 0)}))
+        mrow.addWidget(self.c_marks_ttl); sl.addLayout(mrow)
+        mh = QLabel("Circles, arrows, words and diagrams Bubbl draws over the screen. Clicks always go through them. Say clear the screen to take them off."); mh.setWordWrap(True)
+        mh.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); sl.addWidget(mh)
+        # Know me: things that help the AI understand you. Every one is off until you switch it on.
+        self.l_knowme = QLabel("Know me"); self.l_knowme.setObjectName("head"); sl.addWidget(self.l_knowme)
+        km = QLabel("Optional. Each one is off until you switch it on. Bubbl only reads (never changes) these, they stay on this PC, and they are only sent along with AI-mode requests. Never passwords, cookies or autofill.")
+        km.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); km.setWordWrap(True); sl.addWidget(km)
+        self.c_know = {}
+        for key, label, note in (("know_bookmarks", "Chrome and Edge bookmarks", "Reads your bookmarks' names and web addresses. Not history, passwords, cookies or autofill."),
+                                 ("know_folders", "Recent folders", "Reads the names of folders you opened lately in File Explorer, not what's in them."),
+                                 ("know_apps", "Apps you have", "Reads the names of the apps in your Start menu, so a misheard name still finds the right app.")):
+            cb = QCheckBox(label); cb.clicked.connect(lambda c, k=key: ff_save({k: bool(c)})); sl.addWidget(cb); self.c_know[key] = cb
+            nl = QLabel(note); nl.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-left:24px; padding-bottom:2px;"); nl.setWordWrap(True); sl.addWidget(nl)
+        mem = QPushButton("Open my memory file"); mem.clicked.connect(lambda: (ff_save({"ui_request": {"text": "open my memory file", "t": time.time()}}), self.hide())); sl.addWidget(mem)
+        mn = QLabel("In AI mode, say <b>remember that</b>, and what: Bubbl adds it to this file and reads it before answering. If you download the source, you can also ask Bubbl to improve itself. "
+                    "Made something better? Please share it back and <a href='https://github.com/RandoTechNerd/Bubbl' style='color:#7DD3FC'>star the project on GitHub</a>.")
+        mn.setTextFormat(Qt.TextFormat.RichText); mn.setOpenExternalLinks(True); mn.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); mn.setWordWrap(True); sl.addWidget(mn)
+        self.l_memnote = mn
+        # Every key in one place: each job can use its own service. Only the main AI is needed; the others are optional.
+        head("AI services")
+        intro = QLabel("Each job can use its own service. The main AI is all you need; the others are optional and take over the jobs they are best at.")
+        intro.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); intro.setWordWrap(True); sl.addWidget(intro)
+        def sub(t): l = QLabel(t); l.setStyleSheet("color:#EEF3F9; font-weight:600; margin-top:6px;"); l.setWordWrap(True); sl.addWidget(l)
+        sub("Main AI (thinking, questions and bigger jobs)")
         self.e_key = QLineEdit(); self.e_key.setEchoMode(QLineEdit.EchoMode.Password); self.e_key.setPlaceholderText("Paste an API key: Claude (recommended), OpenAI, OpenRouter, Gemini...")
         self.e_url = QLineEdit(); self.e_url.setPlaceholderText("Only for other models: their address, e.g. http://localhost:11434/v1")
         self.e_model = QLineEdit(); self.e_model.setPlaceholderText("Only for other models: the model's name, as the provider writes it")
         # A key that is in is plain to see: an orange tick and the words, right beside the box (the key itself stays hidden).
-        self.l_key = QLabel(""); self.l_key.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); self.l_key.setVisible(False); sl.addWidget(self.l_key)
+        self.l_key = QLabel(""); self.l_key.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); self.l_key.setWordWrap(True); self.l_key.setVisible(False); sl.addWidget(self.l_key)
         for e in (self.e_key, self.e_url, self.e_model): e.editingFinished.connect(self._save); sl.addWidget(e)
         self._key_watch = QTimer(self); self._key_watch.setInterval(1000); self._key_watch.timeout.connect(lambda: self.isVisible() and self._conn_note(ff_load())); self._key_watch.start()
         self.l_conn = QLabel(""); self.l_conn.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_conn.setWordWrap(True); sl.addWidget(self.l_conn)
+        # The optional services. Each key is saved, encrypted, the moment it is pasted, and never shown again.
+        self._opt = {}
+        def opt_key(name, title, hint, placeholder, toggle=None):
+            sub(title); h = QLabel(hint); h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); h.setWordWrap(True); sl.addWidget(h)
+            mark = QLabel(""); mark.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); mark.setVisible(False); sl.addWidget(mark)
+            e = QLineEdit(); e.setEchoMode(QLineEdit.EchoMode.Password); e.setPlaceholderText(placeholder); e.editingFinished.connect(lambda n=name: self._opt_save(n)); sl.addWidget(e)
+            cb = None
+            if toggle:
+                cb = QCheckBox(toggle); cb.clicked.connect(lambda checked, n=name: (ff_save({n: bool(checked)}), self._opt_mark(n, ff_load()))); sl.addWidget(cb)
+            self._opt[name] = (e, mark, cb, placeholder)
+        opt_key("turbo", "Turbo key (optional)", "A fast service's key (Groq, Cerebras, Gemini, OpenRouter, xAI, OpenAI or Anthropic). Quick requests and look-ups use it; your main AI keeps the big jobs.",
+                "Paste a fast service's key (optional)", "Use turbo")
+        opt_key("jev", "JEV key (optional)", "A TypeSafe Jev key, or a Cloudflare API token for Clef. Makes quick decisions, like which button you meant.",
+                "Paste a Jev key or a Cloudflare API token (optional)", "Use JEV")
+        cf_l = QLabel("Cloudflare account id (for Jev on Cloudflare and Clef)"); cf_l.setStyleSheet("color:#8D9BB0; font-size:9pt;"); sl.addWidget(cf_l)       # stays in view once the box is filled
+        self.e_cf = QLineEdit(); self.e_cf.setPlaceholderText("32 characters, from your Cloudflare dashboard"); sl.addWidget(self.e_cf)
+        self.l_cf = QLabel(""); self.l_cf.setStyleSheet("color:#FFB86B; font-size:9pt;"); self.l_cf.setWordWrap(True); self.l_cf.setVisible(False); sl.addWidget(self.l_cf)
+        self.e_cf.editingFinished.connect(self._save_cf); self.e_cf.textChanged.connect(lambda _: self._cf_note())
+        # Which decision model makes the quick calls (which control, was that for me, which kind of output). Jev and Clef can be compared.
+        sub("Decision model (quick calls, and which kind of output a request wants)")
+        self.c_dec = QComboBox(); self._dec_ids = ["", "cloudflare-jev", "cloudflare-clef", "cloudflare-clef-flash", "typesafe"]
+        for label in ("Automatic (from the key)", "Jev on Cloudflare (typesafe/jev)", "Clef (@cf/cloudflare/clef)", "Clef flash (@cf/cloudflare/clef-flash)", "Jev direct from TypeSafe"):
+            self.c_dec.addItem(label)
+        self.c_dec.currentIndexChanged.connect(lambda i: ff_save({"jev_provider": self._dec_ids[i], "jev": True} if i else {"jev_provider": ""})); sl.addWidget(self.c_dec)
+        cft = QLabel("Cloudflare API token with Workers AI permission (used for Jev on Cloudflare and for Clef). Stored encrypted for your Windows account only.")
+        cft.setStyleSheet("color:#8D9BB0; font-size:9pt;"); cft.setWordWrap(True); sl.addWidget(cft)
+        self.l_cftok = QLabel(""); self.l_cftok.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); self.l_cftok.setVisible(False); sl.addWidget(self.l_cftok)
+        crow2 = QHBoxLayout(); crow2.setSpacing(6)
+        self.e_cftok = QLineEdit(); self.e_cftok.setEchoMode(QLineEdit.EchoMode.Password); self.e_cftok.setPlaceholderText("Paste your Cloudflare API token"); self.e_cftok.setAccessibleName("Cloudflare API token")
+        self.e_cftok.returnPressed.connect(self._cftok_save); crow2.addWidget(self.e_cftok, 1)
+        self.b_cftok_show = QPushButton("Show"); self.b_cftok_show.setCheckable(True)
+        self.b_cftok_show.toggled.connect(lambda on: (self.e_cftok.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password), self.b_cftok_show.setText("Hide" if on else "Show")))
+        crow2.addWidget(self.b_cftok_show); sl.addLayout(crow2)
+        crow3 = QHBoxLayout(); crow3.setSpacing(6)
+        for label, fn in (("Save", self._cftok_save), ("Clear", self._cftok_clear)):
+            b = QPushButton(label); b.clicked.connect(fn); crow3.addWidget(b)
+        crow3.addStretch(1); sl.addLayout(crow3)
+        cmp_h = QLabel("Compare: the same request goes to every decision model that is set up. Each one shows its pick, how sure it is, and how long it took.")
+        cmp_h.setStyleSheet("color:#8D9BB0; font-size:9pt;"); cmp_h.setWordWrap(True); sl.addWidget(cmp_h)
+        self.e_cmp = QLineEdit(); self.e_cmp.setText("draw an arrow on that button"); self.e_cmp.setPlaceholderText("A request to route, e.g. make me a picture of a fox"); sl.addWidget(self.e_cmp)
+        self.b_cmp = QPushButton("Compare Jev and Clef"); self.b_cmp.clicked.connect(self._compare); sl.addWidget(self.b_cmp)
+        self.l_cmp = QLabel(""); self.l_cmp.setWordWrap(True); self.l_cmp.setTextFormat(Qt.TextFormat.RichText); self.l_cmp.setStyleSheet("font-size:9.5pt;"); sl.addWidget(self.l_cmp)
+        self._cmp_job = None; self._cmp_poll = QTimer(self); self._cmp_poll.timeout.connect(self._compare_check)
+        # Pictures: its own row, so the key can be shown while pasting, saved, tested and cleared by hand.
+        sub("Google Gemini API key, for pictures (optional)")
+        ih = QLabel("Paste a Gemini API key (it starts AIza or AQ.; free at aistudio.google.com). It is stored encrypted for your Windows account only. Then say: make me a picture of a red fox, or press Make a picture.")
+        ih.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); ih.setWordWrap(True); sl.addWidget(ih)
+        img_mark = QLabel(""); img_mark.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); img_mark.setVisible(False); sl.addWidget(img_mark)
+        img_row = QHBoxLayout(); img_row.setSpacing(6)
+        self.e_img = QLineEdit(); self.e_img.setEchoMode(QLineEdit.EchoMode.Password); self.e_img.setPlaceholderText("Paste your Google Gemini API key")
+        self.e_img.setAccessibleName("Google Gemini API key for pictures"); self.e_img.returnPressed.connect(self._img_save); img_row.addWidget(self.e_img, 1)
+        self.b_img_show = QPushButton("Show"); self.b_img_show.setCheckable(True); self.b_img_show.setToolTip("Show or hide what you pasted")
+        self.b_img_show.toggled.connect(lambda on: (self.e_img.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password), self.b_img_show.setText("Hide" if on else "Show")))
+        img_row.addWidget(self.b_img_show); sl.addLayout(img_row)
+        img_btns = QHBoxLayout(); img_btns.setSpacing(6)
+        for label, tip, fn in (("Save", "Save the key, encrypted", self._img_save), ("Test key", "Check the key with Google and pick the picture model", self._img_test),
+                               ("Clear", "Remove the saved key", self._img_clear), ("Make a picture", "Open the Make a picture window", lambda: (self.hide(), self.owner.picture.open_panel()))):
+            b = QPushButton(label); b.setToolTip(tip); b.clicked.connect(fn); img_btns.addWidget(b)
+        sl.addLayout(img_btns)
+        self.l_img = QLabel(""); self.l_img.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_img.setWordWrap(True); sl.addWidget(self.l_img)
+        vrow = QHBoxLayout(); vrow.setSpacing(6)
+        self.l_vid = QLabel("Videos: not checked yet. They use the same key, on Google's paid tier (about 7 cents a second at 720p)."); self.l_vid.setWordWrap(True)
+        self.l_vid.setStyleSheet("color:#8D9BB0; font-size:9pt;"); vrow.addWidget(self.l_vid, 1)
+        b_vid = QPushButton("Test videos"); b_vid.setToolTip("Check whether this key can make videos (nothing is made or charged)"); b_vid.clicked.connect(self._vid_test); vrow.addWidget(b_vid)
+        sl.addLayout(vrow); self._vid_job = None; self._vid_poll = QTimer(self); self._vid_poll.timeout.connect(self._vid_check)
+        self._opt["image"] = (self.e_img, img_mark, None, "Paste your Google Gemini API key")
+        self._img_job = None; self._img_poll = QTimer(self); self._img_poll.timeout.connect(self._img_check)
         note = QLabel("Listening choice applies next time Bubbl starts."); note.setStyleSheet("color:#8D9BB0; font-size:9pt;"); note.setWordWrap(True); sl.addWidget(note)
         sl.addStretch(); tune = QPushButton("Voice setup: one minute, tunes it to your voice and room"); tune.clicked.connect(lambda: (ff_save({"setup_request": time.time()}), self.hide())); sl.addWidget(tune)
         lens = QPushButton("Lens settings (shape, size, hotkeys)"); lens.clicked.connect(lambda: (self.hide(), self.owner.show_settings())); sl.addWidget(lens)
-        ss = QScrollArea(); ss.setWidgetResizable(True); ss.setWidget(sp); ss.viewport().setAutoFillBackground(False); sp.setAutoFillBackground(False)
+        ss = QScrollArea(); ss.setWidgetResizable(True); ss.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); ss.setWidget(sp); ss.viewport().setAutoFillBackground(False); sp.setAutoFillBackground(False)
         self.stack.addWidget(ss)                                          # the settings scroll: there are more of them than fit
         # FAQ page
         faq = QLabel(FAQ_HTML); faq.setWordWrap(True); faq.setTextFormat(Qt.TextFormat.RichText); faq.setAlignment(Qt.AlignmentFlag.AlignTop)
-        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setWidget(faq); sa.viewport().setAutoFillBackground(False); faq.setAutoFillBackground(False); self.stack.addWidget(sa)
+        faq.setOpenExternalLinks(False); faq.linkActivated.connect(lambda href: (self.hide(), self.owner.help.open_popup()) if href == "bubbl:help" else QDesktopServices.openUrl(QUrl(href)))
+        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); sa.setWidget(faq); sa.viewport().setAutoFillBackground(False); faq.setAutoFillBackground(False); self.stack.addWidget(sa)
         # Welcome page: shown once, the first time Bubbl runs with no model connected
         wp = QWidget(); wl = QVBoxLayout(wp); wl.setContentsMargins(0, 4, 0, 0); wl.setSpacing(8)
         wtext = QLabel(WELCOME_HTML); wtext.setWordWrap(True); wtext.setTextFormat(Qt.TextFormat.RichText); wtext.setAlignment(Qt.AlignmentFlag.AlignTop)
-        wa = QScrollArea(); wa.setWidgetResizable(True); wa.setWidget(wtext); wa.viewport().setAutoFillBackground(False); wtext.setAutoFillBackground(False); wl.addWidget(wa, 1)
+        wa = QScrollArea(); wa.setWidgetResizable(True); wa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); wa.setWidget(wtext); wa.viewport().setAutoFillBackground(False); wtext.setAutoFillBackground(False); wl.addWidget(wa, 1)
         row = QHBoxLayout(); b_add = QPushButton("Add a key"); b_later = QPushButton("Not now, use it without AI"); row.addWidget(b_add); row.addWidget(b_later); wl.addLayout(row)
         b_add.clicked.connect(lambda: (self._page(0), self.e_key.setFocus())); b_later.clicked.connect(self.hide); self.stack.addWidget(wp)
         self.timer = QTimer(self); self.timer.timeout.connect(self.update)
+
+    def _guard_wheels(self):
+        """Every drop-down and slider in the menu: the wheel scrolls the page unless the control has been clicked into."""
+        self._wheel_guard = getattr(self, "_wheel_guard", None) or WheelGuard(self.wheelEvent)
+        for w in self.findChildren(QComboBox) + self.findChildren(QSlider):
+            if not w.property("wheel_guarded"):
+                w.setFocusPolicy(Qt.FocusPolicy.StrongFocus); w.installEventFilter(self._wheel_guard); w.setProperty("wheel_guarded", True)
 
     def _page(self, n): self.stack.setCurrentIndex(n); self.b_set.setChecked(n == 0); self.b_faq.setChecked(n == 1)
 
@@ -1086,8 +1761,134 @@ class BubblePanel(QWidget):
         acts = [a for _, a in FF_CLICKS]
         for key, cb in self.c_clicks.items():
             cb.blockSignals(True); cb.setCurrentIndex(acts.index(cfg.get(key, FF_CLICK_DEFAULTS[key])) if cfg.get(key, FF_CLICK_DEFAULTS[key]) in acts else 0); cb.blockSignals(False)
-        self.e_shots.setText(cfg.get("shot_dir") or os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl", "Screenshots")); self.c_keepshots.setChecked(bool(cfg.get("keep_shots", True))); self.c_clipwatch.setChecked(bool(cfg.get("clips_watch"))); self.e_name.setText(str(cfg.get("name") or ""))
+        self.e_shots.setText(cfg.get("shot_dir") or os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl", "Screenshots")); self.c_keepshots.setChecked(bool(cfg.get("keep_shots", True))); self.c_clipwatch.setChecked(bool(cfg.get("clips_watch", True))); self.e_name.setText(str(cfg.get("name") or ""))
         self.e_key.setText(""); self.e_url.setText(cfg.get("brain_url", "")); self.e_model.setText(cfg.get("brain_model", "")); self._conn_note(cfg)
+        self.c_simple.setChecked(bool(cfg.get("simple", False))); self.c_phones.setChecked(bool(cfg.get("headphones", False)))
+        for k, cb in getattr(self, "c_know", {}).items(): cb.setChecked(bool(cfg.get(k, False)))
+        if hasattr(self, "c_marks_ttl"):
+            want = int(cfg.get("marks_ttl", 0) or 0); i = max(0, self.c_marks_ttl.findData(want))
+            self.c_marks_ttl.blockSignals(True); self.c_marks_ttl.setCurrentIndex(i); self.c_marks_ttl.blockSignals(False)
+        self.c_spend.setChecked(cfg.get("ai_spend", "free") != "ask"); self.c_cost.setChecked(bool(cfg.get("show_cost", True)))
+        for name in self._opt: self._opt[name][0].setText(""); self._opt_mark(name, cfg)
+        self.e_cf.setText(str(cfg.get("cf_account") or "")); self._cf_note()
+        self.c_dec.blockSignals(True); self.c_dec.setCurrentIndex(self._dec_ids.index(cfg.get("jev_provider", "")) if cfg.get("jev_provider", "") in self._dec_ids else 0); self.c_dec.blockSignals(False)
+        self.e_cftok.setText(""); self._cftok_mark(cfg)
+
+    # What else is written beside each optional key when a new one is saved. Bubbl works out the rest from how the key starts.
+    OPT_EXTRA = {"turbo": {"turbo_url": "", "turbo_model": "", "turbo": True}, "jev": {"jev_provider": "", "jev": True}, "image": {"image_model": ""}}
+
+    def _cftok_mark(self, cfg):
+        has = bool(cfg.get("cf_token")); self.l_cftok.setText("\u2713  Token entered"); self.l_cftok.setVisible(has)
+        self.e_cftok.setPlaceholderText("Saved and hidden. Paste a new one to replace it." if has else "Paste your Cloudflare API token")
+
+    def _cftok_save(self):
+        t = self.e_cftok.text().strip()
+        if not t or " " in t: self.l_cmp.setText("Paste the token first."); return
+        enc = protect(t)
+        if not enc: self.l_cmp.setText("Windows could not encrypt the token, so it was not saved."); return
+        self.e_cftok.setText(""); self.b_cftok_show.setChecked(False); ff_save({"cf_token": enc}); self._cftok_mark(ff_load())
+        self.l_cmp.setText("Token saved. Press Compare to try it." if ff_load().get("cf_account") else "Token saved. Add your Cloudflare account id above too.")
+
+    def _cftok_clear(self):
+        self.e_cftok.setText(""); ff_save({"cf_token": ""}); self._cftok_mark(ff_load()); self.l_cmp.setText("Token removed.")
+
+    def _compare(self):
+        """Every decision model that is set up, asked which output the request wants, side by side (on a thread)."""
+        if self._cmp_job: return
+        text = self.e_cmp.text().strip() or "draw an arrow on that button"
+        try:
+            ff_images(); import outputs
+        except Exception as e: self.l_cmp.setText(f"The routing module did not load ({type(e).__name__})."); return
+        import threading
+        box = {"text": text}; self._cmp_job = box; self.b_cmp.setEnabled(False); self.l_cmp.setText("Asking each decision model...")
+        def work():
+            try: box["rows"] = outputs.compare(text); box["rule"] = outputs._rules(text)[0] or "unsure"
+            except Exception as ex: box["err"] = f"{type(ex).__name__}: {ex}"
+            box["done"] = True
+        threading.Thread(target=work, daemon=True).start(); self._cmp_poll.start(150)
+
+    def _compare_check(self):
+        box = self._cmp_job
+        if not box or not box.get("done"): return
+        self._cmp_job = None; self._cmp_poll.stop(); self.b_cmp.setEnabled(True)
+        if box.get("err"): self.l_cmp.setText(f"Compare failed: {box['err']}"); return
+        esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;")
+        rows = "".join(f"<tr><td style='padding:2px 10px 2px 0'>{esc(r['label'].split(' (')[0])}</td>" + (f"<td style='padding:2px 10px 2px 0'><b>{esc(r['kind'])}</b></td><td style='padding:2px 10px 2px 0'>{r['conf'] * 100:.0f}%</td><td>{r['ms']:.0f} ms</td>" if r["kind"] else f"<td colspan='3' style='color:#8D9BB0'>{esc(r['error'])}</td>") + "</tr>" for r in box["rows"])
+        self.l_cmp.setText(f"<div>Rules alone: <b>{esc(box['rule'])}</b></div><table>{rows}</table>")
+
+    def _img_save(self):
+        """Store the pasted Gemini key with DPAPI, empty the box, and check it with Google in the background."""
+        k = self.e_img.text().strip()
+        if not k: self.l_img.setText("Paste a key first."); return
+        if " " in k or not k.startswith(("AIza", "AQ.")): self.l_img.setText("That doesn't look like a Gemini key. They start with AIza or AQ."); return
+        enc = protect(k)
+        if not enc: self.l_img.setText("Windows could not encrypt the key, so it was not saved."); return
+        self.e_img.setText(""); self.b_img_show.setChecked(False); ff_save({"image_key": enc, "image_model": "", "images": True}); self._opt_mark("image", ff_load())
+        self.l_img.setText("Saved. Checking it with Google..."); self._img_test(k)
+
+    def _img_test(self, k=None):
+        """Test the key in the box, or else the saved one. The answer comes back on a thread, so the menu never freezes."""
+        if self._img_job: return
+        try: im = ff_images()
+        except Exception as e: self.l_img.setText(f"The picture module did not load ({type(e).__name__})."); return
+        k = k if isinstance(k, str) and k else (self.e_img.text().strip() or im.key())
+        if not k: self.l_img.setText("No key saved yet. Paste one above, then press Save."); return
+        import threading
+        box = {}; self._img_job = box; self.l_img.setText("Testing the key with Google...")
+        def work():
+            try: box["out"] = im.test_key(k)
+            except Exception as ex: box["out"] = (False, f"Test failed: {type(ex).__name__}", "")
+        threading.Thread(target=work, daemon=True).start(); self._img_poll.start(150)
+
+    def _img_check(self):
+        box = self._img_job
+        if not box or "out" not in box: return
+        self._img_job = None; self._img_poll.stop(); ok, words, model = box["out"]
+        if ok and ff_load().get("image_key"): ff_save({"image_model": model, "images": True})
+        self.l_img.setStyleSheet("color:%s; font-size:9pt;" % ("#8BE0A4" if ok else "#FFB86B")); self.l_img.setText(words)
+
+    def _vid_test(self):
+        if self._vid_job: return
+        try: ff_images(); import videos
+        except Exception as e: self.l_vid.setText(f"Videos: the video module did not load ({type(e).__name__})."); return
+        import threading
+        box = {}; self._vid_job = box; self.l_vid.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_vid.setText("Videos: checking with Google...")
+        def work():
+            try: box["out"] = videos.check()
+            except Exception as ex: box["out"] = (False, f"check failed: {type(ex).__name__}")
+        threading.Thread(target=work, daemon=True).start(); self._vid_poll.start(150)
+
+    def _vid_check(self):
+        box = self._vid_job
+        if not box or "out" not in box: return
+        self._vid_job = None; self._vid_poll.stop(); ok, words = box["out"]
+        self.l_vid.setStyleSheet("color:%s; font-size:9pt;" % ("#8BE0A4" if ok else "#FFB86B")); self.l_vid.setText("Videos: " + words)
+
+    def _img_clear(self):
+        self.e_img.setText(""); ff_save({"image_key": "", "image_model": ""}); self._opt_mark("image", ff_load())
+        self.l_img.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_img.setText("Key removed. Pictures are off until you add one again.")
+
+    def _opt_mark(self, name, cfg):
+        """Show whether an optional key is saved (never the key itself) and keep its Use box in step with it."""
+        e, mark, cb, placeholder = self._opt[name]; has = bool(cfg.get(name + "_key")); on = bool(cfg.get(name, has)) if cb is not None else True
+        if cb is not None: cb.blockSignals(True); cb.setChecked(on and has); cb.setEnabled(has); cb.blockSignals(False)
+        mark.setText("\u2713  Key entered" + ("" if on else " (turned off)")); mark.setVisible(has)
+        e.setPlaceholderText("Your key is saved and hidden. Paste a new one here to replace it." if has else placeholder)
+
+    def _opt_save(self, name):
+        """A pasted optional key is stored encrypted, like the main key, and the box is emptied straight away."""
+        e = self._opt[name][0]; key = e.text().strip()
+        if not key: return
+        e.setText(""); ff_save({name + "_key": protect(key), **self.OPT_EXTRA[name]}); self._opt_mark(name, ff_load())
+
+    def _cf_note(self):
+        """A gentle word when the Cloudflare account id does not look like one (32 of the characters 0 to 9 and a to f)."""
+        t = self.e_cf.text().strip(); bad = bool(t) and not re.fullmatch(r"[0-9a-fA-F]{32}", t)
+        self.l_cf.setText("That does not look like a Cloudflare account id: it is 32 characters, only 0 to 9 and a to f. You can copy it from the right-hand side of your Cloudflare dashboard." if bad else "")
+        self.l_cf.setVisible(bad)
+
+    def _save_cf(self):
+        ff_save({"cf_account": self.e_cf.text().strip()}); self._cf_note()
 
     def _key_mark(self, cfg):
         has = bool(cfg.get("claude_key") or cfg.get("brain_key")); ok = cfg.get("key_ok")
@@ -1131,13 +1932,28 @@ class BubblePanel(QWidget):
         if key or changes["brain_url"] != before.get("brain_url", "") or changes["brain_model"] != before.get("brain_model", "") or changes["ai"] != bool(before.get("ai", True)): changes["key_ok"] = None     # Bubbl checks it and says so
         ff_save(changes); self._conn_note(ff_load())
 
-    def open(self, page="settings"):
-        self._load(); self._page({"faq": 1, "welcome": 2}.get(page, 0))
+    def open(self, page="settings", section=None):
+        self._guard_wheels(); self._load(); self._page({"faq": 1, "welcome": 2}.get(page, 0))
+        if section:
+            QTimer.singleShot(250, lambda: self._show_section(section))
         if not self.isVisible():
             scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry(); home = self.owner.home
             x = (home.x() + home.W // 2 - self.W // 2) if home.isVisible() else a.center().x() - self.W // 2
             self.move(max(a.left(), min(a.right() - self.W, x)), max(a.top(), a.bottom() - self.H - 90)); self._t0 = time.monotonic(); self.setWindowOpacity(0.0)
         self.show(); self.raise_(); self.activateWindow(); self.timer.start(33)
+
+    def _show_section(self, section):
+        """Scroll Settings to a section ("ai", "pictures", "knowme") and outline its heading for a moment."""
+        want = {"ai": "AI services", "pictures": "Gemini", "knowme": "Know me"}.get(section, section)
+        lab = next((l for l in self.findChildren(QLabel) if l.objectName() == "head" and l.text().strip().lower().startswith(want.lower())), None) \
+            or next((l for l in self.findChildren(QLabel) if want.lower() in l.text().lower() and len(l.text()) < 120), None)
+        area = next((a for a in self.findChildren(QScrollArea) if lab is not None and a.widget() is not None and a.widget().isAncestorOf(lab)), None)
+        if lab is None or area is None: return
+        y = lab.mapTo(area.widget(), QPoint(0, 0)).y()
+        area.verticalScrollBar().setValue(max(0, y - 40)); area.horizontalScrollBar().setValue(0)     # up and down only: never shift the page sideways
+        old = lab.styleSheet()
+        lab.setStyleSheet(old + "background:rgba(125,211,252,70); border-radius:6px;")              # a tint, not a border: nothing changes size
+        QTimer.singleShot(2600, lambda: lab.setStyleSheet(old))
 
     def hideEvent(self, e): self.timer.stop(); super().hideEvent(e)
     def keyPressEvent(self, e):
@@ -1157,13 +1973,94 @@ class BubblePanel(QWidget):
             path.closeSubpath(); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(QColor(*INK))); p.drawPath(path)   # solid behind the words
             paint_oil(p, path, c, 150, now * 0.04, dark=1.0, strength=1.2)
             pane_glint(p, c.x() - a * 0.80, c.y() - b * 0.80, 34, 70)   # one small window reflection up in the corner, clear of the text
+            self._paint_ruler(p, c, a, b)
         except Exception as e: log_msg(f"PANEL PAINT ERROR: {e}")
 
+    # ---- the scroll bar: ruler ticks round the inside of the bubble's right edge, the ones by the scroll position magnified
+    RULER_N, RULER_INSET, RULER_SPAN = 30, 22.0, 1.12        # ticks, distance in from the outline, how far round the corners (radians)
+
+    def _scroll_area(self):
+        w = self.stack.currentWidget()
+        return w if isinstance(w, QScrollArea) else (w.findChild(QScrollArea) if w is not None else None)
+
+    def _ruler_path(self, c, a, b):
+        """Evenly spaced points (by length along the path) on the inside of the right edge, each with its inward normal."""
+        aa, bb, ex = a - self.RULER_INSET, b - self.RULER_INSET, 0.42
+        # From just under the Settings / FAQ / Close row down to near the bottom of the bubble: as far round the corners as that allows.
+        def th_at(y): r = max(0.0, min(0.999, abs(y - c.y()) / bb)); return min(self.RULER_SPAN, math.asin(r ** (1 / ex)))
+        top = self.stack.geometry().top() + 2; bottom = self.H - 60
+        t0, t1 = -th_at(top), th_at(bottom)
+        raw = []
+        for i in range(161):
+            th = t0 + (t1 - t0) * i / 160.0; cs, sn = math.cos(th), math.sin(th)
+            raw.append((c.x() + aa * math.copysign(abs(cs) ** ex, cs), c.y() + bb * math.copysign(abs(sn) ** ex, sn)))
+        acc = [0.0]
+        for i in range(1, len(raw)): acc.append(acc[-1] + math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]))
+        L = acc[-1] or 1.0; pts = []; j = 0
+        for k in range(self.RULER_N):
+            s_ = L * k / (self.RULER_N - 1)
+            while j < len(acc) - 2 and acc[j + 1] < s_: j += 1
+            u = (s_ - acc[j]) / max(1e-6, acc[j + 1] - acc[j]); x = raw[j][0] + (raw[j + 1][0] - raw[j][0]) * u; y = raw[j][1] + (raw[j + 1][1] - raw[j][1]) * u
+            tx, ty = raw[j + 1][0] - raw[j][0], raw[j + 1][1] - raw[j][1]; tl = math.hypot(tx, ty) or 1.0
+            nx, ny = ty / tl, -tx / tl                                  # perpendicular; flip it to point into the bubble
+            if nx * (c.x() - x) + ny * (c.y() - y) < 0: nx, ny = -nx, -ny
+            pts.append((x, y, nx, ny, k / (self.RULER_N - 1)))
+        return pts
+
+    def _paint_ruler(self, p, c, a, b):
+        sa = self._scroll_area(); bar = sa.verticalScrollBar() if sa is not None else None
+        self._ruler_pts = []
+        if bar is None or bar.maximum() <= 0: self._ruler_f = None; return     # everything fits: no ruler at all
+        want = bar.value() / float(bar.maximum())
+        self._ruler_f = want if self._ruler_f is None else self._ruler_f + (want - self._ruler_f) * 0.35    # glides to the new place
+        if abs(self._ruler_f - want) < 0.002: self._ruler_f = want
+        self._ruler_pts = pts = self._ruler_path(c, a, b); f = self._ruler_f; reach = 1.0 / 6.0
+        lift = 0.15 if (self._ruler_hover or self._ruler_drag) else 0.0
+        for x, y, nx, ny, t in pts:
+            k = max(0.0, 1.0 - abs(t - f) / reach); k = k * k * (3 - 2 * k)          # dock-style swell near the scroll position
+            length = 4.0 + 10.0 * k; alpha = min(1.0, 0.30 + 0.70 * k + lift)
+            col = QColor(int(154 + (127 - 154) * k), int(168 + (211 - 168) * k), int(186 + (247 - 186) * k), int(255 * alpha))
+            pen = QPen(col, 1.6 + 1.0 * k); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            p.drawLine(QPointF(x, y), QPointF(x + nx * length, y + ny * length))
+
+    def _ruler_hit(self, pos, slack=16.0):
+        """Where along the ruler a point is (0 top .. 1 bottom), or None when it is not near the ruler."""
+        pts = self._ruler_pts
+        if not pts: return None
+        best = min(range(len(pts)), key=lambda i: (pts[i][0] - pos.x()) ** 2 + (pts[i][1] - pos.y()) ** 2)
+        if math.hypot(pts[best][0] - pos.x(), pts[best][1] - pos.y()) > slack + 12: return None
+        # between the two nearest ticks, for a smooth drag
+        j = best + (1 if best < len(pts) - 1 and (best == 0 or math.hypot(pts[best + 1][0] - pos.x(), pts[best + 1][1] - pos.y()) < math.hypot(pts[best - 1][0] - pos.x(), pts[best - 1][1] - pos.y())) else -1)
+        j = max(0, min(len(pts) - 1, j)); p0, p1 = pts[min(best, j)], pts[max(best, j)]
+        vx, vy = p1[0] - p0[0], p1[1] - p0[1]; vv = vx * vx + vy * vy or 1.0
+        u = max(0.0, min(1.0, ((pos.x() - p0[0]) * vx + (pos.y() - p0[1]) * vy) / vv))
+        return p0[4] + (p1[4] - p0[4]) * u
+
+    def _ruler_go(self, t):
+        sa = self._scroll_area(); bar = sa.verticalScrollBar() if sa is not None else None
+        if bar is not None and bar.maximum() > 0: bar.setValue(int(round(t * bar.maximum())))
+
+    def wheelEvent(self, e):
+        """The wheel over the bubble's rim (outside the text) still scrolls the page."""
+        sa = self._scroll_area()
+        if sa is not None: bar = sa.verticalScrollBar(); bar.setValue(bar.value() - int(e.angleDelta().y() / 120.0 * bar.singleStep() * 3))
+
     def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton: self._drag = e.globalPosition().toPoint() - self.pos()
+        if e.button() == Qt.MouseButton.LeftButton:
+            t = self._ruler_hit(e.position())
+            if t is not None: self._ruler_drag = True; self._ruler_go(t); self.update(); return      # a tick, or anywhere on the ruler: jump there
+            self._drag = e.globalPosition().toPoint() - self.pos()
     def mouseMoveEvent(self, e):
-        if self._drag is not None and (e.buttons() & Qt.MouseButton.LeftButton): self.move(e.globalPosition().toPoint() - self._drag)
-    def mouseReleaseEvent(self, e): self._drag = None
+        if self._ruler_drag and (e.buttons() & Qt.MouseButton.LeftButton):
+            t = self._ruler_hit(e.position(), slack=80.0)
+            if t is not None: self._ruler_go(t)
+            return
+        if self._drag is not None and (e.buttons() & Qt.MouseButton.LeftButton): self.move(e.globalPosition().toPoint() - self._drag); return
+        hover = self._ruler_hit(e.position()) is not None
+        if hover != self._ruler_hover:
+            self._ruler_hover = hover; self.setCursor(Qt.CursorShape.PointingHandCursor if hover else Qt.CursorShape.ArrowCursor); self.update()
+    def mouseReleaseEvent(self, e): self._drag = None; self._ruler_drag = False
+    def leaveEvent(self, e): self._ruler_hover = False; self.update(); super().leaveEvent(e)
 
 class WaterOverlay(QWidget):
     """Full-screen, click-through layer that plays the droplet splash."""
@@ -1278,6 +2175,701 @@ class FrameClose(QWidget):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(QColor(150, 235, 255, 200), 1.4)); p.setBrush(QColor("#F28C28") if self._hot else QColor(10, 13, 20, 240)); p.drawEllipse(QRectF(2, 2, 26, 26))
         p.setPen(QPen(QColor("#FFFFFF"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(QPointF(10.5, 10.5), QPointF(19.5, 19.5)); p.drawLine(QPointF(19.5, 10.5), QPointF(10.5, 19.5))
+
+
+class SkipPill(QWidget):
+    """"Skip setup", on the setup card in the bubble."""
+    W, H = 100, 24
+    def __init__(self, on_click):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle("Bubbl Skip Setup"); self.setFixedSize(self.W, self.H); self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName("Skip setup"); self._on = on_click; self._hot = False
+    def enterEvent(self, e): self._hot = True; self.update()
+    def leaveEvent(self, e): self._hot = False; self.update()
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton: self._on()
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(150, 235, 255, 170), 1.2)); p.setBrush(QColor(242, 140, 40, 235) if self._hot else QColor(24, 30, 42, 235))
+        p.drawRoundedRect(QRectF(1, 1, self.W - 2, self.H - 2), (self.H - 2) / 2, (self.H - 2) / 2)
+        f = QFont("Segoe UI"); f.setPointSizeF(9.0); f.setBold(True); p.setFont(f); p.setPen(QColor("#FFFFFF"))
+        p.drawText(QRectF(0, 0, self.W, self.H), Qt.AlignmentFlag.AlignCenter, "Skip setup")
+
+
+class HotSpot(QWidget):
+    """An all but invisible patch that takes a click, laid over one part of a card that otherwise lets clicks through
+    (the source line of an answer). A layered window only takes clicks where something is painted, so it paints a whisper."""
+    def __init__(self, on_click, tip=""):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating); self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
+        self.setWindowTitle("Bubbl Link"); self.setCursor(Qt.CursorShape.PointingHandCursor); self.setToolTip(tip); self._on = on_click
+
+    def paintEvent(self, e):
+        p = QPainter(self); p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton: self._on()
+
+
+def ff_images():
+    """Bubbl's picture module (freefall/images.py): bundled in the installed exe, beside this file in the source copy."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "freefall")
+    if os.path.isdir(here) and here not in sys.path: sys.path.append(here)
+    import images
+    return images
+
+
+PICTURE_QSS = PANEL_QSS + """
+QWidget#picwin { background:#101823; }
+QPlainTextEdit { background:rgba(255,255,255,14); border:1px solid rgba(125,211,252,90); border-radius:10px; padding:6px; selection-background-color:#2B6CB0; }
+QLabel#drop { border:1.5px dashed rgba(190,235,255,110); border-radius:12px; color:#8D9BB0; }
+QLabel#result { border:1px solid rgba(125,211,252,60); border-radius:12px; color:#8D9BB0; }
+QPushButton#go { background:rgba(125,211,252,70); border-color:rgba(190,235,255,200); font-weight:600; }
+QPushButton:disabled { color:#6B7686; border-color:rgba(125,211,252,40); }
+QPushButton#refhint { background:transparent; border:none; border-radius:6px; color:#8D9BB0; text-align:left; padding:3px 2px; font-size:9.5pt; }
+QPushButton#refhint:hover { color:#C9D4E3; background:rgba(255,255,255,8); }
+QPushButton#refx { background:transparent; border:none; color:#8D9BB0; padding:0 6px; font-size:11pt; }
+QPushButton#refx:hover { color:#EEF3F9; }
+"""
+
+
+class HelpPopup(QWidget):
+    """What I can do: every group of things Bubbl does, two or three things to say for each, and the shortcut keys, with a
+    search box. Try it starts a short live tour; while it runs, this shows the step and has Skip and Stop."""
+    W, H = 560, 720
+
+    def __init__(self, owner):
+        super().__init__(); self.owner = owner
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setObjectName("picwin"); self.setWindowTitle("Bubbl: What I can do"); self.setStyleSheet(PICTURE_QSS); self.setMinimumSize(460, 520)
+        self.resize(self.W, self.H); lay = QVBoxLayout(self); lay.setContentsMargins(22, 16, 22, 16); lay.setSpacing(10)
+        t = QLabel("What I can do"); t.setObjectName("title"); lay.addWidget(t)
+        sub = QLabel("Say any of these to Bubbl. Most work without AI. Type to search."); sub.setWordWrap(True); sub.setStyleSheet("color:#8D9BB0; font-size:9.5pt;"); lay.addWidget(sub)
+        self.q = QLineEdit(); self.q.setPlaceholderText("Search: tabs, email, bold, volume, ctrl+h..."); self.q.textChanged.connect(self._fill); lay.addWidget(self.q)
+        self.step = QLabel(""); self.step.setWordWrap(True); self.step.setStyleSheet("color:#FFD27A; font-size:10.5pt; font-weight:600;"); self.step.setVisible(False); lay.addWidget(self.step)
+        self.list = QWidget(); self.vl = QVBoxLayout(self.list); self.vl.setContentsMargins(0, 0, 6, 0); self.vl.setSpacing(8)
+        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setWidget(self.list); sa.viewport().setAutoFillBackground(False); self.list.setAutoFillBackground(False); lay.addWidget(sa, 1)
+        row = QHBoxLayout()
+        self.b_try = QPushButton("Try it"); self.b_skip = QPushButton("Skip"); self.b_stop = QPushButton("Stop"); close = QPushButton("Close")
+        for b in (self.b_try, self.b_skip, self.b_stop): row.addWidget(b)
+        row.addStretch(); row.addWidget(close); lay.addLayout(row)
+        ask = lambda text: ff_save({"ui_request": {"text": text, "t": time.time()}})
+        self.b_try.clicked.connect(lambda: ask("start the tour")); self.b_skip.clicked.connect(lambda: ask("skip")); self.b_stop.clicked.connect(lambda: ask("stop the tour"))
+        close.clicked.connect(self.hide); self.b_skip.setVisible(False); self.b_stop.setVisible(False)
+        self.entries = []; self._drag = None
+
+    def _load(self):
+        try:
+            with open(os.path.join(ff_dir(), "catalog.json"), encoding="utf-8") as f: self.entries = json.load(f).get("entries", [])
+        except Exception: self.entries = []
+
+    def _fill(self):
+        while self.vl.count():
+            w = self.vl.takeAt(0).widget()
+            if w: w.deleteLater()
+        words = [w for w in self.q.text().lower().replace(",", " ").split() if w]
+        shown = 0
+        for e in self.entries:
+            blob = " ".join([e.get("title", ""), e.get("what", ""), " ".join(e.get("say", [])), e.get("keys", "")]).lower()
+            if words and not all(w in blob or w.rstrip("s") in blob for w in words): continue
+            say = "".join(f"<br>&nbsp;&nbsp;\u201c{x}\u201d" for x in e.get("say", []))
+            keys = f"<br><span style='color:#8D9BB0'>Keys: {e['keys']}</span>" if e.get("keys") else ""
+            card = QLabel(f"<b style='color:#7DD3FC'>{e.get('title', '')}</b><br><span style='color:#C9D4E3'>{e.get('what', '')}</span>{say}{keys}")
+            card.setTextFormat(Qt.TextFormat.RichText); card.setWordWrap(True)
+            card.setStyleSheet("background:rgba(255,255,255,12); border:1px solid rgba(125,211,252,50); border-radius:12px; padding:9px 12px;")
+            self.vl.addWidget(card); shown += 1
+        if not shown:
+            none = QLabel("Nothing matches. Try another word, or just say what you want: Bubbl will try."); none.setWordWrap(True); none.setStyleSheet("color:#8D9BB0;"); self.vl.addWidget(none)
+        self.vl.addStretch(1)
+
+    def open_popup(self, query=""):
+        self._load(); self.q.setText(query); self._fill()
+        if not self.isVisible():
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry()
+            self.move(a.right() - self.W - 40, max(a.top() + 40, a.center().y() - self.H // 2))
+        self.show(); self.raise_(); self.activateWindow()
+
+    def set_step(self, n, total, text):
+        if not self.isVisible(): self.open_popup()
+        self.step.setText(f"Try it, step {n} of {total}: {text}"); self.step.setVisible(True)
+        self.b_try.setVisible(False); self.b_skip.setVisible(True); self.b_stop.setVisible(True)
+
+    def tour_done(self):
+        self.step.setText("That's the tour. Search above, or just say what you want."); self.b_try.setVisible(True); self.b_skip.setVisible(False); self.b_stop.setVisible(False)
+
+
+class PicturePanel(QWidget):
+    """Make a picture with Gemini: words (typed here, or said to Bubbl) plus an optional reference from the screen, a file
+    (picked or dropped) or the webcam. The result shows here with Save as, Copy, Open and Show in folder. Pictures made by
+    voice open here too. The key is the Images key in Settings > AI services; with none, this says so and links there."""
+    EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif")
+
+    def __init__(self, owner=None):
+        super().__init__()
+        self.owner = owner; self.ref = ""; self.result = ""; self._job = None; self._poll = QTimer(self); self._poll.timeout.connect(self._check_job)
+        self.setObjectName("picwin"); self.setWindowTitle("Bubbl: Make a picture"); self.setStyleSheet(PICTURE_QSS); self.setAcceptDrops(True)
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating); self.resize(580, 860); self.setMinimumSize(480, 720)
+        lay = QVBoxLayout(self); lay.setContentsMargins(20, 16, 20, 16); lay.setSpacing(8)
+        t = QLabel("Make a picture"); t.setObjectName("title"); lay.addWidget(t)
+        hint = QLabel("Describe it here, or say: Hey Bubbl, make a picture of a fox in the snow. Add a reference to start from the screen, a file or the webcam.")
+        hint.setWordWrap(True); hint.setStyleSheet("color:#8D9BB0; font-size:9pt;"); lay.addWidget(hint)
+        self.e_prompt = QPlainTextEdit(); self.e_prompt.setPlaceholderText("What should the picture show? With a reference: what to make of it, e.g. turn this into a watercolour")
+        self.e_prompt.setFixedHeight(84); lay.addWidget(self.e_prompt)
+        # The reference picture, folded away to one quiet line until it is wanted (a drop anywhere on the window still works).
+        hr = QHBoxLayout(); hr.setSpacing(6); hr.setContentsMargins(0, 0, 0, 0)
+        self.ref_thumb = QLabel(); self.ref_thumb.setFixedSize(34, 24); self.ref_thumb.setVisible(False); hr.addWidget(self.ref_thumb)
+        self.ref_hint = QPushButton(""); self.ref_hint.setObjectName("refhint"); self.ref_hint.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ref_hint.clicked.connect(lambda: self._fold(not self.ref_box.isVisible())); hr.addWidget(self.ref_hint, 1)
+        self.ref_x = QPushButton("\u00d7"); self.ref_x.setObjectName("refx"); self.ref_x.setToolTip("Don't use a reference"); self.ref_x.setVisible(False)
+        self.ref_x.clicked.connect(lambda: self._set_ref("")); hr.addWidget(self.ref_x)
+        lay.addLayout(hr)
+        self.ref_box = QWidget(); bl = QVBoxLayout(self.ref_box); bl.setContentsMargins(0, 0, 0, 0); bl.setSpacing(8); self.ref_box.setVisible(False)
+        row = QHBoxLayout(); row.setSpacing(6)
+        for label, tip, fn in (("Screen", "Grab the screen the mouse is on", self._from_screen), ("File...", "Pick a picture file", self._from_file),
+                               ("Webcam", "Take one frame from the webcam", self._from_camera), ("Clear", "No reference", lambda: self._set_ref(""))):
+            b = QPushButton(label); b.setToolTip(tip); b.clicked.connect(fn); row.addWidget(b)
+        bl.addLayout(row)
+        self.drop = QLabel("Drop a picture here, or use a button above"); self.drop.setObjectName("drop"); self.drop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop.setFixedHeight(96); self.drop.setWordWrap(True); bl.addWidget(self.drop)
+        lay.addWidget(self.ref_box); self._ref_note()
+        self.b_go = QPushButton("Make the picture"); self.b_go.setObjectName("go"); self.b_go.clicked.connect(self._make); lay.addWidget(self.b_go)
+        self.status = QLabel(""); self.status.setWordWrap(True); self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;"); lay.addWidget(self.status)
+        self.b_settings = QPushButton("Open Settings to add a key"); self.b_settings.clicked.connect(self._open_settings); self.b_settings.setVisible(False); lay.addWidget(self.b_settings)
+        self.view = QLabel("Your picture will show here"); self.view.setObjectName("result"); self.view.setAlignment(Qt.AlignmentFlag.AlignCenter); self.view.setMinimumHeight(200)
+        self.view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding); lay.addWidget(self.view, 1)
+        acts = QHBoxLayout(); acts.setSpacing(6); acts2 = QHBoxLayout(); acts2.setSpacing(6); self.acts = []
+        for i, (label, tip, fn) in enumerate( (("Save as...", "Save a copy where you choose", self._save_as), ("Copy", "Copy the picture to the clipboard", self._copy),
+                               ("Open", "Open it in your picture viewer", self._open), ("Show in folder", "Open Pictures\\Bubbl with it selected", self._show_folder),
+                               ("Use as reference", "Change this picture next", lambda: self._set_ref(self.result)))):
+            b = QPushButton(label); b.setToolTip(tip); b.clicked.connect(fn); b.setEnabled(False); (acts if i < 3 else acts2).addWidget(b); self.acts.append(b)
+        lay.addLayout(acts); lay.addLayout(acts2)       # two rows, so every label fits
+        self.where = QLabel(""); self.where.setWordWrap(True); self.where.setStyleSheet("color:#8D9BB0; font-size:8.5pt;"); lay.addWidget(self.where)
+
+    # ---- opening
+    def open_panel(self, prompt="", note="", ref=None, activate=True):
+        if prompt: self.e_prompt.setPlainText(prompt)
+        if ref is not None: self._set_ref(ref)
+        if not self.isVisible():
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); g = scr.availableGeometry()
+            self.move(g.x() + g.width() - self.width() - 40, g.y() + max(20, (g.height() - self.height()) // 2))
+        self.show(); self.raise_()
+        if activate: self.activateWindow(); self.e_prompt.setFocus()
+        self._key_note(note)
+
+    def _key_note(self, note=""):
+        try: ok = ff_images().ready()
+        except Exception as e: ok = False; note = note or f"The picture module did not load ({type(e).__name__})."
+        if not ok:
+            self.status.setText(note or "No Google Gemini key yet. Paste one in Settings, under AI services, Images key. You can get one free at aistudio.google.com.")
+            self.status.setStyleSheet("color:#FFB86B; font-size:9.5pt;")
+        elif note: self.status.setText(note); self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;")
+        self.b_settings.setVisible(not ok)
+
+    def _open_settings(self):
+        if self.owner is not None and hasattr(self.owner, "panel"): self.owner.panel.open("settings")
+
+    # ---- the reference
+    def _fold(self, open_):
+        self.ref_box.setVisible(open_); self._ref_note()
+
+    def _ref_name(self):
+        b = os.path.basename(self.ref); low = b.lower()
+        if self.ref == self.result and self.result: return "the last picture"
+        if low.startswith("screen "): return "the screen"
+        if low.startswith("webcam "): return "the webcam"
+        if low.startswith(("dropped ", "copied ")): return "a dropped picture" if low.startswith("dropped ") else "a copied picture"
+        return b
+
+    def _ref_note(self):
+        """The one-line summary: a chevron and the hint, or a thumbnail and what is in use, with its X."""
+        open_ = self.ref_box.isVisible(); chev = "\u25be" if open_ else "\u25b8"
+        if self.ref:
+            self.ref_hint.setText(f"{chev}  Using {self._ref_name()}"); self.ref_hint.setToolTip(self.ref)
+            pm = QPixmap(self.ref)
+            if not pm.isNull(): self.ref_thumb.setPixmap(pm.scaled(34, 24, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        else:
+            self.ref_hint.setText(f"{chev}  Start from the screen, a file or the webcam (optional)"); self.ref_hint.setToolTip("Show the reference picture choices")
+        self.ref_thumb.setVisible(bool(self.ref)); self.ref_x.setVisible(bool(self.ref))
+
+    def _set_ref(self, path):
+        self.ref = path if path and os.path.exists(path) else ""
+        if not self.ref: self.drop.setPixmap(QPixmap()); self.drop.setText("Drop a picture here, or use a button above"); self._ref_note(); return
+        pm = QPixmap(self.ref)
+        if pm.isNull(): self.ref = ""; self.drop.setText("That file isn't a picture I can read. Try a PNG, JPEG or WebP."); self._fold(True); return
+        self.drop.setPixmap(pm.scaled(self.drop.width() - 12, self.drop.height() - 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self.drop.setToolTip(self.ref); self._fold(True)            # a reference just set opens the choices, so it can be seen and changed
+
+    def _from_screen(self):
+        """Step out of the way, grab the screen the mouse is on, come back."""
+        self.hide(); QTimer.singleShot(350, self._grab_screen)
+
+    def _grab_screen(self):
+        try: p = ff_images().grab_screen()
+        except Exception: p = ""
+        self.open_panel(); self._set_ref(p)
+        if not p: self.status.setText("I couldn't grab the screen.")
+
+    def _from_file(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Pick a reference picture", os.path.join(os.path.expanduser("~"), "Pictures"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.heic *.heif)")
+        if f: self._set_ref(f)
+
+    def _from_camera(self):
+        if self._job: return
+        self.status.setText("Taking a picture with the webcam..."); self._run(lambda: ff_images().grab_camera(), self._camera_done)
+
+    def _camera_done(self, got):
+        p, why = got if isinstance(got, tuple) else ("", str(got))
+        if p: self._set_ref(p); self.status.setText("Webcam picture added as the reference.")
+        else: self.status.setText(f"No webcam picture: {why}.")
+
+    def dragEnterEvent(self, e):
+        md = e.mimeData()
+        if (md.hasUrls() and any(u.toLocalFile().lower().endswith(self.EXTS) for u in md.urls())) or md.hasImage(): e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        md = e.mimeData()
+        for u in md.urls():
+            if u.toLocalFile().lower().endswith(self.EXTS): self._set_ref(u.toLocalFile()); return
+        if md.hasImage():
+            img = md.imageData()
+            if isinstance(img, QImage) and not img.isNull():
+                d = ff_images().REF_DIR; os.makedirs(d, exist_ok=True); p = os.path.join(d, f"dropped {time.strftime('%Y-%m-%d %H.%M.%S')}.png"); img.save(p, "PNG"); self._set_ref(p)
+
+    # ---- making it (on a thread; a timer picks up the answer, so the window never freezes)
+    def _run(self, fn, done):
+        import threading
+        box = {}
+        def work():
+            try: box["out"] = fn()
+            except Exception as ex: box["out"] = ex
+        self._job = (box, done); threading.Thread(target=work, daemon=True).start(); self._poll.start(150)
+
+    def _check_job(self):
+        if not self._job or "out" not in self._job[0]: return
+        box, done = self._job; self._job = None; self._poll.stop(); self.b_go.setEnabled(True); done(box["out"])
+
+    def _make(self):
+        if self._job: return
+        words = self.e_prompt.toPlainText().strip()
+        try: im = ff_images()
+        except Exception as e: self.status.setText(f"The picture module did not load ({type(e).__name__})."); return
+        if not im.ready(): self._key_note(); return
+        if not words: self.status.setText("Write what the picture should show first." if not self.ref else "Write what to make of the reference, e.g. make it a watercolour."); return
+        ref = self.ref; prompt = im.ref_prompt(words, "file") if ref else words
+        self.b_go.setEnabled(False); self.busy(words)
+        self._run(lambda: im.generate(prompt, save=ff_save, refs=[ref] if ref else None), lambda got: self._made(got, words))
+
+    def busy(self, words=""):
+        self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;"); self.b_settings.setVisible(False)
+        self.status.setText("Making the picture with Gemini. This usually takes 10 to 40 seconds.")
+
+    def _made(self, got, words):
+        if isinstance(got, Exception): self.show_error(f"Something went wrong: {type(got).__name__}: {got}"); return
+        path, note = got
+        if not path: self.show_error(f"I couldn't make that picture: {note}."); return
+        self.show_result(path, words, note)
+        try:
+            from PIL import Image
+            sys.path.append(os.path.dirname(ff_images().__file__)); import clips as _clips
+            with Image.open(path) as pic: _clips.add_image(pic, src="Gemini picture")
+            if hasattr(self.owner, "shelf"): self.owner.shelf.reload()
+        except Exception as e: log_msg(f"picture not added to clips: {e}")
+
+    def show_error(self, why):
+        self.status.setStyleSheet("color:#FFB86B; font-size:9.5pt;"); self.status.setText(why)
+        self.b_settings.setVisible("key" in why.lower())
+
+    def show_result(self, path, words="", note=""):
+        self.result = path; self._fit_result()
+        for b in self.acts: b.setEnabled(True)
+        self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;"); self.b_settings.setVisible(False)
+        self.status.setText((note.strip() + "  " if note and note.strip() else "") + "Done. It's in My clips too.")
+        self.where.setText(f"Saved to {path}")
+
+    def _fit_result(self):
+        if not self.result: return
+        pm = QPixmap(self.result)
+        if not pm.isNull(): self.view.setPixmap(pm.scaled(max(50, self.view.width() - 12), max(50, self.view.height() - 12), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e); self._fit_result()
+        if self.ref:                                                     # rescale the reference, leaving it folded or open as it was
+            pm = QPixmap(self.ref)
+            if not pm.isNull(): self.drop.setPixmap(pm.scaled(max(20, self.drop.width() - 12), max(20, self.drop.height() - 12), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+
+    # ---- the result
+    def _save_as(self):
+        if not self.result: return
+        ext = os.path.splitext(self.result)[1]
+        f, _ = QFileDialog.getSaveFileName(self, "Save the picture", os.path.join(os.path.expanduser("~"), "Pictures", os.path.basename(self.result)), f"Picture (*{ext})")
+        if f:
+            import shutil
+            try: shutil.copyfile(self.result, f); self.where.setText(f"Saved a copy to {f}")
+            except OSError as e: self.where.setText(f"Couldn't save there: {e}")
+
+    def _copy(self):
+        if self.result: QApplication.clipboard().setImage(QImage(self.result)); self.where.setText("Copied. Paste it anywhere with Ctrl+V.")
+
+    def _open(self):
+        if self.result: os.startfile(self.result)
+
+    def _show_folder(self):
+        if self.result:
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(self.result)])
+
+
+class VideoPanel(QWidget):
+    """A video Bubbl made: it plays here (play/pause, scrub), with Save as, Show in folder and Open in your player. While
+    Google is still making one, it says so and how long it has been; the person keeps working meanwhile."""
+    def __init__(self, owner=None):
+        super().__init__()
+        self.owner = owner; self.path = ""; self.player = None
+        self.setObjectName("picwin"); self.setWindowTitle("Bubbl: Video"); self.setStyleSheet(PICTURE_QSS)
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating); self.resize(640, 520); self.setMinimumSize(460, 380)
+        lay = QVBoxLayout(self); lay.setContentsMargins(20, 16, 20, 16); lay.setSpacing(8)
+        self.t = QLabel("Your video"); self.t.setObjectName("title"); self.t.setWordWrap(True); lay.addWidget(self.t)
+        self.status = QLabel(""); self.status.setWordWrap(True); self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;"); lay.addWidget(self.status)
+        self.view = None
+        try:
+            from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
+            from PyQt6.QtMultimediaWidgets import QVideoWidget
+            self.view = QVideoWidget(); self.player = QMediaPlayer(self); self.audio = QAudioOutput(self); self.player.setAudioOutput(self.audio); self.player.setVideoOutput(self.view)
+            self.player.playbackStateChanged.connect(lambda st: self.b_play.setText("Pause" if st == QMediaPlayer.PlaybackState.PlayingState else "Play"))
+            self.player.positionChanged.connect(lambda ms: (self.seek.blockSignals(True), self.seek.setValue(int(ms)), self.seek.blockSignals(False)))
+            self.player.durationChanged.connect(lambda ms: self.seek.setRange(0, int(ms)))
+        except Exception as e:
+            log_msg(f"video player unavailable: {e}")
+        if self.view is not None: self.view.setMinimumHeight(220); lay.addWidget(self.view, 1)
+        else:
+            self.view_note = QLabel("This copy can't play video inside Bubbl. Use Open in my player."); self.view_note.setWordWrap(True); self.view_note.setObjectName("result"); lay.addWidget(self.view_note, 1)
+        self.seek = QSlider(Qt.Orientation.Horizontal); self.seek.sliderMoved.connect(lambda v: self.player and self.player.setPosition(int(v))); lay.addWidget(self.seek)
+        row = QHBoxLayout(); row.setSpacing(6); self.acts = []
+        self.b_play = QPushButton("Play"); self.b_play.clicked.connect(self._toggle)
+        for b, fn in ((self.b_play, None), (QPushButton("Save as..."), self._save_as), (QPushButton("Show in folder"), self._folder), (QPushButton("Open in my player"), self._open)):
+            if fn: b.clicked.connect(fn)
+            b.setEnabled(False); row.addWidget(b); self.acts.append(b)
+        lay.addLayout(row)
+        self.where = QLabel(""); self.where.setWordWrap(True); self.where.setStyleSheet("color:#8D9BB0; font-size:8.5pt;"); lay.addWidget(self.where)
+
+    def _place(self):
+        if not self.isVisible():
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); g = scr.availableGeometry()
+            self.move(g.x() + g.width() - self.width() - 40, g.y() + max(20, (g.height() - self.height()) // 2))
+        self.show(); self.raise_()
+
+    def busy(self, prompt, note):
+        self.t.setText(prompt[:1].upper() + prompt[1:] if prompt else "Your video"); self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;")
+        self.status.setText((note or "Google is making it.") + " Videos take a minute or more; keep working, Bubbl will say when it's ready."); self._place()
+
+    def error(self, prompt, note):
+        if prompt: self.t.setText(prompt[:1].upper() + prompt[1:])
+        self.status.setStyleSheet("color:#FFB86B; font-size:9.5pt;"); self.status.setText(note or "I couldn't make the video."); self._place()
+
+    def show_video(self, path, prompt=""):
+        self.path = path; self.t.setText((prompt[:1].upper() + prompt[1:]) if prompt else "Your video")
+        self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;"); self.status.setText("Ready. Made with Gemini Omni Flash (it carries Google's SynthID mark).")
+        self.where.setText(f"Saved to {path}")
+        for b in self.acts: b.setEnabled(True)
+        self.b_play.setEnabled(self.player is not None)
+        self._place()
+        if self.player is not None: self.player.setSource(QUrl.fromLocalFile(path)); self.player.play()
+
+    def _toggle(self):
+        if self.player is None: return
+        from PyQt6.QtMultimedia import QMediaPlayer
+        self.player.pause() if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState else self.player.play()
+
+    def _save_as(self):
+        if not self.path: return
+        f, _ = QFileDialog.getSaveFileName(self, "Save the video", os.path.join(os.path.expanduser("~"), "Videos", os.path.basename(self.path)), "Video (*.mp4)")
+        if f:
+            import shutil
+            try: shutil.copyfile(self.path, f); self.where.setText(f"Saved a copy to {f}")
+            except OSError as e: self.where.setText(f"Couldn't save there: {e}")
+
+    def _folder(self):
+        if self.path:
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(self.path)])
+
+    def _open(self):
+        if self.path: os.startfile(self.path)
+
+    def hideEvent(self, e):
+        if self.player is not None: self.player.pause()
+        super().hideEvent(e)
+
+
+class AnswerWindow(QWidget):
+    """An answer in a window of its own ("show the weather in a separate window", "open that in a window"): it stays until
+    closed, can be moved and resized, and its words can be selected and copied."""
+    def __init__(self, owner=None):
+        super().__init__()
+        self.owner = owner; self.url = ""
+        self.setObjectName("picwin"); self.setWindowTitle("Bubbl"); self.setStyleSheet(PICTURE_QSS + "QTextBrowser { background:transparent; border:none; font-size:11pt; }")
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.resize(520, 440); self.setMinimumSize(360, 240)
+        lay = QVBoxLayout(self); lay.setContentsMargins(20, 16, 20, 16); lay.setSpacing(8)
+        self.t = QLabel(""); self.t.setObjectName("title"); self.t.setWordWrap(True); lay.addWidget(self.t)
+        self.pic = QLabel(""); self.pic.setAlignment(Qt.AlignmentFlag.AlignCenter); self.pic.setVisible(False); lay.addWidget(self.pic)
+        from PyQt6.QtWidgets import QTextBrowser
+        self.body = QTextBrowser(); self.body.setOpenExternalLinks(True); lay.addWidget(self.body, 1)
+        self.src = QLabel(""); self.src.setWordWrap(True); self.src.setStyleSheet("color:#8D9BB0; font-size:9pt;"); lay.addWidget(self.src)
+        row = QHBoxLayout(); b_copy = QPushButton("Copy text"); b_open = QPushButton("Open the source"); b_close = QPushButton("Close")
+        b_copy.clicked.connect(lambda: QApplication.clipboard().setText((self.t.text() + "\n\n" + self.body.toPlainText()).strip()))
+        b_open.clicked.connect(lambda: self.url and QDesktopServices.openUrl(QUrl(self.url))); b_close.clicked.connect(self.hide)
+        self.b_open = b_open; row.addWidget(b_copy); row.addWidget(b_open); row.addStretch(1); row.addWidget(b_close); lay.addLayout(row)
+
+    def show_window(self, title, text, source="", url="", image=""):
+        self.t.setText(title or "Bubbl"); self.setWindowTitle(f"Bubbl: {title}" if title else "Bubbl"); self.body.setPlainText(text or "")
+        self.url = url; self.b_open.setVisible(bool(url)); self.src.setText(source + (f"  ·  {url}" if url and url not in source else "") if (source or url) else ""); self.src.setVisible(bool(source or url))
+        pm = QPixmap(image) if image and os.path.exists(image) else QPixmap()
+        self.pic.setVisible(not pm.isNull())
+        if not pm.isNull(): self.pic.setPixmap(pm.scaled(460, 220, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        if not self.isVisible():
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); g = scr.availableGeometry()
+            self.move(g.x() + (g.width() - self.width()) // 2, g.y() + (g.height() - self.height()) // 3)
+        self.show(); self.raise_()
+
+
+class AnswerCard(QWidget):
+    """A quick answer on frosted glass beside the bubble: a title, a few lines of text, maybe a picture, and where it came
+    from. Nothing is dimmed and the card lets clicks through, apart from its X and its source line (which opens the page)."""
+    MAXW, PAD, M, FADE = 460, 18, 28, 0.26      # widest card, inner padding, room round the card for its shadow, fade time
+
+    def __init__(self, owner=None):
+        super().__init__()
+        self.owner = owner
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle("Bubbl Answer")
+        self.title = ""; self.text = ""; self.source = ""; self.url = ""; self.pic = None; self._glass = True; self._frost = None
+        self._t0 = 0.0; self._until = 0.0; self._closing = None; self._card = QRectF(); self._lay = {}
+        self.closer = FrameClose(self.clear); self.closer.setToolTip("Close the answer"); self.closer.setWindowTitle("Bubbl Close Answer")
+        self.link = HotSpot(self._open)
+        self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
+
+    @staticmethod
+    def _fonts():
+        tf = QFont("Segoe UI"); tf.setPointSizeF(12.5); tf.setWeight(QFont.Weight.Bold)
+        bf = QFont("Segoe UI"); bf.setPointSizeF(10.5)
+        sf = QFont("Segoe UI"); sf.setPointSizeF(8.5); sf.setWeight(QFont.Weight.DemiBold)
+        return tf, bf, sf
+
+    def _host(self):
+        try: h = QUrl(self.url).host(); return h[4:] if h.startswith("www.") else h
+        except Exception: return ""
+
+    def _measure(self):
+        """Work out the card's size and where each part goes, in card coordinates."""
+        tf, bf, sf = self._fonts(); tm, bm, sm = QFontMetrics(tf), QFontMetrics(bf), QFontMetrics(sf); P = self.PAD; inner = self.MAXW - 2 * P
+        pic = self.pic; side = top = None
+        if pic is not None:
+            aspect = pic.width() / max(1.0, float(pic.height()))
+            if aspect >= 1.25: ph = min(190.0, inner / aspect); top = QRectF(P, P, inner, ph)          # a wide picture goes across the top
+            else: pw = 112.0; side = QRectF(P, P, pw, min(150.0, max(80.0, pw / aspect)))               # a tall or square one sits at the left
+        tw = inner - (side.width() + 14 if side is not None else 0); xclose = 30.0                      # the title leaves room for the X
+        title = wrap_words(tm, self.title, tw - (xclose if top is None else 0), 2) if self.title else []
+        body = wrap_words(bm, self.text, tw, 12) if self.text else []
+        src = ""
+        if self.source or self.url:
+            host = self._host(); src = self.source + (f"  ·  {host}" if host and host.lower() not in self.source.lower() else "") if self.source else host
+        src = sm.elidedText(src, Qt.TextElideMode.ElideRight, int(inner)) if src else ""
+        widest = max([tm.horizontalAdvance(l) + (xclose if top is None else 0) for l in title] + [bm.horizontalAdvance(l) for l in body] + [sm.horizontalAdvance(src)] + [0])
+        cw = self.MAXW if (pic is not None) else max(240.0, min(float(self.MAXW), widest + 2 * P + 4))
+        tw = cw - 2 * P - (side.width() + 14 if side is not None else 0)
+        th = len(title) * tm.lineSpacing(); bh = len(body) * bm.lineSpacing(); gap = 6.0 if (title and body) else 0.0
+        y0 = P + (top.height() + 12 if top is not None else 0); tx = P + (side.width() + 14 if side is not None else 0)
+        text_h = th + gap + bh; col_h = max(text_h, side.height() if side is not None else 0)
+        sy = y0 + col_h + (10 if src else 0); ch = sy + (sm.height() + 2 if src else 0) + P - (4 if src else 0)
+        if top is not None: top.setWidth(cw - 2 * P)
+        self._lay = {"title": title, "body": body, "src": src, "tx": tx, "tw": tw, "y0": y0, "gap": gap, "top": top, "side": side, "sy": sy, "fonts": (tf, bf, sf)}
+        return cw, ch
+
+    def _anchor(self, cw, ch):
+        """Where the card goes: above the bubble (or below it when it sits high up), wholly on its screen."""
+        home = getattr(self.owner, "home", None)
+        if home is not None and home.isVisible():
+            bx = home.x() + home._c.x(); by = home.y() + home._c.y()
+            scr = QGuiApplication.screenAt(QPoint(int(bx), int(by))) or QGuiApplication.primaryScreen()
+            above = by + home.R - max(home._target_h(), home.R * 2) - 16; below = by + home.R + 16
+        else:
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen(); a = scr.availableGeometry()
+            bx = a.right() - cw / 2 - 24; above = a.bottom() - 16; below = above
+        a = scr.availableGeometry(); x = max(a.left() + 8.0, min(a.right() - 8.0 - cw, bx - cw / 2))
+        y = above - ch
+        if y < a.top() + 8: y = min(a.bottom() - 8.0 - ch, below)
+        return scr, QRectF(x, max(a.top() + 8.0, y), cw, ch)
+
+    def show_answer(self, title, text, source="", url="", image="", ttl=30.0):
+        self.title, self.text, self.source, self.url = title.strip(), text.strip(), source.strip(), url.strip()
+        img = QImage(image) if image and os.path.isfile(image) else QImage(); self.pic = None if img.isNull() else img
+        if self.isVisible():
+            # A new answer over an old one: take the old card away first so the frosted picture is of the screen, not of us.
+            self.hide(); self.closer.hide(); self.link.hide(); QApplication.processEvents(); time.sleep(0.03)
+        cw, ch = self._measure(); scr, r = self._anchor(cw, ch); M = self.M
+        self.setGeometry(int(r.x()) - M, int(r.y()) - M, int(cw) + 2 * M, int(ch) + 2 * M); self._card = QRectF(M, M, int(cw), int(ch))
+        self._glass = card_style() == "glass"; g = scr.geometry()
+        self._frost = grab_frost(scr, QRect(int(r.x()) - g.x(), int(r.y()) - g.y(), int(cw), int(ch))) if self._glass else None
+        self.setAccessibleName(self.title or "Answer"); self.setAccessibleDescription(self.text[:400])
+        now = time.monotonic(); self._t0 = now; self._until = now + ttl; self._closing = None
+        self.show(); self.raise_(); self.timer.start(16); self.update()
+
+    def clear(self):
+        self.closer.hide(); self.link.hide()
+        if self.isVisible() and self._closing is None: self._closing = time.monotonic(); self.timer.start(16)
+
+    def _open(self):
+        u = QUrl(self.url)
+        if u.scheme() in ("http", "https"): QDesktopServices.openUrl(u)
+
+    def _tick(self):
+        now = time.monotonic()
+        if self._closing is None and now > self._until: self.clear()
+        if self._closing is not None:
+            if now - self._closing > self.FADE: self.timer.stop(); self.hide(); self._frost = None; self.pic = None; return
+        elif now - self._t0 > 0.18 and not self.closer.isVisible():
+            # Once it has arrived, the two parts that take a click: the X, and the source line when there is a page to open.
+            g = self.geometry(); c = self._card.translated(g.x(), g.y())
+            self.closer.move(int(c.right() - 38), int(c.top() + 8)); self.closer.show(); self.closer.raise_()
+            if self.url and self._lay.get("src"):
+                sm = QFontMetrics(self._lay["fonts"][2]); w = sm.horizontalAdvance(self._lay["src"]) + 8
+                self.link.setToolTip(f"Open {self.url[:200]}"); self.link.setGeometry(int(c.left() + self.PAD - 4), int(c.top() + self._lay["sy"] - 3), int(w), sm.height() + 6); self.link.show(); self.link.raise_()
+        self.timer.setInterval(16 if (now - self._t0 < 0.4 or self._closing is not None) else 50)       # once it is in, only the oil film moves
+        self.update()
+
+    def paintEvent(self, e):
+        try:
+            now = time.monotonic(); u = min(1.0, (now - self._t0) / self.FADE); a = u
+            if self._closing is not None: a *= max(0.0, 1 - (now - self._closing) / self.FADE)
+            p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            card = self._card; L = self._lay; tf, bf, sf = L["fonts"]; P = self.PAD
+            grow = 0.94 + 0.06 * (1 - (1 - u) ** 3)                             # it swells up out of the bubble below it
+            p.setOpacity(a); p.translate(card.center().x(), card.bottom()); p.scale(grow, grow); p.translate(-card.center().x(), -card.bottom())
+            body = QPainterPath(); body.addRoundedRect(card, 22, 22); p.setPen(Qt.PenStyle.NoPen)
+            if self._glass: card_shadow(p, body); glass_card(p, body, card.center(), 120, now * 0.05, self._frost, origin=QPointF(card.topLeft()), dark=0.66)
+            else: p.setBrush(QColor(*INK, 244)); p.drawPath(body); paint_oil(p, body, card.center(), 120, now * 0.05, dark=1.0)
+            p.translate(card.topLeft())
+            box = L["top"] or L["side"]
+            if box is not None and self.pic is not None:
+                # The picture fills its rounded frame, cropped at the edges rather than squashed.
+                pic = self.pic; k = max(box.width() / pic.width(), box.height() / pic.height()); sw, sh = box.width() / k, box.height() / k
+                src = QRectF((pic.width() - sw) / 2, (pic.height() - sh) / 2, sw, sh); clip = QPainterPath(); clip.addRoundedRect(box, 12, 12)
+                p.save(); p.setClipPath(clip); p.drawImage(box, pic, src); p.restore()
+                p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(255, 255, 255, 60), 1.0)); p.drawPath(clip)
+            tm, bm, sm = QFontMetrics(tf), QFontMetrics(bf), QFontMetrics(sf); y = L["y0"]; tx, tw = L["tx"], L["tw"]
+            left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            p.setFont(tf); p.setPen(QColor(INK_TEXT))
+            for l in L["title"]: shadow_text(p, QRectF(tx, y, tw, tm.lineSpacing()), left, l); y += tm.lineSpacing()
+            y += L["gap"]; p.setFont(bf); p.setPen(QColor("#DCE5F0"))
+            for l in L["body"]: shadow_text(p, QRectF(tx, y, tw, bm.lineSpacing()), left, l, 0.9); y += bm.lineSpacing()
+            if L["src"]:
+                sr = QRectF(P, L["sy"], card.width() - 2 * P, sm.height() + 2); p.setFont(sf); p.setPen(QColor("#A9DDFB" if self.url else "#AEBBCC"))
+                shadow_text(p, sr, left, L["src"], 0.8)
+                if self.url:                                                     # a thin underline says it opens
+                    p.setPen(QPen(QColor(169, 221, 251, 120), 1.0)); p.drawLine(QPointF(P, sr.bottom()), QPointF(P + sm.horizontalAdvance(L["src"]), sr.bottom()))
+        except Exception as ex: log_msg(f"ANSWER PAINT ERROR: {ex}")
+
+
+class GazeMark(QWidget):
+    """Eye-tracking marks, in a small window that moves rather than a full-screen layer. kind "target": a calibration point,
+    an oil bead with a ring closing in on it over most of a second and a short caption under it. kind "dot": a faint oil
+    ring that glides toward where the eyes are looking. Click-through, always on top, never takes focus."""
+    RING_TIME, FADE = 0.9, 0.2
+
+    def __init__(self, kind="dot"):
+        super().__init__()
+        self.kind = kind
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle("Bubbl Eye Target" if kind == "target" else "Bubbl Gaze")
+        self.setFixedSize(*((380, 200) if kind == "target" else (72, 72)))
+        self._at = QPointF(); self._pos = QPointF(); self._local = QPointF(36, 36); self._below = True
+        self.n = 0; self.of = 0; self.text = ""; self._t0 = 0.0; self._seen = 0.0; self._last = 0.0; self._closing = None
+        self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
+
+    def target(self, pt, n=0, of=0, text=""):
+        """Show the calibration point at pt (global logical pixels) and start its ring closing in."""
+        self._at = QPointF(pt); self.n, self.of, self.text = int(n), int(of), str(text)
+        scr = QGuiApplication.screenAt(pt.toPoint()) or QGuiApplication.primaryScreen(); g = scr.geometry(); W, H = self.width(), self.height()
+        self._below = pt.y() + 96 < g.bottom()                                  # the caption goes under the point unless it is near the bottom
+        x = max(g.left(), min(g.right() + 1 - W, int(pt.x() - W / 2))); y = int(pt.y() - 64) if self._below else int(pt.y() - H + 64)
+        y = max(g.top(), min(g.bottom() + 1 - H, y)); self.move(x, y); self._local = QPointF(pt.x() - x, pt.y() - y)
+        self._t0 = time.monotonic(); self._closing = None; self.show(); self.raise_(); self.timer.start(16); self.update()
+
+    def dot(self, pt):
+        """Move the gaze marker toward pt (global logical pixels). It glides there; with no news for a while it fades."""
+        now = time.monotonic(); self._at = QPointF(pt); self._seen = now
+        if not self.isVisible() or self._closing is not None:
+            self._pos = QPointF(pt); self._t0 = now; self._closing = None; self._last = now; self._move(); self.show(); self.raise_()
+        self.timer.start(16)
+
+    def clear(self):
+        if self.isVisible() and self._closing is None: self._closing = time.monotonic(); self.timer.start(16)
+
+    def _move(self):
+        self.move(int(round(self._pos.x() - self.width() / 2)), int(round(self._pos.y() - self.height() / 2)))
+
+    def _tick(self):
+        now = time.monotonic()
+        if self._closing is not None and now - self._closing > self.FADE: self.timer.stop(); self.hide(); self._closing = None; return
+        if self.kind == "dot":
+            if self._closing is None and now - self._seen > 2.5: self._closing = now      # the tracker went quiet
+            steps = max(0.25, min(6.0, (now - self._last) * 60.0)); self._last = now; k = 1 - (1 - 0.2) ** steps
+            self._pos = QPointF(self._pos.x() + (self._at.x() - self._pos.x()) * k, self._pos.y() + (self._at.y() - self._pos.y()) * k); self._move()
+        else:
+            self.timer.setInterval(16 if (now - self._t0 < self.RING_TIME + 0.4 or self._closing is not None) else 40)
+        self.update()
+
+    def paintEvent(self, e):
+        try:
+            now = time.monotonic(); p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); phase = now * 0.08
+            a = min(1.0, (now - self._t0) / 0.15)
+            if self._closing is not None: a *= max(0.0, 1 - (now - self._closing) / self.FADE)
+            p.setOpacity(a)
+            if self.kind == "dot":
+                c = QPointF(self.width() / 2.0, self.height() / 2.0); r = 14.0
+                glow = QRadialGradient(c, r * 2.1); glow.setColorAt(0, QColor(150, 225, 255, 0)); glow.setColorAt(0.55, QColor(150, 225, 255, 34)); glow.setColorAt(1, QColor(150, 225, 255, 0))
+                p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(glow)); p.drawEllipse(c, r * 2.1, r * 2.1)
+                p.setBrush(QColor(*INK, 26)); p.setPen(QPen(QColor(*INK, 70), 3.2)); p.drawEllipse(c, r, r)          # a dark edge so it shows on a white page
+                p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QBrush(film_conical(c, phase, 190, 2, pastel=0.25)), 2.0)); p.drawEllipse(c, r, r)
+                pane_glint(p, c.x() - r * 0.42, c.y() - r * 0.45, r * 0.42, 110)
+                return
+            c = QPointF(self._local); u = min(1.0, (now - self._t0) / self.RING_TIME); e = 1 - (1 - u) ** 3; bead = 11.0
+            if u < 1.0:
+                rr = bead + 4 + 54 * (1 - e)                                      # the ring closes in on the bead
+                p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(*INK, int(90 * (0.4 + 0.6 * e))), 4.0)); p.drawEllipse(c, rr, rr)
+                p.setPen(QPen(QBrush(film_conical(c, phase + u, int(150 + 100 * e), 3, pastel=0.2)), 2.4)); p.drawEllipse(c, rr, rr)
+            else:
+                k = min(1.0, (now - self._t0 - self.RING_TIME) / 0.35)               # it lands with one soft ripple
+                if k < 1.0:
+                    rr = bead + 4 + 14 * k; p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(190, 235, 255, int(160 * (1 - k))), 2.0)); p.drawEllipse(c, rr, rr)
+            halo = QRadialGradient(c, bead * 2.6); halo.setColorAt(0, QColor(255, 255, 255, 70)); halo.setColorAt(1, QColor(255, 255, 255, 0))
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(halo)); p.drawEllipse(c, bead * 2.6, bead * 2.6)
+            pulse = 1.0 + (0.06 * math.sin(now * 4.0) if u >= 1.0 else 0.0)
+            oil_bead(p, c.x(), c.y(), bead * pulse, phase)
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, 240)); p.drawEllipse(c, 1.7, 1.7)        # a pinpoint to look straight at
+            words = self.text.strip(); count = f"{self.n} of {self.of}" if self.n and self.of else ""
+            if not (words or count): return
+            f = QFont("Segoe UI"); f.setPointSizeF(10); f.setWeight(QFont.Weight.DemiBold); fm = QFontMetrics(f)
+            cf = QFont("Segoe UI"); cf.setPointSizeF(8.5); cf.setWeight(QFont.Weight.Bold); cm = QFontMetrics(cf)
+            cwid = (cm.horizontalAdvance(count) + 16) if count else 0; room = self.width() - 16 - cwid - 30
+            words = fm.elidedText(words, Qt.TextElideMode.ElideRight, int(room)) if words else ""
+            w = (fm.horizontalAdvance(words) if words else 0) + cwid + (26 if words else 12); h = fm.height() + 14
+            x = max(8.0, min(self.width() - 8.0 - w, c.x() - w / 2)); y = c.y() + 34 if self._below else c.y() - 34 - h
+            pill = QRectF(x, y, w, h); path = QPainterPath(); path.addRoundedRect(pill, h / 2, h / 2)
+            card_shadow(p, path, 0.7); paint_oil(p, path, pill.center(), h / 2, phase, dark=0.92)
+            if count:
+                badge = QRectF(pill.left() + 6, pill.top() + 5, cwid - 4, h - 10); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(125, 211, 252, 60)); p.drawRoundedRect(badge, badge.height() / 2, badge.height() / 2)
+                p.setFont(cf); p.setPen(QColor("#CFEFFF")); p.drawText(badge, Qt.AlignmentFlag.AlignCenter, count)
+            if words:
+                p.setFont(f); p.setPen(QColor(INK_TEXT)); shadow_text(p, QRectF(pill.left() + (cwid + 8 if count else 13), pill.top(), fm.horizontalAdvance(words) + 4, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, words, 0.8)
+        except Exception as ex: log_msg(f"GAZE PAINT ERROR: {ex}")
 
 
 # ---------------------------------------------------------------- sticky notes and screen annotations
@@ -1409,6 +3001,12 @@ class StickyBoard:
 def clips_dir(): return os.path.join(ff_dir(), "clips")
 
 
+def clips_watch_on():
+    """Whether the clip shelf works like the Windows clipboard: everything copied lands in it, and a clicked clip stays
+    copied. On unless clips_watch is turned off in the settings file."""
+    return bool(ff_load().get("clips_watch", True))
+
+
 def clips_load():
     try:
         with open(os.path.join(clips_dir(), "clips.json"), encoding="utf-8") as f:
@@ -1422,21 +3020,341 @@ def clips_save(items):
     os.replace(path + ".tmp", path)
 
 
+TIMER_SIZES = {"normal": 0.72, "big": 1.0, "huge": 1.4}      # timer_size in the settings file: how big the timer cards are
+
+
+class TimerCard(QWidget):
+    """One kitchen timer, big enough to read across a room: the time left in large digits, its name above, a thin oil-film
+    bar of what is left, "Paused" while paused, and "Time's up" with a softly pulsing rim when it is done. Framed like the
+    settings menu. Drag it anywhere (the whole stack moves); click a finished one, or its X, to put it away."""
+    M = 12                                                         # clear room round the outline, as the settings menu has
+
+    def __init__(self, board, tid):
+        super().__init__()
+        self.board = board; self.tid = tid; self.label = ""; self.end = 0.0; self.total = 0.0; self.paused = None; self.done = False
+        self._press = None; self._moved = False; self._hot = False; self._k = 1.0
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating); self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
+        self.setWindowTitle("Bubbl Timer"); self.setMouseTracking(True); self.setCursor(Qt.CursorShape.SizeAllCursor)
+        self.timer = QTimer(self); self.timer.timeout.connect(self._tick)
+
+    # ---- the time
+    def left(self):
+        """Seconds still to go: frozen while paused, never below nothing."""
+        return max(0.0, float(self.paused)) if self.paused is not None else max(0.0, self.end - time.time())
+
+    def ringing(self):
+        return self.done or (self.paused is None and self.end > 0 and self.left() <= 0.0)
+
+    def text(self):
+        s = int(math.ceil(self.left() - 1e-6)); h, rest = divmod(s, 3600); m, sec = divmod(rest, 60)
+        return f"{h}:{m:02d}:{sec:02d}" if self._long() else f"{m:02d}:{sec:02d}"
+
+    def _long(self):
+        return max(self.total, self.left()) >= 3600 - 0.5
+
+    # ---- size and fonts
+    def _fonts(self):
+        k = self._k; df = QFont("Segoe UI"); df.setPixelSize(int(round(120 * k))); df.setWeight(QFont.Weight.DemiBold)
+        lf = QFont("Segoe UI"); lf.setPointSizeF(13 * k); lf.setWeight(QFont.Weight.DemiBold)
+        sf = QFont("Segoe UI"); sf.setPointSizeF(9.5 * k); sf.setWeight(QFont.Weight.Bold)
+        return df, lf, sf
+
+    def fit(self):
+        """Size the window to its digits (the widest they can be, so it never jumps about as they change)."""
+        self._k = TIMER_SIZES.get(self.board.size, 1.0); k = self._k; df, lf, sf = self._fonts(); dm = QFontMetrics(df)
+        digits = dm.horizontalAdvance("00:00:00" if self._long() else "00:00"); pad = 26 * k
+        w = int(max(digits + 2 * pad, 250 * k)); cap = dm.tightBoundingRect("0").height()
+        h = int(pad * 0.8 + 32 * k + 10 * k + cap + 22 * k + 6 * k + pad * 0.9)
+        self.setFixedSize(w + 2 * self.M, h + 2 * self.M); self._cap = cap; self._pad = pad
+        self.timer.start(90 if self.ringing() else 250)             # about four times a second; a little quicker for the pulse
+
+    def _tick(self):
+        if self.ringing() and self.timer.interval() != 90: self.timer.setInterval(90)
+        self.update()
+
+    def _close_rect(self):
+        k = self._k; s = 26 * k; return QRectF(self.width() - self.M - 14 * k - s, self.M + 14 * k, s, s)
+
+    # ---- painting
+    def paintEvent(self, e):
+        try:
+            p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); k = self._k; now = time.monotonic()
+            W, H = float(self.width() - 2 * self.M), float(self.height() - 2 * self.M); p.translate(self.M, self.M)
+            ring = self.ringing(); pulse = 0.5 + 0.5 * math.sin(now * 4.2) if ring else 0.0; left = self.left()
+            body = squircle_path(QRectF(0, 0, W, H), now, 44.0 * k)
+            if ring:                                                    # time is up: a warm glow breathes round the rim
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                for w_, al in ((16, 26), (9, 46), (4, 70)): p.setPen(QPen(QColor(255, 160, 70, int(al * (0.35 + 0.65 * pulse))), w_ * k)); p.drawPath(body)
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(QColor(*INK))); p.drawPath(body)
+            paint_oil(p, body, QPointF(W / 2, H / 2), 150, now * (0.12 if ring else 0.04), dark=1.0, strength=1.2 + (0.6 * pulse if ring else 0.0),
+                      tint=(255, 170, 90, 0.35 + 0.3 * pulse) if ring else None)
+            pane_glint(p, 18 * k, 16 * k, 18 * k, 70)
+            df, lf, sf = self._fonts(); lm, sm = QFontMetrics(lf), QFontMetrics(sf); pad = self._pad; left_al = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            # The top row: the timer's name (or "Time's up"), a Paused tag, and the X.
+            xr = self._close_rect().translated(-self.M, -self.M); row = QRectF(pad, pad * 0.8, xr.left() - 8 * k - pad, 32 * k)
+            tag = "Paused" if (self.paused is not None and not ring) else ""
+            tw = (sm.horizontalAdvance(tag) + 18 * k) if tag else 0.0
+            if ring: words = "Time's up" + (f": {self.label}" if self.label else ""); p.setPen(QColor("#FFB870"))
+            else: words = self.label or "Timer"; p.setPen(QColor(INK_TEXT) if self.label else QColor("#9FB0C6"))
+            p.setFont(lf); room = row.width() - (tw + 8 * k if tag else 0)
+            p.drawText(QRectF(row.left(), row.top(), room, row.height()), left_al, lm.elidedText(words, Qt.TextElideMode.ElideRight, int(room)))
+            if tag:
+                pill = QRectF(row.left() + min(room, lm.horizontalAdvance(lm.elidedText(words, Qt.TextElideMode.ElideRight, int(room)))) + 10 * k, row.center().y() - (sm.height() + 6) / 2, tw, sm.height() + 6)
+                p.setPen(QPen(QColor(125, 211, 252, 110), 1)); p.setBrush(QColor(125, 211, 252, 40)); p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2)
+                p.setFont(sf); p.setPen(QColor("#CFEFFF")); p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tag)
+            p.setPen(QPen(QColor(125, 211, 252, 95), 1)); p.setBrush(QColor(255, 255, 255, 40 if self._hot else 20)); p.drawEllipse(xr)
+            p.setPen(QPen(QColor(255, 255, 255, 210), 1.8 * max(0.8, k), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); m = xr.width() * 0.34
+            p.drawLine(QPointF(xr.left() + m, xr.top() + m), QPointF(xr.right() - m, xr.bottom() - m)); p.drawLine(QPointF(xr.right() - m, xr.top() + m), QPointF(xr.left() + m, xr.bottom() - m))
+            # The digits: white, warming toward orange over the last ten seconds, orange when it is up. Dimmer while paused.
+            warm = 1.0 if ring else (max(0.0, min(1.0, (10.0 - left) / 10.0)) if (self.paused is None and left < 10.0) else 0.0)
+            c0, c1 = QColor(INK_TEXT), QColor(255, 164, 76)
+            col = QColor(int(c0.red() + (c1.red() - c0.red()) * warm), int(c0.green() + (c1.green() - c0.green()) * warm), int(c0.blue() + (c1.blue() - c0.blue()) * warm))
+            if self.paused is not None and not ring: col.setAlpha(170)
+            if ring: col.setAlpha(int(200 + 55 * pulse))
+            text = "00:00" if (ring and not self._long()) else ("0:00:00" if ring else self.text())
+            dm = QFontMetrics(df); base = row.bottom() + 10 * k + self._cap; tx = (W - dm.horizontalAdvance(text)) / 2.0
+            p.setFont(df); p.setPen(QColor(0, 0, 0, 120)); p.drawText(QPointF(tx, base + 2.5 * k), text)            # a soft shadow under the digits
+            p.setPen(col); p.drawText(QPointF(tx, base), text)
+            # A thin bar of oil film for what is left of the time.
+            bar = QRectF(pad, base + 22 * k, W - 2 * pad, 6 * k); frac = 0.0 if ring else max(0.0, min(1.0, left / self.total)) if self.total > 0 else 0.0
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, 28)); p.drawRoundedRect(bar, bar.height() / 2, bar.height() / 2)
+            if frac > 0.003:
+                fill = QRectF(bar.left(), bar.top(), max(bar.height(), bar.width() * frac), bar.height())
+                p.setBrush(QBrush(film_linear(bar.topLeft(), bar.topRight(), now * 0.05, 235 if self.paused is None else 130))); p.drawRoundedRect(fill, bar.height() / 2, bar.height() / 2)
+            elif ring:
+                p.setBrush(QColor(255, 164, 76, int(90 + 120 * pulse))); p.drawRoundedRect(bar, bar.height() / 2, bar.height() / 2)
+        except Exception as ex: log_msg(f"TIMER PAINT ERROR: {ex}")
+
+    # ---- the mouse: drag anywhere moves the stack; a click on a finished card, or the X, puts it away
+    def mousePressEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton: return
+        if self._close_rect().contains(e.position()): self.board.dismiss(self.tid); return
+        self._press = e.globalPosition().toPoint(); self._moved = False; self._start = self.pos()
+
+    def mouseMoveEvent(self, e):
+        hot = self._close_rect().contains(e.position())
+        if hot != self._hot: self._hot = hot; self.setCursor(Qt.CursorShape.PointingHandCursor if hot else Qt.CursorShape.SizeAllCursor); self.update()
+        if self._press is not None and (e.buttons() & Qt.MouseButton.LeftButton):
+            d = e.globalPosition().toPoint() - self._press
+            if self._moved or d.manhattanLength() > 4: self._moved = True; self.board.drag(self, self._start + d)
+
+    def mouseReleaseEvent(self, e):
+        if self._press is None: return
+        self._press = None
+        if self._moved: self.board.dropped()
+        elif self.ringing(): self.board.dismiss(self.tid)
+
+
+class TimerBoard:
+    """All the timers Bubbl is running, as cards stacked down from the top right of the screen the bubble is on (or from
+    wherever the person dragged them: timer_pos). Bubbl itself keeps time, rings and speaks; this only shows the timers."""
+    GAP = 6
+
+    def __init__(self, owner=None):
+        self.owner = owner; self.cards = {}; self.dismissed = []
+        self.size = str(ff_load().get("timer_size", "big")).lower()
+        if self.size not in TIMER_SIZES: self.size = "big"
+
+    def _card(self, tid):
+        c = self.cards.get(tid)
+        if c is None: c = self.cards[tid] = TimerCard(self, tid)
+        return c
+
+    def start(self, tid, end, total, label=""):
+        c = self._card(tid); c.end = float(end); c.total = max(1.0, float(total)); c.label = label; c.paused = None; c.done = False
+        c.setAccessibleName(f"Timer {label}".strip()); self.layout(); c.show(); c.raise_()
+
+    def update(self, tid, end=None, total=None, paused_left=None):
+        c = self._card(tid)
+        if total is not None: c.total = max(1.0, float(total))
+        c.paused = None if paused_left is None else max(0.0, float(paused_left))
+        if end is not None and paused_left is None: c.end = float(end)
+        if c.paused is not None or c.left() > 0: c.done = False
+        self.layout(); c.show(); c.update()
+
+    def finish(self, tid):
+        c = self.cards.get(tid)
+        if c is None: return
+        c.done = True; c.paused = None; c.end = min(c.end, time.time()); c.fit(); c.update()
+
+    def cancel(self, tid=None):
+        for t in ([tid] if tid is not None else list(self.cards)):
+            c = self.cards.pop(t, None)
+            if c is not None: c.timer.stop(); c.hide(); c.deleteLater()
+        self.layout()
+
+    def dismiss(self, tid):
+        if tid not in self.dismissed: self.dismissed.append(tid)
+        self.cancel(tid)
+
+    def take_dismissed(self):
+        out, self.dismissed = self.dismissed, []; return out
+
+    def set_size(self, size):
+        if size in TIMER_SIZES: self.size = size; ff_save({"timer_size": size}); self.layout()
+
+    def _screen(self):
+        home = getattr(self.owner, "home", None)
+        if isinstance(home, QWidget) and home.isVisible():
+            return QGuiApplication.screenAt(home.geometry().center()) or QGuiApplication.primaryScreen()
+        return QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+
+    def _saved(self):
+        """Where the person dragged the stack to, pulled back onto a screen that is there now. None: the automatic place."""
+        pos = ff_load().get("timer_pos")
+        try: x, y = int(pos[0]), int(pos[1])
+        except (TypeError, ValueError, IndexError, KeyError): return None
+        scr = QGuiApplication.screenAt(QPoint(x + 60, y + 40))
+        if scr is None: scr = min(QGuiApplication.screens(), key=lambda s: (s.geometry().center().x() - x) ** 2 + (s.geometry().center().y() - y) ** 2, default=None) or QGuiApplication.primaryScreen()
+        a = scr.availableGeometry(); return QPoint(max(a.left() - TimerCard.M, min(a.right() - 120, x)), max(a.top() - TimerCard.M, min(a.bottom() - 120, y)))
+
+    def layout(self, at=None):
+        """Stack the cards: from the saved (or dragged) top-left corner, or right-aligned at the top right of the screen."""
+        cards = [self.cards[t] for t in self.cards]
+        for c in cards: c.fit()
+        if not cards: return
+        start = at or self._saved(); a = self._screen().availableGeometry(); y = start.y() if start else a.top() + 16 - TimerCard.M
+        for c in cards:
+            x = start.x() if start else a.right() - c.width() + TimerCard.M - 16
+            c.move(x, y); y += c.height() - 2 * TimerCard.M + self.GAP
+
+    def drag(self, card, top_left):
+        """The stack follows the card being dragged."""
+        before = sum(c.height() - 2 * TimerCard.M + self.GAP for c in list(self.cards.values())[:list(self.cards.values()).index(card)])
+        self._drag_at = QPoint(top_left.x(), top_left.y() - before); self.layout(self._drag_at)
+
+    def dropped(self):
+        at = getattr(self, "_drag_at", None)
+        if at is not None: ff_save({"timer_pos": [at.x(), at.y()]}); self.layout()
+
+
+def squircle_path(rect, now, corner):
+    """The settings menu's outline for any box: straight sides and the same superellipse corners, breathing the same
+    slow wobble, so the clip shelf and the menu read as one family."""
+    c = rect.center(); hw, hh = rect.width() / 2.0, rect.height() / 2.0; r = max(4.0, min(corner, hw, hh)); path = QPainterPath(); first = True
+    for qx, qy, a0 in ((1, 1, 0.0), (-1, 1, 90.0), (-1, -1, 180.0), (1, -1, 270.0)):
+        cx, cy = c.x() + qx * (hw - r), c.y() + qy * (hh - r)
+        for i in range(19):
+            th = math.radians(a0 + 90.0 * i / 18.0); cs, sn = math.cos(th), math.sin(th)
+            wob = 1 + 0.02 * math.sin(3 * th + now * 0.9) + 0.015 * math.sin(5 * th - now * 0.7)
+            pt = QPointF(cx + r * wob * math.copysign(abs(cs) ** 0.42, cs), cy + r * wob * math.copysign(abs(sn) ** 0.42, sn))
+            if first: path.moveTo(pt); first = False
+            else: path.lineTo(pt)
+    path.closeSubpath(); return path
+
+
+CLIP_SIZES = {"small": 0.88, "normal": 1.0, "large": 1.22}     # clips_size in the settings file: how big the clip shelf's words and cards are
+
+
+def clip_icon(p, name, c, s, col, width=1.4):
+    """A small line icon, s across, centred on c: text, picture, files, paste, copy, pin or delete. Drawn, not an emoji."""
+    p.save(); p.translate(c); p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(col, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); h = s / 2.0
+    if name == "text":
+        for k, w in enumerate((1.0, 0.8, 1.0, 0.55)):
+            y = -h * 0.72 + k * h * 0.48; p.drawLine(QPointF(-h * 0.85, y), QPointF(-h * 0.85 + 1.7 * h * w, y))
+    elif name == "picture":
+        p.drawRoundedRect(QRectF(-h, -h * 0.78, s, h * 1.56), h * 0.22, h * 0.22)
+        m = QPainterPath(QPointF(-h * 0.8, h * 0.6)); m.lineTo(-h * 0.25, -h * 0.05); m.lineTo(h * 0.15, h * 0.35); m.lineTo(h * 0.45, h * 0.08); m.lineTo(h * 0.8, h * 0.6); p.drawPath(m)
+        p.drawEllipse(QPointF(h * 0.42, -h * 0.36), h * 0.15, h * 0.15)
+    elif name == "files":
+        d = QPainterPath(QPointF(-h * 0.7, -h)); d.lineTo(h * 0.25, -h); d.lineTo(h * 0.7, -h * 0.55); d.lineTo(h * 0.7, h); d.lineTo(-h * 0.7, h); d.closeSubpath(); p.drawPath(d)
+        f = QPainterPath(QPointF(h * 0.25, -h)); f.lineTo(h * 0.25, -h * 0.55); f.lineTo(h * 0.7, -h * 0.55); p.drawPath(f)
+        p.drawLine(QPointF(-h * 0.38, h * 0.05), QPointF(h * 0.38, h * 0.05)); p.drawLine(QPointF(-h * 0.38, h * 0.45), QPointF(h * 0.2, h * 0.45))
+    elif name == "paste":
+        p.drawRoundedRect(QRectF(-h * 0.75, -h * 0.75, h * 1.5, h * 1.75), h * 0.2, h * 0.2); p.drawRoundedRect(QRectF(-h * 0.35, -h * 0.98, h * 0.7, h * 0.42), h * 0.12, h * 0.12)
+        p.drawLine(QPointF(0, -h * 0.2), QPointF(0, h * 0.62)); p.drawLine(QPointF(-h * 0.3, h * 0.32), QPointF(0, h * 0.62)); p.drawLine(QPointF(h * 0.3, h * 0.32), QPointF(0, h * 0.62))
+    elif name == "copy":
+        p.drawRoundedRect(QRectF(-h * 0.85, -h * 0.85, h * 1.2, h * 1.3), h * 0.2, h * 0.2); p.drawRoundedRect(QRectF(-h * 0.35, -h * 0.35, h * 1.2, h * 1.3), h * 0.2, h * 0.2)
+    elif name == "pin":
+        p.rotate(35); p.drawRoundedRect(QRectF(-h * 0.4, -h * 1.0, h * 0.8, h * 0.42), h * 0.12, h * 0.12)          # a push pin, leaning over
+        body = QPainterPath(QPointF(-h * 0.28, -h * 0.58)); body.lineTo(-h * 0.42, -h * 0.12); body.lineTo(h * 0.42, -h * 0.12); body.lineTo(h * 0.28, -h * 0.58); p.drawPath(body)
+        p.drawLine(QPointF(-h * 0.62, -h * 0.12), QPointF(h * 0.62, -h * 0.12)); p.drawLine(QPointF(0, -h * 0.12), QPointF(0, h * 0.95))
+    elif name == "delete":
+        p.drawLine(QPointF(-h * 0.85, -h * 0.6), QPointF(h * 0.85, -h * 0.6)); p.drawLine(QPointF(-h * 0.25, -h * 0.9), QPointF(h * 0.25, -h * 0.9))
+        b = QPainterPath(QPointF(-h * 0.62, -h * 0.6)); b.lineTo(-h * 0.48, h * 0.95); b.lineTo(h * 0.48, h * 0.95); b.lineTo(h * 0.62, -h * 0.6); p.drawPath(b)
+        p.drawLine(QPointF(-h * 0.18, -h * 0.2), QPointF(-h * 0.15, h * 0.6)); p.drawLine(QPointF(h * 0.18, -h * 0.2), QPointF(h * 0.15, h * 0.6))
+    p.restore()
+
+
+def force_foreground(hwnd):
+    """Bring one of our own windows to the front with the keyboard. Windows lets only the app being used do that, so when it
+    says no, this joins that app's input for a moment (which it allows), asks again, and lets go."""
+    u = ctypes.windll.user32
+    try:
+        if u.SetForegroundWindow(hwnd): return True
+        fg = u.GetForegroundWindow(); me = ctypes.windll.kernel32.GetCurrentThreadId(); other = u.GetWindowThreadProcessId(fg, None) if fg else 0
+        joined = bool(other and other != me and u.AttachThreadInput(me, other, True))
+        try: u.BringWindowToTop(hwnd); ok = bool(u.SetForegroundWindow(hwnd))
+        finally:
+            if joined: u.AttachThreadInput(me, other, False)
+        return ok
+    except Exception as e: log_msg(f"FOREGROUND ERROR: {e}"); return False
+
+
+class _HotkeyFilter(QAbstractNativeEventFilter):
+    """Hears a hotkey registered with Windows for this thread (WM_HOTKEY) and calls fn for it."""
+    def __init__(self, hid, fn):
+        super().__init__(); self.hid = hid; self.fn = fn
+
+    def nativeEventFilter(self, kind, message):
+        try:
+            if bytes(kind) in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
+                msg = wintypes.MSG.from_address(int(message))
+                if msg.message == 0x0312 and msg.wParam == self.hid: QTimer.singleShot(0, self.fn); return True, 0
+        except Exception: pass
+        return False, 0
+
+
 class ClipShelf(QWidget):
-    """Bubbl's own clipboard, as a shelf down the side of the screen. It never takes the keyboard, so the app you were
-    typing in keeps it: click a clip to paste it there, drag a clip into any app (text, a picture, or the picture's file),
-    right-click for copy, pin, delete. Clip 1 is the newest. Bubbl's voice commands write the same clips.json."""
-    W, HEAD, GAP = 300, 44, 8
+    """Bubbl's own clipboard, as a shelf down the side of the screen, framed like the settings menu (drag its title to move it). With the mouse it never takes the keyboard,
+    so the app you were typing in keeps it: click a clip to paste it there, drag a clip into any app (text, a picture, or the
+    picture's file), use the small buttons on a card, or right-click for more. Ctrl+Alt+V opens it for the keyboard instead:
+    Up and Down choose, typing filters, Enter pastes into the app you were in, Ctrl+C copies, P pins, Delete twice deletes,
+    Escape closes. Clip 1 is the newest. Bubbl's voice commands write the same clips.json."""
+    GAP, HOTKEY_ID, M = 8, 0xB0B1, 12       # M: clear room round the outline, as the settings menu has
+    BUTTONS = (("paste", "Paste it where I was"), ("copy", "Copy to the Windows clipboard"), ("pin", "Pin or unpin"), ("delete", "Delete"))
 
     def __init__(self, owner=None):
         super().__init__()
-        self.owner = owner
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowTitle("Bubbl Clips"); self.setMouseTracking(True)
-        self.items = []; self.rects = []; self.scroll = 0; self.hover = None; self._press = None; self._mtime = 0; self._thumbs = {}; self._drag = None
+        self.owner = owner; self.kb = False; self.sel = 0; self.filter = ""; self._confirm = None; self._note = ("", 0.0); self._target = 0; self._busy = False
+        self._set_focusable(False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
+        self.setWindowTitle("Bubbl Clips"); self.setMouseTracking(True); self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Bubbl clips"); self.setAccessibleDescription("Your saved clips. Up and Down choose a clip, type to filter, Enter pastes it, Control C copies, P pins, Delete deletes, Escape closes.")
+        self.items = []; self.view = []; self.rects = []; self.scroll = 0; self.hover = None; self._press = None; self._mtime = 0; self._thumbs = {}; self._drag = None
+        self._frost = None; self._frost_at = QPoint(0, 0); self._glass = False; self._content = 0; self._hot = None; self._moving = None
+        self.anim = QTimer(self); self.anim.timeout.connect(self.update)      # the oil on the rim drifts, as it does on the settings menu
+        self._apply_size()
         self.timer = QTimer(self); self.timer.timeout.connect(self._watch); self.timer.start(800)
+        self._hotkey_setup()
         self.reload()
+
+    # ---- window and size
+    def _set_focusable(self, on):
+        """Only keyboard mode may take the keyboard. Changing this remakes the window, so it is done while hidden."""
+        f = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
+        if not on: f |= Qt.WindowType.WindowDoesNotAcceptFocus
+        self.setWindowFlags(f); self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, not on)
+
+    def _apply_size(self):
+        self._k = CLIP_SIZES.get(str(ff_load().get("clips_size", "normal")).strip().lower(), 1.0)
+        self.W = int(round(320 * self._k)); self.HEAD0 = int(round(54 * self._k)); self._watch_on = clips_watch_on()
+        self.HEAD = self.HEAD0 + (int(round(14 * self._k)) if self._watch_on else 0); self.SEARCH = int(round(46 * self._k)); self._thumbs = {}
+
+    def _font(self, pt, weight=None):
+        f = QFont("Segoe UI"); f.setPointSizeF(pt * self._k)
+        if weight is not None: f.setWeight(weight)
+        return f
+
+    def _ch(self):
+        """The height of the panel itself, inside the clear room round its outline."""
+        return self.height() - 2 * self.M
+
+    def _top(self):
+        """Where the cards start: under the title, and under the filter box in keyboard mode."""
+        return self.HEAD + (self.SEARCH if self.kb else 0)
 
     # ---- data
     def _watch(self):
@@ -1448,125 +3366,453 @@ class ClipShelf(QWidget):
     def reload(self):
         try: self._mtime = os.path.getmtime(os.path.join(clips_dir(), "clips.json"))
         except OSError: self._mtime = 0
-        self.items = clips_load(); self._layout(); self.update()
+        keep = self._selected(); self.items = clips_load(); self._apply_filter(keep_id=keep.get("id") if keep else None); self._layout(); self.update()
+
+    def _words(self, c):
+        """Everything a filter can match in a clip: its text, where it came from, its file names."""
+        return " ".join([str(c.get("text", "")), str(c.get("src", "")), " ".join(os.path.basename(x) for x in (c.get("files") or [])), os.path.basename(c.get("file") or ""), str(c.get("kind", ""))]).lower()
+
+    def _apply_filter(self, keep_id=None):
+        q = self.filter.strip().lower()
+        self.view = [i for i, c in enumerate(self.items) if not q or all(w in self._words(c) for w in q.split())]
+        if keep_id is not None:
+            for n, i in enumerate(self.view):
+                if self.items[i].get("id") == keep_id: self.sel = n; break
+        self.sel = max(0, min(len(self.view) - 1, self.sel)) if self.view else 0
+
+    def _selected(self):
+        return self.items[self.view[self.sel]] if (self.view and 0 <= self.sel < len(self.view) and self.view[self.sel] < len(self.items)) else None
 
     def _thumb(self, c):
-        key = (c.get("file"), c.get("id"))
+        key = (c.get("file"), c.get("id"), self.W)
         if key not in self._thumbs:
-            pm = QPixmap(c.get("file") or "")
-            big = not pm.isNull() and (pm.width() > self.W - 44 or pm.height() > 120)          # small pictures stay their own size
-            self._thumbs[key] = (pm.scaled(self.W - 44, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) if big else pm) if not pm.isNull() else None
+            pm = QPixmap(c.get("file") or ""); tw, th = self.W - 48, int(130 * self._k)
+            big = not pm.isNull() and (pm.width() > tw or pm.height() > th)          # small pictures stay their own size
+            self._thumbs[key] = (pm.scaled(tw, th, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) if big else pm) if not pm.isNull() else None
         return self._thumbs[key]
 
-    def _height_of(self, c):
-        if c.get("kind") == "image":
-            t = self._thumb(c); return 34 + (t.height() if t else 40) + 10
-        if c.get("kind") == "text":
-            fm = QFontMetrics(self._body()); lines = min(3, max(1, len([l for l in str(c.get("text", "")).splitlines() if l.strip()])))
-            return 34 + lines * (fm.height() + 1) + 8
-        return 70
+    def _row(self): return 30.0 * self._k
 
-    @staticmethod
-    def _body():
-        f = QFont("Segoe UI"); f.setPointSizeF(9.5); return f
+    def _text_lines(self, c):
+        return min(4 if self._k > 1.1 else 3, max(1, len([l for l in str(c.get("text", "")).splitlines() if l.strip()])))
+
+    def _height_of(self, c):
+        lh = QFontMetrics(self._font(9.5)).lineSpacing(); top = self._row() + 4
+        if c.get("kind") == "image":
+            t = self._thumb(c); return int(top + (t.height() if t else 40) + 12)
+        if c.get("kind") == "text": return int(top + self._text_lines(c) * lh + 10)
+        names = [os.path.basename(x) for x in c.get("files") or []]
+        n = len(wrap_words(QFontMetrics(self._font(9.5)), (f"{len(names)} files: " if len(names) > 1 else "File: ") + ", ".join(names), self.W - 20 - 24 * self._k, 2))
+        return int(top + max(1, n) * lh + 10)
+
+    def _saved_pos(self):
+        """Where the person dragged the shelf to (clips_pos, logical pixels), pulled back onto a screen that is there now. None: automatic."""
+        pos = ff_load().get("clips_pos")
+        try: x, y = int(pos[0]), int(pos[1])
+        except (TypeError, ValueError, IndexError, KeyError): return None
+        scr = QGuiApplication.screenAt(QPoint(x + self.W // 2, y + 20))
+        if scr is None:                                                     # that screen has gone: the nearest one
+            scr = min(QGuiApplication.screens(), key=lambda s: (s.geometry().center().x() - x) ** 2 + (s.geometry().center().y() - y) ** 2, default=None) or QGuiApplication.primaryScreen()
+        a = scr.availableGeometry()
+        return QPoint(max(a.left() - self.M, min(a.right() + 1 + self.M - self.W - 2 * self.M, x)), max(a.top() - self.M, min(a.bottom() - 140, y))), a
 
     def _layout(self):
         a = (QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()).availableGeometry()
-        h = min(a.height() - 40, self.HEAD + 12 + sum(self._height_of(c) + self.GAP for c in self.items[:60]) + (60 if not self.items else 0))
-        x = a.right() - self.W - 16
-        for w in (getattr(self.owner, "home", None), self.owner):           # never under the bubble (whichever one is showing): beside it instead
-            if isinstance(w, QWidget) and w.isVisible():
-                hg = w.frameGeometry()
-                if hg.width() < a.width() / 2 and QRect(x, a.top() + 24, self.W, max(140, h)).intersects(hg): x = max(a.left() + 8, hg.left() - self.W - 12)
-        self.setGeometry(x, a.top() + 24, self.W, max(140, h))
-        self.rects = []; y = self.HEAD + 6 - self.scroll
-        for c in self.items:
-            hh = self._height_of(c); self.rects.append(QRectF(10, y, self.W - 20, hh)); y += hh + self.GAP
+        want = self._top() + 26 + sum(self._height_of(self.items[i]) + self.GAP for i in self.view[:60]) + (70 if not self.view else 0)
+        saved = None if self._moving is not None else self._saved_pos()
+        if self._moving is not None or saved is not None:
+            # Put where the person dragged it: it stays there, and grows down as far as its screen allows.
+            at, a = (self.pos(), (QGuiApplication.screenAt(self.geometry().center()) or QGuiApplication.primaryScreen()).availableGeometry()) if saved is None else saved
+            h = min(want, a.bottom() + self.M - at.y() - 2 * self.M - 8)
+            self.setGeometry(at.x(), at.y(), self.W + 2 * self.M, max(160, int(h)) + 2 * self.M)
+        else:
+            h = min(a.height() - 40, want)
+            x = a.right() - self.W - 16
+            for w in (getattr(self.owner, "home", None), self.owner):           # never under the bubble (whichever one is showing): beside it instead
+                if isinstance(w, QWidget) and w.isVisible():
+                    hg = w.frameGeometry()
+                    if hg.width() < a.width() / 2 and QRect(x, a.top() + 24, self.W, max(140, h)).intersects(hg): x = max(a.left() + 8, hg.left() - self.W - 12)
+            self.setGeometry(x - self.M, a.top() + 24 - self.M, self.W + 2 * self.M, max(160, int(h)) + 2 * self.M)
+        self.rects = []; y = self._top() + 6 - self.scroll
+        for i in self.view:
+            hh = self._height_of(self.items[i]); self.rects.append(QRectF(12, y, self.W - 24, hh)); y += hh + self.GAP
         self._content = y + self.scroll
 
-    # ---- showing
-    def show_shelf(self): self.reload(); self.show(); self.raise_()
-    def toggle(self): self.hide() if self.isVisible() else self.show_shelf()
+    def _ensure_visible(self):
+        if not self.rects or not (0 <= self.sel < len(self.rects)): return
+        r = self.rects[self.sel]; top = self._top() + 6; bottom = self._ch() - 8
+        if r.top() < top: self.scroll = max(0, self.scroll - (top - r.top()))
+        elif r.bottom() > bottom: self.scroll = self.scroll + (r.bottom() - bottom)
+        self._layout()
 
-    def _close_rect(self): return QRectF(self.W - 38, 10, 24, 24)
+    # ---- showing
+    def show_shelf(self):
+        self._apply_size(); self.reload()
+        self.show(); self.raise_(); self.anim.start(90)
+
+    def hideEvent(self, e):
+        self.anim.stop(); super().hideEvent(e)
+
+    def toggle(self):
+        if self.isVisible(): self.close_shelf()
+        else: self.show_shelf()
+
+    def close_shelf(self, give_back=True):
+        if self.kb: self._leave_keyboard(give_back)
+        else: self.hide()
+        self._frost = None
+
+    def _close_rect(self): return QRectF(self.W - 44 * self._k, (self.HEAD0 - 28 * self._k) / 2 + 2, 28 * self._k, 28 * self._k)
+
+    def _filter_rect(self):
+        k = self._k; return QRectF(14 * k, self.HEAD - 4 * k, self.W - 28 * k, self.SEARCH - 12 * k)
+
+    def _draggable(self, pos):
+        """Any empty part of the shelf moves it: the title row, the rim, the gaps between clips, the space under the last one.
+        Not a clip (a click pastes it, a drag carries it out), not the X, not the filter box."""
+        if self._close_rect().contains(pos) or (self.kb and self._filter_rect().contains(pos)): return False
+        if pos.y() > self._top() and self._at(pos) is not None: return False
+        return QRectF(-self.M, -self.M, self.W + 2 * self.M, self._ch() + 2 * self.M).contains(pos)
+
+    # ---- keyboard mode
+    def _hotkey_setup(self):
+        """Ctrl+Alt+V opens the shelf for the keyboard. Registered with Windows, so the app in front never sees the keys
+        (in Word they would be Paste Special); if another app already owns them, the keys are watched instead."""
+        self._hk = None; self._hk_down = False
+        if QGuiApplication.platformName() != "windows": return
+        try:
+            if ctypes.windll.user32.RegisterHotKey(None, self.HOTKEY_ID, 0x0001 | 0x0002 | 0x4000, 0x56):     # Alt + Ctrl, no repeat, V
+                self._hk = _HotkeyFilter(self.HOTKEY_ID, self._hotkey); QApplication.instance().installNativeEventFilter(self._hk); return
+        except Exception as e: log_msg(f"CLIPS HOTKEY ERROR: {e}")
+        log_msg("CLIPS: Ctrl+Alt+V is taken by another app; watching the keys instead")
+        self._hk_poll = QTimer(self); self._hk_poll.timeout.connect(self._poll_hotkey); self._hk_poll.start(60)
+
+    def _poll_hotkey(self):
+        down = is_key_pressed(VK_CONTROL) and is_key_pressed(VK_ALT) and is_key_pressed(0x56)
+        if down and not self._hk_down: self._hotkey()
+        self._hk_down = down
+
+    def _hotkey(self):
+        if self.kb and self.isVisible(): self.close_shelf()          # the same keys again put it away
+        else: self.open_keyboard()
+
+    def open_keyboard(self):
+        """Open the shelf for the keyboard: it remembers the app you were in, takes the keyboard, and gives it back after."""
+        if self.kb and self.isVisible(): self._activate(); return
+        if QGuiApplication.platformName() == "windows":
+            fg = ctypes.windll.user32.GetForegroundWindow()
+            if fg and fg != int(self.winId()): self._target = fg
+        if self.isVisible(): self.hide()
+        self.kb = True; self.filter = ""; self.sel = 0; self.scroll = 0; self._confirm = None
+        self._set_focusable(True); self.show_shelf(); self._activate(); self._announce()
+
+    def _activate(self):
+        self.raise_(); self.activateWindow(); self.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+        if QGuiApplication.platformName() == "windows": force_foreground(int(self.winId()))
+
+    def _leave_keyboard(self, give_back=True):
+        self.kb = False; self.filter = ""; self._confirm = None; self.hide(); self._set_focusable(False); self._apply_filter()
+        if give_back and self._target and QGuiApplication.platformName() == "windows": ctypes.windll.user32.SetForegroundWindow(self._target)
+
+    def changeEvent(self, e):
+        if e.type() == QEvent.Type.ActivationChange and self.kb and not self.isActiveWindow() and not self._busy:
+            QTimer.singleShot(200, self._lost_focus)                # clicked away: keyboard mode ends and the shelf goes
+        super().changeEvent(e)
+
+    def _lost_focus(self):
+        if self.kb and self.isVisible() and not self.isActiveWindow() and not self._busy: self.close_shelf(give_back=False)
+
+    def _say(self, text):
+        """A short word in the header (Copied, Pinned) that fades after a moment."""
+        self._note = (text, time.monotonic()); self.update(); QTimer.singleShot(1700, self.update)
+
+    def _announce(self):
+        """Tell a screen reader which clip is chosen: the shelf's accessible name becomes the clip, and Windows hears it changed."""
+        c = self._selected()
+        if c is None: name = f"No clips match {self.filter}" if self.filter else "No clips yet"
+        else:
+            n = self.view[self.sel] + 1; total = len(self.items); kind = c.get("kind")
+            if kind == "image": what = "picture" + (f" from {c.get('src')}" if c.get("src") else "")
+            elif kind == "files": what = "files: " + ", ".join(os.path.basename(x) for x in (c.get("files") or []))[:120]
+            else: what = "text: " + " ".join(str(c.get("text", "")).split())[:120]
+            name = f"Clip {n} of {total}, {what}" + (", pinned" if c.get("pin") else "")
+        self.setAccessibleName(name)                                       # Qt raises the name-changed event for this itself
+        if QAccessible is not None:
+            try:
+                QAccessible.updateAccessibility(QAccessibleEvent(self, QAccessible.Event.NameChanged))
+                QAccessible.updateAccessibility(QAccessibleEvent(self, QAccessible.Event.Focus))
+            except Exception as e: log_msg(f"CLIPS ACCESSIBLE ERROR: {e}")
+        elif QGuiApplication.platformName() == "windows" and self.isVisible():
+            # Without Qt's accessibility classes, tell Windows directly that the shelf's name changed and that it has the focus.
+            try:
+                for ev in (0x800C, 0x8005): ctypes.windll.user32.NotifyWinEvent(ev, int(self.winId()), -4, 0)      # name change, focus; OBJID_CLIENT, CHILDID_SELF
+            except Exception as e: log_msg(f"CLIPS ACCESSIBLE ERROR: {e}")
+
+    def keyPressEvent(self, e):
+        if not self.kb: return super().keyPressEvent(e)
+        k = e.key(); mods = e.modifiers(); ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier); shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        c = self._selected(); armed = self._confirm; self._confirm = None; moved = False
+        if k == Qt.Key.Key_Escape: self.close_shelf(); return
+        if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if c is not None: self._act("paste", c)
+            return
+        if k == Qt.Key.Key_Delete:
+            if c is not None:
+                if armed == c.get("id"): self._delete(c)
+                else: self._confirm = c.get("id")
+            self._ensure_visible(); self.update(); return
+        if ctrl and k == Qt.Key.Key_C:
+            if c is not None: self._act("copy", c)
+            return
+        if (k == Qt.Key.Key_P and (ctrl or (not shift and not self.filter))):    # P pins; once a filter is being typed (or with Shift) it is a letter
+            if c is not None: self._act("pin", c)
+            return
+        n = len(self.view); step = max(1, int((self.height() - self._top()) / max(60.0, 90.0 * self._k)))
+        if k == Qt.Key.Key_Down: self.sel = min(n - 1, self.sel + 1); moved = True
+        elif k == Qt.Key.Key_Up: self.sel = max(0, self.sel - 1); moved = True
+        elif k == Qt.Key.Key_Home: self.sel = 0; moved = True
+        elif k == Qt.Key.Key_End: self.sel = max(0, n - 1); moved = True
+        elif k == Qt.Key.Key_PageDown: self.sel = min(n - 1, self.sel + step); moved = True
+        elif k == Qt.Key.Key_PageUp: self.sel = max(0, self.sel - step); moved = True
+        elif k == Qt.Key.Key_Backspace:
+            if self.filter: self.filter = self.filter[:-1]; self.sel = 0; self.scroll = 0; self._apply_filter(); moved = True
+        elif e.text() and e.text().isprintable() and not ctrl:
+            self.filter = (self.filter + e.text())[:60]; self.sel = 0; self.scroll = 0; self._apply_filter(); moved = True
+        if moved:
+            self.sel = max(0, self.sel); self._layout(); self._ensure_visible(); self._announce()
+        self.update()
+
+    # ---- painting
+    def _buttons(self, r, c):
+        """The small round buttons on the top row of a card, right to left: delete, pin, copy, paste."""
+        s = 24.0 * self._k; y = r.top() + (self._row() - s) / 2 + 2; out = []; x = r.right() - 6 - s
+        for name, tip in reversed(self.BUTTONS):
+            out.append((name, QRectF(x, y, s, s), ("Unpin" if c.get("pin") else "Pin (never scrolls off)") if name == "pin" else tip)); x -= s + 4
+        return out[::-1]
+
+    def _active(self, n):
+        return n == self.hover or (self.kb and n == self.sel)
 
     def paintEvent(self, e):
         try:
             p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            bg = QPainterPath(); bg.addRoundedRect(QRectF(0.5, 0.5, self.W - 1, self.height() - 1), 14, 14)
-            p.fillPath(bg, QColor(16, 18, 24, 250)); p.setPen(QPen(QColor(255, 255, 255, 40), 1)); p.drawPath(bg)
-            f = QFont("Segoe UI"); f.setPointSizeF(11); f.setWeight(QFont.Weight.DemiBold); p.setFont(f); p.setPen(QColor(INK_TEXT))
-            p.drawText(QRectF(16, 0, 200, self.HEAD), Qt.AlignmentFlag.AlignVCenter, f"My clips  ({len(self.items)})")
-            x = self._close_rect(); p.setPen(QPen(QColor(255, 255, 255, 170), 1.8)); m = 7
-            p.drawLine(QPointF(x.left() + m, x.top() + m), QPointF(x.right() - m, x.bottom() - m)); p.drawLine(QPointF(x.right() - m, x.top() + m), QPointF(x.left() + m, x.bottom() - m))
-            p.setClipRect(QRectF(0, self.HEAD, self.W, self.height() - self.HEAD - 6))
-            if not self.items:
-                f2 = QFont("Segoe UI"); f2.setPointSizeF(9.5); p.setFont(f2); p.setPen(QColor(255, 255, 255, 170))
-                p.drawText(QRectF(18, self.HEAD + 4, self.W - 36, 80), Qt.TextFlag.TextWordWrap, "Nothing clipped yet. Select something and say \"clip this\", or say \"clip the screen\".")
-            small = QFont("Segoe UI"); small.setPointSizeF(8); body = QFont("Segoe UI"); body.setPointSizeF(9.5)
-            for i, (c, r) in enumerate(zip(self.items, self.rects)):
-                if r.bottom() < self.HEAD or r.top() > self.height(): continue
-                card = QPainterPath(); card.addRoundedRect(r, 9, 9)
-                p.fillPath(card, QColor(255, 255, 255, 34 if self.hover == i else 18))
-                p.setPen(QPen(QColor(255, 255, 255, 70 if self.hover == i else 26), 1)); p.drawPath(card)
-                p.setFont(small); p.setPen(QColor(255, 255, 255, 150))
-                tag = f"{i + 1}" + ("  pinned" if c.get("pin") else "") + f"   {c.get('src') or ''}"
-                p.drawText(QRectF(r.left() + 10, r.top() + 4, r.width() - 80, 20), Qt.AlignmentFlag.AlignVCenter, QFontMetrics(small).elidedText(tag, Qt.TextElideMode.ElideRight, int(r.width() - 90)))
-                p.drawText(QRectF(r.right() - 70, r.top() + 4, 62, 20), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, str(c.get("t", ""))[11:16])
-                inner = QRectF(r.left() + 10, r.top() + 26, r.width() - 20, r.height() - 32)
-                if c.get("kind") == "image":
-                    t = self._thumb(c)
-                    if t: p.drawPixmap(int(inner.left() + (inner.width() - t.width()) / 2), int(inner.top()), t)
-                    else: p.setFont(body); p.drawText(inner, Qt.AlignmentFlag.AlignCenter, "(picture missing)")
-                elif c.get("kind") == "files":
-                    p.setFont(body); p.setPen(QColor(INK_TEXT)); names = [os.path.basename(x) for x in c.get("files") or []]
-                    p.drawText(inner, Qt.TextFlag.TextWordWrap, (f"{len(names)} files: " if len(names) > 1 else "File: ") + ", ".join(names)[:160])
+            p.translate(self.M, self.M)                                      # the outline sits inside a clear margin, as the menu's does
+            W, H = float(self.W), float(self._ch()); k = self._k; now = time.monotonic(); phase = now * 0.04
+            # The settings menu's frame: solid near-black behind the words, its oil-film rim, one small pane of light in the corner.
+            bg = squircle_path(QRectF(0, 0, W, H), now, 54.0 * k)
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(QColor(*INK))); p.drawPath(bg)
+            paint_oil(p, bg, QPointF(W / 2, H / 2), 150, phase, dark=1.0, strength=1.2)
+            pane_glint(p, 22 * k, 20 * k, 20 * k, 70)
+            left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            # The header, styled like the menu's: a heavy title, then a count in one of its pill buttons, a passing word, and the X.
+            tf = self._font(15, QFont.Weight.ExtraBold); tm = QFontMetrics(tf); p.setFont(tf); p.setPen(QColor(INK_TEXT))
+            p.drawText(QRectF(20 * k, 2, W, self.HEAD0), left, "My clips"); x = 20 * k + tm.horizontalAdvance("My clips") + 10 * k
+            if self._watch_on:                                               # working as the Windows clipboard: say so, small and dim
+                hf = self._font(8); p.setFont(hf); p.setPen(QColor(159, 176, 198, 200)); hr = QRectF(20 * k, self.HEAD0 - 13 * k, W - 40 * k, 16 * k)
+                p.drawText(hr, left, QFontMetrics(hf).elidedText("Copies from any app land here", Qt.TextElideMode.ElideRight, int(hr.width())))
+            cf = self._font(9, QFont.Weight.DemiBold); cm = QFontMetrics(cf); count = str(len(self.items)) if not self.filter else f"{len(self.view)} of {len(self.items)}"
+            pill = QRectF(x, self.HEAD0 / 2 + 1 - (cm.height() + 8) / 2, cm.horizontalAdvance(count) + 20 * k, cm.height() + 8)
+            p.setPen(QPen(QColor(125, 211, 252, 95), 1)); p.setBrush(QColor(255, 255, 255, 20)); p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2)
+            p.setFont(cf); p.setPen(QColor(INK_TEXT)); p.drawText(pill, Qt.AlignmentFlag.AlignCenter, count)
+            note, at = self._note
+            if note and time.monotonic() - at < 1.6:
+                nf = self._font(8.5, QFont.Weight.DemiBold); p.setFont(nf); p.setPen(QColor("#9FE6B8"))
+                shadow_text(p, QRectF(pill.right() + 10 * k, 0, self._close_rect().left() - pill.right() - 14 * k, self.HEAD0), left, QFontMetrics(nf).elidedText(note, Qt.TextElideMode.ElideRight, int(self._close_rect().left() - pill.right() - 14 * k)), 0.8)
+            xr = self._close_rect(); p.setPen(QPen(QColor(125, 211, 252, 95), 1)); p.setBrush(QColor(255, 255, 255, 40 if self._hot == "close" else 20)); p.drawEllipse(xr)
+            p.setPen(QPen(QColor(255, 255, 255, 200), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); m = xr.width() * 0.33
+            p.drawLine(QPointF(xr.left() + m, xr.top() + m), QPointF(xr.right() - m, xr.bottom() - m)); p.drawLine(QPointF(xr.right() - m, xr.top() + m), QPointF(xr.left() + m, xr.bottom() - m))
+            if self.kb:
+                # Keyboard mode: what is being typed (or how to use it), in a box under the title.
+                box = self._filter_rect(); bf = self._font(9.5); bm = QFontMetrics(bf)
+                p.setPen(QPen(QColor(125, 211, 252, 90), 1)); p.setBrush(QColor(255, 255, 255, 16)); p.drawRoundedRect(box, 10, 10)     # the menu's text box
+                gx = box.left() + 14 * k; p.setFont(bf)
+                p.setPen(QPen(QColor(207, 239, 255, 210), 1.6)); lens = QPointF(gx + 5 * k, box.center().y() - 1.5 * k); p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(lens, 4.6 * k, 4.6 * k); p.drawLine(QPointF(lens.x() + 3.4 * k, lens.y() + 3.4 * k), QPointF(lens.x() + 7 * k, lens.y() + 7 * k))
+                tx = gx + 18 * k; room = box.right() - 12 * k - tx
+                if self.filter:
+                    shown = bm.elidedText(self.filter, Qt.TextElideMode.ElideLeft, int(room - 4)); p.setPen(QColor(INK_TEXT)); p.drawText(QRectF(tx, box.top(), room, box.height()), left, shown)
+                    cx = tx + bm.horizontalAdvance(shown) + 1; p.setPen(QPen(QColor("#7DD3FC"), 1.4)); p.drawLine(QPointF(cx, box.top() + 7 * k), QPointF(cx, box.bottom() - 7 * k))
                 else:
-                    p.setFont(body); p.setPen(QColor(INK_TEXT)); fm = QFontMetrics(body)
-                    lines = [l for l in str(c.get("text", "")).splitlines() if l.strip()][:3] or [""]
-                    for k, line in enumerate(lines):
-                        p.drawText(QRectF(inner.left(), inner.top() + k * (fm.height() + 1), inner.width(), fm.height()), Qt.AlignmentFlag.AlignVCenter,
-                                   fm.elidedText(line.strip(), Qt.TextElideMode.ElideRight, int(inner.width())))
-            if self._content > self.height():                                  # a thin scroll mark when the shelf is longer than the screen
-                span = self.height() - self.HEAD - 12; frac = span / self._content
-                top = self.HEAD + 6 + (self.scroll / self._content) * span
-                p.setClipping(False); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, 60))
-                p.drawRoundedRect(QRectF(self.W - 6, top, 3, max(24, span * frac)), 1.5, 1.5)
+                    hf = self._font(8.5); p.setFont(hf); p.setPen(QColor(200, 214, 230, 190))
+                    p.drawText(QRectF(tx, box.top(), room, box.height()), left, QFontMetrics(hf).elidedText("Type to filter. Enter pastes, Esc closes", Qt.TextElideMode.ElideRight, int(room)))
+            top = self._top(); p.setClipRect(QRectF(0, top, W, H - top - 6))
+            if not self.view:
+                f2 = self._font(9.5); p.setFont(f2); p.setPen(QColor(230, 236, 244, 200))
+                msg = (f"No clips match “{self.filter}”. Backspace to change it." if self.filter else "Nothing clipped yet. Select something and say \"clip this\", or say \"clip the screen\".")
+                shadow_text(p, QRectF(18 * k, top + 8, W - 36 * k, 80 * k), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, msg, 0.8)
+            small = self._font(8); sm = QFontMetrics(small); body = self._font(9.5); bm = QFontMetrics(body); bold = self._font(8, QFont.Weight.Bold)
+            for n, (i, r) in enumerate(zip(self.view, self.rects)):
+                if r.bottom() < top or r.top() > H: continue
+                c = self.items[i]; on = self._active(n); chosen = self.kb and n == self.sel
+                card = QPainterPath(); card.addRoundedRect(r, 11 * k, 11 * k)
+                p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, 34 if chosen else 30 if on else 14)); p.drawPath(card)
+                p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(125, 211, 252, 130 if on else 55), 1)); p.drawPath(card)
+                if chosen:                                                       # a clear ring round the chosen clip, all the way round
+                    ring = QPainterPath(); ring.addRoundedRect(r.adjusted(-2.5, -2.5, 2.5, 2.5), 13 * k, 13 * k)
+                    p.setPen(QPen(QColor(125, 211, 252, 70), 6)); p.drawPath(ring); p.setPen(QPen(QColor("#7DD3FC"), 2.2)); p.drawPath(ring)
+                row = QRectF(r.left(), r.top() + 2, r.width(), self._row())
+                # The number, as a small bubble, then what kind of clip it is.
+                bc = QPointF(r.left() + 18 * k, row.center().y()); br = 10 * k
+                p.setPen(QPen(QBrush(film_conical(bc, phase + n * 0.1, 200, 2, pastel=0.3)), 1.2)); p.setBrush(QColor(22, 28, 40, 230)); p.drawEllipse(bc, br, br)
+                p.setFont(bold); p.setPen(QColor(INK_TEXT)); p.drawText(QRectF(bc.x() - br - 4, bc.y() - br, br * 2 + 8, br * 2), Qt.AlignmentFlag.AlignCenter, str(i + 1) if i < 99 else "99+")
+                kind = c.get("kind") if c.get("kind") in ("image", "files") else "text"
+                clip_icon(p, {"image": "picture", "files": "files", "text": "text"}[kind], QPointF(bc.x() + br + 13 * k, bc.y()), 13 * k, QColor(207, 239, 255, 220), 1.3)
+                x0 = bc.x() + br + 24 * k
+                if self._confirm is not None and self._confirm == c.get("id") and chosen:
+                    p.setFont(self._font(8.5, QFont.Weight.DemiBold)); p.setPen(QColor("#FFB4B4"))
+                    shadow_text(p, QRectF(x0, row.top(), r.right() - 8 - x0, row.height()), left, QFontMetrics(self._font(8.5, QFont.Weight.DemiBold)).elidedText("Press Delete again to delete", Qt.TextElideMode.ElideRight, int(r.right() - 8 - x0)), 0.8)
+                else:
+                    right = r.right() - 8
+                    if on:
+                        btns = self._buttons(r, c); right = btns[0][1].left() - 6
+                        for name, b, _ in btns:
+                            hot = self._hot == (n, name)
+                            p.setPen(QPen(QColor(255, 255, 255, 90 if hot else 46), 1)); p.setBrush(QColor(125, 211, 252, 90) if hot else QColor(255, 255, 255, 22)); p.drawEllipse(b)
+                            col = QColor("#FFC2C2") if name == "delete" else QColor(INK_TEXT)
+                            if name == "pin" and c.get("pin"): p.setBrush(QColor(125, 211, 252, 70)); p.setPen(Qt.PenStyle.NoPen); p.drawEllipse(b.adjusted(2, 2, -2, -2))
+                            clip_icon(p, name, b.center(), b.width() * 0.5, col, 1.3)
+                    else:
+                        when = str(c.get("t", ""))[11:16]; ww = sm.horizontalAdvance(when) + 2
+                        p.setFont(small); p.setPen(QColor(220, 230, 242, 170)); p.drawText(QRectF(right - ww, row.top(), ww, row.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, when); right -= ww + 6
+                        if c.get("pin"):
+                            pw = sm.horizontalAdvance("Pinned") + 24 * k; pr = QRectF(right - pw, row.center().y() - 9 * k, pw, 18 * k)
+                            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(125, 211, 252, 52)); p.drawRoundedRect(pr, pr.height() / 2, pr.height() / 2)
+                            clip_icon(p, "pin", QPointF(pr.left() + 10 * k, pr.center().y()), 10 * k, QColor("#CFEFFF"), 1.2)
+                            p.setFont(small); p.setPen(QColor("#CFEFFF")); p.drawText(QRectF(pr.left() + 18 * k, pr.top(), pw - 20 * k, pr.height()), left, "Pinned"); right = pr.left() - 6
+                    src = str(c.get("src") or "")
+                    if src and right - x0 > 24:
+                        p.setFont(small); p.setPen(QColor(220, 230, 242, 160)); p.drawText(QRectF(x0, row.top(), right - x0, row.height()), left, sm.elidedText(src, Qt.TextElideMode.ElideRight, int(right - x0)))
+                inner = QRectF(r.left() + 12 * k, row.bottom() + 2, r.width() - 24 * k, r.bottom() - row.bottom() - 8)
+                if kind == "image":
+                    t = self._thumb(c)
+                    if t:
+                        tr = QRectF(inner.left() + (inner.width() - t.width()) / 2, inner.top(), t.width(), t.height()); clip = QPainterPath(); clip.addRoundedRect(tr, 7, 7)
+                        p.save(); p.setClipPath(clip, Qt.ClipOperation.IntersectClip); p.drawPixmap(tr.topLeft(), t); p.restore()
+                        p.setPen(QPen(QColor(255, 255, 255, 50), 1)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(clip)
+                    else: p.setFont(body); p.setPen(QColor(220, 230, 242, 170)); p.drawText(inner, Qt.AlignmentFlag.AlignCenter, "(picture missing)")
+                elif kind == "files":
+                    names = [os.path.basename(x) for x in c.get("files") or []]; p.setFont(body); p.setPen(QColor(INK_TEXT))
+                    lines = wrap_words(bm, (f"{len(names)} files: " if len(names) > 1 else "File: ") + ", ".join(names), inner.width(), 2)
+                    for j, line in enumerate(lines): shadow_text(p, QRectF(inner.left(), inner.top() + j * bm.lineSpacing(), inner.width(), bm.lineSpacing()), left, line, 0.7)
+                else:
+                    p.setFont(body); p.setPen(QColor(INK_TEXT))
+                    lines = [l for l in str(c.get("text", "")).splitlines() if l.strip()][:self._text_lines(c)] or [""]
+                    for j, line in enumerate(lines):
+                        shadow_text(p, QRectF(inner.left(), inner.top() + j * bm.lineSpacing(), inner.width(), bm.lineSpacing()), left, bm.elidedText(line.strip(), Qt.TextElideMode.ElideRight, int(inner.width())), 0.7)
+            if self._content > H:                                              # a thin scroll mark when the shelf is longer than the screen
+                span = H - top - 12; frac = span / self._content; st = top + 6 + (self.scroll / self._content) * span
+                p.setClipping(False); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, 70))
+                p.drawRoundedRect(QRectF(W - 7, st, 3, max(24, span * frac)), 1.5, 1.5)
         except Exception as ex: log_msg(f"CLIPS PAINT ERROR: {ex}")
 
+    # ---- the mouse
     def _at(self, pos):
-        for i, r in enumerate(self.rects):
-            if r.contains(pos) and pos.y() > self.HEAD: return i
+        for n, r in enumerate(self.rects):
+            if r.contains(pos) and pos.y() > self._top(): return n
         return None
 
+    def _button_at(self, pos):
+        n = self._at(pos)
+        if n is None or not self._active(n): return None
+        for name, b, tip in self._buttons(self.rects[n], self.items[self.view[n]]):
+            if b.adjusted(-2, -2, 2, 2).contains(pos): return n, name, tip
+        return None
+
+    def event(self, e):
+        if e.type() == QEvent.Type.ToolTip:
+            pos = QPointF(e.pos()) - QPointF(self.M, self.M); hit = self._button_at(pos); n = self._at(pos)
+            if hit is not None: QToolTip.showText(e.globalPos(), hit[2], self)
+            elif n is not None:
+                c = self.items[self.view[n]]; kind = c.get("kind")
+                if kind == "image": tip = "Picture" + (f" from {c.get('src')}" if c.get("src") else "") + ". Click to paste it, or drag it into an app."
+                elif kind == "files": tip = "\n".join(c.get("files") or [])[:300]
+                else: tip = str(c.get("text", ""))[:300] + ("…" if len(str(c.get("text", ""))) > 300 else "")
+                QToolTip.showText(e.globalPos(), tip, self)
+            elif self._close_rect().contains(pos): QToolTip.showText(e.globalPos(), "Close", self)
+            elif self._draggable(pos): QToolTip.showText(e.globalPos(), "Drag to move. Double-click to put it back.", self)
+            else: QToolTip.hideText()
+            return True
+        return super().event(e)
+
     def wheelEvent(self, e):
-        room = max(0, self._content - self.height() + 10)
+        room = max(0, self._content - self._ch() + 10)
         self.scroll = max(0, min(room, self.scroll - e.angleDelta().y() / 2)); self._layout(); self.update()
 
-    def mouseMoveEvent(self, e):
-        i = self._at(e.position())
-        if i != self.hover: self.hover = i; self.update()
-        if self._press and (e.buttons() & Qt.MouseButton.LeftButton) and (e.position() - self._press[1]).manhattanLength() > 10:
-            c = self.items[self._press[0]]; self._press = None; self._start_drag(c)
+    def _pos(self, e): return e.position() - QPointF(self.M, self.M)        # mouse position inside the outline
 
-    def leaveEvent(self, e): self.hover = None; self.update()
+    def mouseMoveEvent(self, e):
+        if self._moving is not None:                                       # dragging the shelf by its title
+            if e.buttons() & Qt.MouseButton.LeftButton: self.move(e.globalPosition().toPoint() - self._moving)
+            return
+        pos = self._pos(e); n = self._at(pos); hit = self._button_at(pos); hot = (hit[0], hit[1]) if hit else ("close" if self._close_rect().contains(pos) else None)
+        self.setCursor(Qt.CursorShape.SizeAllCursor if self._draggable(pos) else Qt.CursorShape.PointingHandCursor if (hot or n is not None) else Qt.CursorShape.ArrowCursor)
+        if n != self.hover or hot != getattr(self, "_hot", None): self.hover = n; self._hot = hot; self.update()
+        if self._press and (e.buttons() & Qt.MouseButton.LeftButton) and (pos - self._press[1]).manhattanLength() > 10:
+            c = self.items[self.view[self._press[0]]]; self._press = None; self._start_drag(c)
+
+    def leaveEvent(self, e): self.hover = None; self._hot = None; self.update()
 
     def mousePressEvent(self, e):
-        self._target = ctypes.windll.user32.GetForegroundWindow()            # the app you were in: the shelf never takes the keyboard from it
+        if not self.kb and QGuiApplication.platformName() == "windows":
+            self._target = ctypes.windll.user32.GetForegroundWindow()        # the app you were in: the shelf never takes the keyboard from it
+        pos = self._pos(e)
         if e.button() == Qt.MouseButton.LeftButton:
-            if self._close_rect().contains(e.position()): self.hide(); return
-            i = self._at(e.position())
-            if i is not None: self._press = (i, e.position())
+            if self._close_rect().contains(pos): self.close_shelf(); return
+            if self._draggable(pos): self._moving = e.globalPosition().toPoint() - self.pos(); self._move_from = self.pos(); self._busy = True; return
+            hit = self._button_at(pos)
+            if hit is not None:
+                c = self.items[self.view[hit[0]]]
+                if hit[1] == "delete" and self._confirm != c.get("id"):
+                    self._confirm = c.get("id"); self.sel = hit[0] if self.kb else self.sel; self._say("Click delete again to delete"); return
+                self._act(hit[1], c); return
+            n = self._at(pos)
+            if n is not None: self._press = (n, pos)
         elif e.button() == Qt.MouseButton.RightButton:
-            i = self._at(e.position())
-            if i is not None: self._menu(i, e.globalPosition().toPoint())
+            n = self._at(pos)
+            if n is not None: self._menu(n, e.globalPosition().toPoint())
 
     def mouseReleaseEvent(self, e):
+        if self._moving is not None and e.button() == Qt.MouseButton.LeftButton:
+            # Dropped somewhere: remember it (and stop placing it beside the bubble), pulled back onto the screen if it hangs off.
+            self._moving = None; self._busy = False
+            if self.pos() == getattr(self, "_move_from", self.pos()): return        # only a click on the title: nothing moved, nothing saved
+            ff_save({"clips_pos": [int(self.x()), int(self.y())]}); fixed = self._saved_pos()
+            if fixed is not None and fixed[0] != self.pos(): ff_save({"clips_pos": [fixed[0].x(), fixed[0].y()]})
+            self._layout(); self.update(); return
         if self._press and e.button() == Qt.MouseButton.LeftButton:
-            i = self._press[0]; self._press = None
-            if i < len(self.items): self.paste(self.items[i])
+            n = self._press[0]; self._press = None
+            if n < len(self.view): self._act("paste", self.items[self.view[n]])
 
-    # ---- moving clips into other apps
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self._draggable(self._pos(e)):
+            self._moving = None; self._busy = False; ff_save({"clips_pos": None}); self._layout(); self.update()     # back to the automatic place
+            return
+        super().mouseDoubleClickEvent(e)
+
+    # ---- what a clip can do
+    def _act(self, name, c):
+        if name == "paste":
+            if self.kb: self._leave_keyboard(give_back=False)             # the shelf steps aside; paste gives the app its keyboard back
+            self.paste(c)
+        elif name == "copy": self.copy(c); self._say("Copied")
+        elif name == "pin": self._pin(c)
+        elif name == "delete": self._delete(c)
+
+    def _pin(self, c):
+        items = clips_load(); now = not c.get("pin")
+        for x in items:
+            if x["id"] == c["id"]: x["pin"] = now
+        clips_save(items); self.reload(); self._say("Pinned" if now else "Unpinned")
+        if self.kb: self._announce()
+
+    def _delete(self, c):
+        items = [x for x in clips_load() if x["id"] != c["id"]]; self._confirm = None
+        if c.get("file") and not any(x.get("file") == c["file"] for x in items):
+            try: os.remove(c["file"])
+            except OSError: pass
+        clips_save(items); self.reload(); self._say("Deleted")
+        if self.kb: self._ensure_visible(); self._announce()
+
     def _mime(self, c, with_file=True):
         from PyQt6.QtCore import QMimeData
         md = QMimeData()
@@ -1582,7 +3828,9 @@ class ClipShelf(QWidget):
         from PyQt6.QtGui import QDrag
         d = QDrag(self); d.setMimeData(self._mime(c))
         if c.get("kind") == "image" and self._thumb(c): d.setPixmap(self._thumb(c).scaledToWidth(140, Qt.TransformationMode.SmoothTransformation))
-        d.exec(Qt.DropAction.CopyAction)
+        self._busy = True
+        try: d.exec(Qt.DropAction.CopyAction)
+        finally: self._busy = False
 
     PRIVATE = (('application/x-qt-windows-mime;value="ExcludeClipboardContentFromMonitorProcessing"', b"\0"),
                ('application/x-qt-windows-mime;value="CanIncludeInClipboardHistory"', b"\0\0\0\0"),
@@ -1595,9 +3843,11 @@ class ClipShelf(QWidget):
         QGuiApplication.clipboard().setMimeData(md)
 
     def paste(self, c):
-        """Into the app you were in. The Windows clipboard is borrowed for a moment and then put back."""
-        cb = QGuiApplication.clipboard(); old = cb.mimeData(); keep = None
-        if old is not None:
+        """Into the app you were in. Working like the Windows clipboard (clips_watch, on unless turned off), the clip simply
+        becomes what is copied, so Ctrl+V pastes it again and it shows in Win+V. Otherwise the clipboard is only borrowed
+        for a moment and then put back."""
+        cb = QGuiApplication.clipboard(); old = cb.mimeData(); keep = None; real = clips_watch_on()
+        if old is not None and not real:
             from PyQt6.QtCore import QMimeData
             keep = QMimeData()
             for fmt in old.formats():
@@ -1605,7 +3855,7 @@ class ClipShelf(QWidget):
                 try: keep.setData(fmt, old.data(fmt))
                 except Exception: pass
             for fmt, val in self.PRIVATE: keep.setData(fmt, val)          # already in your history from when you copied it
-        self.copy(c, private=True)
+        self.copy(c, private=not real)
         hwnd = getattr(self, "_target", 0)
         if hwnd and hwnd != int(self.winId()): ctypes.windll.user32.SetForegroundWindow(hwnd)
         def keys():
@@ -1615,31 +3865,23 @@ class ClipShelf(QWidget):
         if keep is not None: QTimer.singleShot(900, lambda: cb.setMimeData(keep))
         log_msg(f"CLIPS: pasted clip {c.get('id')} ({c.get('kind')})")
 
-    def _menu(self, i, at):
-        from PyQt6.QtWidgets import QMenu
-        c = self.items[i]; m = QMenu(self)
+    def _menu(self, n, at):
+        c = self.items[self.view[n]]; m = QMenu(self); m.setStyleSheet(QUICK_QSS)
         a_paste = m.addAction("Paste it where I was"); a_copy = m.addAction("Copy to the Windows clipboard")
         a_pin = m.addAction("Unpin" if c.get("pin") else "Pin (never scrolls off)")
-        a_open = m.addAction("Open the picture" if c.get("kind") == "image" else "Show the files" if c.get("kind") == "files" else None) if c.get("kind") != "text" else None
+        a_open = (m.addAction("Open the picture") if c.get("kind") == "image" else m.addAction("Show the files") if c.get("kind") == "files" else None)
         m.addSeparator(); a_del = m.addAction("Delete")
-        got = m.exec(at)
+        self._busy = True
+        try: got = m.exec(at)
+        finally: self._busy = False
         if got is None: return
-        if got == a_paste: self.paste(c)
-        elif got == a_copy: self.copy(c)
-        elif got == a_open:
+        if got == a_paste: self._act("paste", c)
+        elif got == a_copy: self._act("copy", c)
+        elif a_open is not None and got == a_open:
             target = c.get("file") or (c.get("files") or [None])[0]
             if target: os.startfile(target if c.get("kind") == "image" else os.path.dirname(target))
-        elif got in (a_pin, a_del):
-            items = clips_load()
-            if got == a_pin:
-                for x in items:
-                    if x["id"] == c["id"]: x["pin"] = not c.get("pin")
-            else:
-                items = [x for x in items if x["id"] != c["id"]]
-                if c.get("file") and not any(x.get("file") == c["file"] for x in items):
-                    try: os.remove(c["file"])
-                    except OSError: pass
-            clips_save(items); self.reload()
+        elif got == a_pin: self._pin(c)
+        elif got == a_del: self._delete(c)
 
 class Annotations(QWidget):
     """Words, arrows, boxes and circles laid over one screen, like notes on a picture. Click-through: everything underneath
@@ -1700,9 +3942,33 @@ class Annotations(QWidget):
         placed.append(rect)
         return rect
 
-    def _arrow(self, p, a, b, col):
-        p.setPen(QPen(QColor(*INK, 150), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(a, b)      # a dark edge so it shows on light pages too
-        p.setPen(QPen(col, 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(a, b)
+    def _node(self, p, it, col):
+        """A diagram box (rounded) or decision (diamond) with its words inside, the font shrunk until they fit."""
+        r = it["rect"]; path = QPainterPath()
+        if it.get("shape") == "diamond":
+            c = r.center(); path.moveTo(c.x(), r.top() - 12); path.lineTo(r.right() + 14, c.y()); path.lineTo(c.x(), r.bottom() + 12); path.lineTo(r.left() - 14, c.y()); path.closeSubpath()
+        else:
+            path.addRoundedRect(r, 16, 16)
+        p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(*INK, 232)); p.drawPath(path)
+        p.setPen(QPen(col, 2.6)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(path)
+        inner = r.adjusted(14, 8, -14, -8) if it.get("shape") != "diamond" else r.adjusted(30, 14, -30, -14)
+        size = 15.0
+        while size > 7.0:
+            f = QFont("Segoe UI"); f.setPointSizeF(size); f.setWeight(QFont.Weight.DemiBold); fm = QFontMetrics(f)
+            box = fm.boundingRect(inner.toRect(), int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), it.get("text", ""))
+            if box.width() <= inner.width() and box.height() <= inner.height(): break
+            size -= 1.0
+        p.setFont(f); p.setPen(QColor(INK_TEXT)); p.drawText(inner, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, it.get("text", ""))
+
+    def _edge_label(self, p, text, at):
+        f = QFont("Segoe UI"); f.setPointSizeF(9.5); f.setWeight(QFont.Weight.Bold); fm = QFontMetrics(f)
+        w = fm.horizontalAdvance(text) + 18; h = fm.height() + 8; r = QRectF(at.x() - w / 2, at.y() - h / 2, w, h)
+        path = QPainterPath(); path.addRoundedRect(r, h / 2, h / 2); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(*INK, 235)); p.drawPath(path)
+        p.setFont(f); p.setPen(QColor(INK_TEXT)); p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _arrow(self, p, a, b, col, w=3.2):
+        p.setPen(QPen(QColor(*INK, 150), w + 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(a, b)      # a dark edge so it shows on light pages too
+        p.setPen(QPen(col, w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(a, b)
         ang = math.atan2(b.y() - a.y(), b.x() - a.x()); L = 22
         head = QPolygonF([b, QPointF(b.x() - L * math.cos(ang - 0.45), b.y() - L * math.sin(ang - 0.45)), QPointF(b.x() - L * math.cos(ang + 0.45), b.y() - L * math.sin(ang + 0.45))])
         p.setPen(QPen(QColor(*INK, 170), 3.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.setBrush(col); p.drawPolygon(head)
@@ -1716,17 +3982,41 @@ class Annotations(QWidget):
             pulse = 0.5 + 0.5 * math.sin(now * 3.0)
             # outlines first, so no label is drawn under a line
             for it in self.items:
-                k = it["kind"]
+                k = it["kind"]; col = it.get("col") or accent; w = it.get("w", 3.0)
                 if k == "box":
-                    r = it["rect"]; p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(*INK, 140), 7)); p.drawRoundedRect(r, 10, 10); p.setPen(QPen(accent, 3)); p.drawRoundedRect(r, 10, 10)
+                    r = it["rect"]; p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(*INK, 140), w + 4)); p.drawRoundedRect(r, 10, 10); p.setPen(QPen(col, w)); p.drawRoundedRect(r, 10, 10)
                     placed.append(r)
                 elif k == "circle":
-                    c, rr = it["at"], it["r"]; p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(*INK, 140), 7)); p.drawEllipse(c, rr, rr); p.setPen(QPen(accent, 3)); p.drawEllipse(c, rr, rr)
+                    c, rr, ry = it["at"], it["r"], it.get("ry", it["r"]); p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(*INK, 140), w + 4)); p.drawEllipse(c, rr, ry); p.setPen(QPen(col, w)); p.drawEllipse(c, rr, ry)
+                elif k == "highlight":
+                    r = it["rect"]; p.setPen(Qt.PenStyle.NoPen); hc = QColor(col); hc.setAlpha(95); p.setBrush(hc); p.drawRoundedRect(r, 6, 6)
+                elif k == "line":
+                    p.setPen(QPen(QColor(*INK, 140), w + 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(it["from"], it["to"])
+                    p.setPen(QPen(col, w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(it["from"], it["to"])
+                elif k in ("star", "check", "x"):
+                    c, rr = it["at"], it["r"]; pts = []
+                    if k == "star":                                            # five points: never the four-point sparkle
+                        pts = [QPointF(c.x() + (rr if j % 2 == 0 else rr * 0.42) * math.sin(j * math.pi / 5), c.y() - (rr if j % 2 == 0 else rr * 0.42) * math.cos(j * math.pi / 5)) for j in range(10)]
+                        fill = QColor(col); fill.setAlpha(70); p.setBrush(fill); p.setPen(QPen(QColor(*INK, 140), w + 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.drawPolygon(QPolygonF(pts))
+                        p.setPen(QPen(col, w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.drawPolygon(QPolygonF(pts))
+                    else:
+                        segs = [[QPointF(c.x() - rr * 0.62, c.y()), QPointF(c.x() - rr * 0.15, c.y() + rr * 0.48), QPointF(c.x() + rr * 0.68, c.y() - rr * 0.55)]] if k == "check" else \
+                               [[QPointF(c.x() - rr * 0.6, c.y() - rr * 0.6), QPointF(c.x() + rr * 0.6, c.y() + rr * 0.6)], [QPointF(c.x() + rr * 0.6, c.y() - rr * 0.6), QPointF(c.x() - rr * 0.6, c.y() + rr * 0.6)]]
+                        p.setBrush(Qt.BrushStyle.NoBrush)
+                        for seg in segs:
+                            p.setPen(QPen(QColor(*INK, 140), w * 2 + 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.drawPolyline(QPolygonF(seg))
+                            p.setPen(QPen(col, w * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.drawPolyline(QPolygonF(seg))
+                elif k == "pulse":
+                    c, rr = it["at"], it["r"]; pc = QColor(col); pc.setAlpha(int(90 + 120 * pulse)); p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.setPen(QPen(pc, 3)); p.drawEllipse(c, rr + 10 * pulse, rr + 10 * pulse)
+                elif k == "node":
+                    self._node(p, it, col)
+                    placed.append(it["rect"])
                 elif k == "label":
                     c = it["at"]; p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(125, 211, 252, int(60 + 60 * pulse))); p.drawEllipse(c, 13, 13)
                     p.setBrush(QColor(*INK)); p.drawEllipse(c, 7.5, 7.5); p.setBrush(accent); p.drawEllipse(c, 5.0, 5.0); placed.append(QRectF(c.x() - 14, c.y() - 14, 28, 28))
                 elif k == "arrow":
-                    self._arrow(p, it["from"], it["to"], accent)
+                    self._arrow(p, it["from"], it["to"], it.get("col") or accent, it.get("w", 3.2))
             if self.title:
                 self._pill(p, self.title, QPointF(self.width() / 2, 10), placed, big=True, prefer=(0, 0))
             for i, it in enumerate(self.items):
@@ -1741,8 +4031,12 @@ class Annotations(QWidget):
                     r = self._pill(p, text, c, placed, n, prefer=side)
                     end = QPointF(max(r.left(), min(r.right(), c.x())), r.top() if r.top() > c.y() else r.bottom())
                     p.setPen(QPen(QColor(*INK, 150), 5.0)); p.drawLine(c, end); p.setPen(QPen(QColor(125, 211, 252, 230), 2.2)); p.drawLine(c, end)        # a leader line from the dot to its words
+                elif k == "arrow" and it.get("edge"):
+                    mid = QPointF((it["from"].x() + it["to"].x()) / 2, (it["from"].y() + it["to"].y()) / 2); self._edge_label(p, text, mid)
                 elif k == "arrow":
                     self._pill(p, text, it["from"], placed, n, prefer=(-0.5, 0.4))
+                elif k == "caption":
+                    self._pill(p, text, it["at"], placed, n, big=True, prefer=(0, 0))
                 elif k == "text":
                     self._pill(p, text, it["at"], placed, n, big=True, prefer=(0.3, 0.3))
         except Exception as ex: log_msg(f"ANNOTATE PAINT ERROR: {ex}")
@@ -1765,6 +4059,7 @@ class Spotlight(QWidget):
         self._frame = None; self.frame_closed = False; self.closer = FrameClose(self._close_frame)      # the outline round a box being dictated into, and its X
         self._box = None                                          # where the card being shown is (a diagram, a solid, a drawing), for its X
         self._zoom = None                                         # a close-up: (where it is on screen, a picture of it, a few words)
+        self._glass = True; self._frost = None                    # frosted glass cards, and the blurred picture of the screen they sit on
         self.hover = QTimer(self); self.hover.setInterval(120); self.hover.timeout.connect(self._hover); self.hover.start()
         self._font = QFont("Segoe UI", 11); self._font.setWeight(QFont.Weight.DemiBold)
         self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
@@ -1773,6 +4068,10 @@ class Spotlight(QWidget):
         if not keep_zoom: self._zoom = None
         if self.geometry() != screen.geometry(): self.setGeometry(screen.geometry())
         fresh = not self.isVisible() or self._closing is not None
+        if not self.isVisible():
+            # A card is about to show: take a frosted picture of the screen first, while none of this layer is in it.
+            self._glass = card_style() == "glass"; card = self._zoom is not None or self._diagram is not None or self._model is not None or self._sketch is not None
+            self._frost = grab_frost(screen) if (self._glass and card) else None
         if fresh: self._t0 = time.monotonic()
         self._closing = None; self._until = time.monotonic() + ttl
         if not self.isVisible(): self.show()
@@ -1785,10 +4084,10 @@ class Spotlight(QWidget):
     def show_zoom(self, screen, rect, pix, label, ttl):
         """A close-up: the part of the screen asked for (a paragraph, a line, a logo), outlined where it is and shown large and sharp in a card."""
         self._zoom = (rect, pix, label); self._items = []; self._diagram = None; self._sketch = None; self._model = None; self._cover = None; self._frame = None
-        self._dim = 0.55; self._begin(screen, ttl, keep_zoom=True)
+        self._dim = self._dim_for(0.55, 0.16); self._begin(screen, ttl, keep_zoom=True)
 
     def show_diagram(self, screen, spec, ttl):
-        self._diagram = spec; self._items = []; self._sketch = None; self._model = None; self._dim = 0.5; self._begin(screen, ttl)
+        self._diagram = spec; self._items = []; self._sketch = None; self._model = None; self._dim = self._dim_for(0.5, 0.12); self._begin(screen, ttl)
 
     def show_wrap(self, screen, rect, label, ttl):
         """The bubble wrapped round a box on screen (the one being dictated into): nothing dimmed, nothing covered."""
@@ -1829,17 +4128,35 @@ class Spotlight(QWidget):
 
     def show_model(self, screen, spec, ttl):
         """A simple solid turning slowly in a bubble: what a box or a cylinder of those sizes looks like, before anything is built."""
-        self._model = spec; self._mesh = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._dim = 0.35; self._begin(screen, ttl)
+        self._model = spec; self._mesh = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._dim = self._dim_for(0.35, 0.1); self._begin(screen, ttl)
 
     def show_sketch(self, screen, shapes, ttl):
         """The drawing bubble: simple shapes on a card, added one at a time by voice."""
         fresh = self._sketch is None
-        self._sketch = shapes; self._items = []; self._diagram = None; self._cover = None; self._model = None; self._dim = 0.3
+        self._sketch = shapes; self._items = []; self._diagram = None; self._cover = None; self._model = None; self._dim = self._dim_for(0.3, 0.08)
         if fresh or not self.isVisible(): self._begin(screen, ttl)
         else: self._until = time.monotonic() + ttl; self._closing = None; self._new_at = time.monotonic(); self.timer.start(16); self.update()
 
     def level(self, v):
         self._lv = max(0.0, min(1.0, float(v)))
+
+    @staticmethod
+    def _dim_for(solid, glass):
+        """How much of the screen a card dims: a lot behind a solid card, just a little behind glass so it still stands out."""
+        return glass if card_style() == "glass" else solid
+
+    def _card(self, p, body, centre, phase, strength=1.1):
+        """The card under a diagram, a drawing, a solid or a close-up: frosted glass over the screen, or the older solid black."""
+        p.setPen(Qt.PenStyle.NoPen)
+        if self._glass:
+            card_shadow(p, body); glass_card(p, body, centre, 150, phase, self._frost, dark=0.66, strength=strength)
+        else:
+            p.setBrush(QColor(*INK, 244)); p.drawPath(body); paint_oil(p, body, centre, 150, phase, dark=1.0, strength=strength)
+
+    def _say(self, p, rect, flags, text):
+        """Words on a card: with a soft shadow on glass, plain on the solid card."""
+        if self._glass: shadow_text(p, rect, flags, text)
+        else: p.drawText(rect, flags, text)
 
     def active(self): return self.isVisible() and self._closing is None
 
@@ -1851,7 +4168,7 @@ class Spotlight(QWidget):
         now = time.monotonic()
         if self._closing is None and now > self._until: self._closing = now
         if self._closing is not None and now - self._closing > self.FADE:
-            self.timer.stop(); self.hide(); self.closer.hide(); self._zoom = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._model = None; self._frame = None; self._closing = None; return
+            self.timer.stop(); self.hide(); self.closer.hide(); self._zoom = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._model = None; self._frame = None; self._closing = None; self._frost = None; return
         self._lvs += (self._lv - self._lvs) * 0.35; self._lv *= 0.86
         settled = self._closing is None and now - self._t0 > 0.6 and self._cover is None and now - self._new_at > 0.4
         self.timer.setInterval(33 if (self._model is not None or (self._frame is not None and self._closing is None and now - self._t0 > 0.4)) else 50 if settled else 16)     # once it has arrived only the oil film keeps moving (a turning solid stays smooth)
@@ -1924,8 +4241,7 @@ class Spotlight(QWidget):
         if spec.get("kind") == "mesh": return self._paint_mesh(p, a, now, spec)
         if getattr(self, "_mesh", None) is None: self._mesh = self._solid(spec)
         cw = ch = 560.0; card = QRectF(W / 2 - cw / 2, H / 2 - ch / 2 - 20, cw, ch + 70); body = QPainterPath(); body.addRoundedRect(card, 44, 44); self._box = QRectF(card)
-        p.setOpacity(a); p.setPen(none); p.setBrush(QColor(*INK, 244)); p.drawPath(body)
-        paint_oil(p, body, card.center(), 150, now * 0.05, dark=1.0, strength=1.1)
+        p.setOpacity(a); self._card(p, body, card.center(), now * 0.05, 1.1)
         ang = now * 0.8; ca, sa = math.cos(ang), math.sin(ang); tilt = math.radians(-62); ct, st = math.cos(tilt), math.sin(tilt); S = 190.0; cx, cy = card.center().x(), card.top() + ch / 2 + 6
         col = spec.get("colour") or [125, 211, 252]; L = (0.35, 0.5, 0.79); drawn = []
         for f in self._mesh:
@@ -1944,9 +4260,9 @@ class Spotlight(QWidget):
             poly = QPolygonF([QPointF(cx + q[0] * S, cy - q[1] * S) for q in pts])
             p.setPen(edge if len(self._mesh) < 60 else none); p.setBrush(QColor(int(col[0] * k), int(col[1] * k), int(col[2] * k))); p.drawPolygon(poly)
         f = QFont("Segoe UI", 13); f.setWeight(QFont.Weight.DemiBold); p.setFont(f); p.setPen(QColor(INK_TEXT)); fm = QFontMetrics(f)
-        p.drawText(QRectF(card.left() + 20, card.bottom() - 96, cw - 40, 36), Qt.AlignmentFlag.AlignCenter, fm.elidedText(str(spec.get("label", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
-        hf = QFont("Segoe UI", 9); p.setFont(hf); p.setPen(QColor("#9FB0C6"))
-        p.drawText(QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), Qt.AlignmentFlag.AlignCenter, QFontMetrics(hf).elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
+        self._say(p, QRectF(card.left() + 20, card.bottom() - 96, cw - 40, 36), Qt.AlignmentFlag.AlignCenter, fm.elidedText(str(spec.get("label", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
+        hf = QFont("Segoe UI", 9); p.setFont(hf); p.setPen(QColor("#B4C2D4" if self._glass else "#9FB0C6"))
+        self._say(p, QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), Qt.AlignmentFlag.AlignCenter, QFontMetrics(hf).elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
         p.setOpacity(1.0)
 
     # ---- a real BREPcode model, turning, in one of its looks
@@ -1959,8 +4275,7 @@ class Spotlight(QWidget):
             self._seed = np.random.default_rng(7).random(n); self._zrel = (self._tris[:, :, 2].mean(1) + 1) / 2 if n else np.zeros(0)
         W, H = float(self.width()), float(self.height()); none = Qt.PenStyle.NoPen
         cw = ch = 600.0; card = QRectF(W / 2 - cw / 2, H / 2 - ch / 2 - 20, cw, ch + 70); body = QPainterPath(); body.addRoundedRect(card, 44, 44); self._box = QRectF(card)
-        p.setOpacity(a); p.setPen(none); p.setBrush(QColor(*INK, 244)); p.drawPath(body)
-        paint_oil(p, body, card.center(), 150, now * 0.05, dark=1.0, strength=1.1)
+        p.setOpacity(a); self._card(p, body, card.center(), now * 0.05, 1.1)
         t = self._tris
         if len(t):
             ang = now * 0.6; ca, sa = math.cos(ang), math.sin(ang); tilt = math.radians(-64); ct, st = math.cos(tilt), math.sin(tilt)
@@ -2002,9 +4317,9 @@ class Spotlight(QWidget):
                     p.setPen(none); p.setBrush(QColor(255, 255, 255, 235)); p.drawEllipse(QPointF(fx, fy), r_, r_)
                     p.setBrush(QColor(255, 255, 255, 70)); p.drawEllipse(QPointF(fx, fy), r_ * 2.6, r_ * 2.6)
         f = QFont("Segoe UI", 13); f.setWeight(QFont.Weight.DemiBold); p.setFont(f); p.setPen(QColor(INK_TEXT)); fm = QFontMetrics(f)
-        p.drawText(QRectF(card.left() + 20, card.bottom() - 96, cw - 40, 36), Qt.AlignmentFlag.AlignCenter, fm.elidedText(str(spec.get("label", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
-        hf = QFont("Segoe UI", 9); p.setFont(hf); p.setPen(QColor("#9FB0C6"))
-        p.drawText(QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), Qt.AlignmentFlag.AlignCenter, QFontMetrics(hf).elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
+        self._say(p, QRectF(card.left() + 20, card.bottom() - 96, cw - 40, 36), Qt.AlignmentFlag.AlignCenter, fm.elidedText(str(spec.get("label", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
+        hf = QFont("Segoe UI", 9); p.setFont(hf); p.setPen(QColor("#B4C2D4" if self._glass else "#9FB0C6"))
+        self._say(p, QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), Qt.AlignmentFlag.AlignCenter, QFontMetrics(hf).elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
         p.setOpacity(1.0)
 
     # ---- the drawing bubble: simple shapes, drawn by voice
@@ -2038,10 +4353,10 @@ class Spotlight(QWidget):
         k = min(1.0, (W - 60.0) / cw, (H - 80.0) / ch); grow = 0.95 + 0.05 * (1 - (1 - min(1.0, (now - self._t0) / 0.3)) ** 3)
         p.setOpacity(a); p.translate(W / 2.0, H / 2.0); p.scale(k * grow, k * grow); p.translate(-cw / 2.0, -ch / 2.0); s = k * grow; self._box = QRectF(W / 2 - cw * s / 2, H / 2 - ch * s / 2, cw * s, ch * s)
         card = QPainterPath(); card.addRoundedRect(QRectF(0, 0, cw, ch), 34, 34)
-        p.setPen(none); p.setBrush(QColor(*INK, 244)); p.drawPath(card); paint_oil(p, card, QPointF(cw / 2, ch / 2), 150, phase, dark=1.0, strength=1.1); pane_glint(p, 30, 28, 16, 55)
+        self._card(p, card, QPointF(cw / 2, ch / 2), phase, 1.1); pane_glint(p, 30, 28, 16, 55)
         lf = QFont("Segoe UI", 11); lf.setWeight(QFont.Weight.DemiBold); lm = QFontMetrics(lf); ox = (cw - cols * cell) / 2.0
         if not shapes:
-            f = QFont("Segoe UI", 15); f.setWeight(QFont.Weight.DemiBold); p.setFont(f); p.setPen(QColor("#9FB0C6")); p.drawText(QRectF(40, 40, cw - 80, ch - 120), Qt.AlignmentFlag.AlignCenter, "An empty page. Say: draw a square.")
+            f = QFont("Segoe UI", 15); f.setWeight(QFont.Weight.DemiBold); p.setFont(f); p.setPen(QColor("#C2CEDC" if self._glass else "#9FB0C6")); self._say(p, QRectF(40, 40, cw - 80, ch - 120), Qt.AlignmentFlag.AlignCenter, "An empty page. Say: draw a square.")
         for i, sh in enumerate(shapes):
             cx, cy = ox + (i % cols + 0.5) * cell, 60.0 + (i // cols) * (cell + 34.0) + cell / 2.0
             pop = 1.0 if i < len(shapes) - 1 else min(1.0, 0.4 + (now - max(self._new_at, self._t0)) / 0.22)      # the newest one pops in
@@ -2049,14 +4364,14 @@ class Spotlight(QWidget):
             kind = str(sh.get("kind", "square")); c = QPointF(cx, cy)
             if kind == "text":
                 f = QFont("Segoe UI", 16); f.setWeight(QFont.Weight.Black); p.setFont(f); p.setPen(col)
-                p.drawText(QRectF(cx - cell / 2 + 8, cy - 60, cell - 16, 120), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, QFontMetrics(f).elidedText(str(sh.get("label", "")), Qt.TextElideMode.ElideRight, int((cell - 16) * 2)))
+                self._say(p, QRectF(cx - cell / 2 + 8, cy - 60, cell - 16, 120), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, QFontMetrics(f).elidedText(str(sh.get("label", "")), Qt.TextElideMode.ElideRight, int((cell - 16) * 2)))
                 continue
             path = self._shape(kind, c, r); fill = QColor(col); fill.setAlpha(70)
             p.setBrush(fill); p.setPen(QPen(col, 4.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)); p.drawPath(path)
             p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QBrush(film_linear(QPointF(cx - r, cy - r), QPointF(cx + r, cy + r), phase + i * 0.13, 150)), 1.4)); p.drawPath(path)
             if sh.get("label"):
-                p.setFont(lf); p.setPen(QColor(INK_TEXT)); p.drawText(QRectF(cx - cell / 2 + 6, cy + cell / 2 - 6, cell - 12, 30), Qt.AlignmentFlag.AlignCenter, lm.elidedText(str(sh["label"]), Qt.TextElideMode.ElideRight, int(cell - 14)))
-        p.setFont(hf); p.setPen(QColor("#8D9BB0")); p.drawText(QRectF(0, ch - hm.height() - 26, cw, hm.height() + 4), Qt.AlignmentFlag.AlignCenter, hint)
+                p.setFont(lf); p.setPen(QColor(INK_TEXT)); self._say(p, QRectF(cx - cell / 2 + 6, cy + cell / 2 - 6, cell - 12, 30), Qt.AlignmentFlag.AlignCenter, lm.elidedText(str(sh["label"]), Qt.TextElideMode.ElideRight, int(cell - 14)))
+        p.setFont(hf); p.setPen(QColor("#AEBBCC" if self._glass else "#8D9BB0")); self._say(p, QRectF(0, ch - hm.height() - 26, cw, hm.height() + 4), Qt.AlignmentFlag.AlignCenter, hint)
         p.resetTransform(); p.setOpacity(1.0)
 
     # ---- the bubble laid over the box being typed into
@@ -2218,12 +4533,11 @@ class Spotlight(QWidget):
         k = max(1.0, min(3.0, (W * 0.84) / max(1.0, src.width()), (H * 0.74 - top) / max(1.0, src.height())))
         grow = 0.92 + 0.08 * (1 - (1 - min(1.0, (now - self._t0) / 0.28)) ** 3); cw, ch = src.width() * k * grow, src.height() * k * grow
         img = QRectF(W / 2 - cw / 2, H / 2 - ch / 2 + top / 2, cw, ch); card = img.adjusted(-22, -22 - top, 22, 22); self._box = QRectF(card)
-        body = QPainterPath(); body.addRoundedRect(card, 26, 26); p.setPen(none); p.setBrush(QColor(*INK, 246)); p.drawPath(body)
-        paint_oil(p, body, card.center(), 150, now * 0.05, dark=1.0, strength=0.9)
+        body = QPainterPath(); body.addRoundedRect(card, 26, 26); self._card(p, body, card.center(), now * 0.05, 0.9)
         p.drawPixmap(img, pix, QRectF(0, 0, pix.width(), pix.height()))
         p.setPen(QPen(QColor(125, 211, 252, 200), 1.6)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawRoundedRect(img.adjusted(-2, -2, 2, 2), 6, 6)
         if label:
-            p.setFont(lf); p.setPen(QColor("#DCEBFA")); p.drawText(QRectF(card.left() + 24, card.top() + 10, card.width() - 90, lm.height() + 4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, lm.elidedText(label, Qt.TextElideMode.ElideRight, int(card.width() - 90)))
+            p.setFont(lf); p.setPen(QColor("#DCEBFA")); self._say(p, QRectF(card.left() + 24, card.top() + 10, card.width() - 90, lm.height() + 4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, lm.elidedText(label, Qt.TextElideMode.ElideRight, int(card.width() - 90)))
 
     def _paint_diagram(self, p, a, now):
         W, H = float(self.width()), float(self.height()); phase = now * 0.05; spec = self._diagram; none = Qt.PenStyle.NoPen
@@ -2236,10 +4550,10 @@ class Spotlight(QWidget):
         grow = 0.94 + 0.06 * (1 - (1 - min(1.0, (now - self._t0) / 0.3)) ** 3)
         p.setOpacity(a); p.translate(W / 2.0, H / 2.0); p.scale(k * grow, k * grow); p.translate(-cw / 2.0, -ch / 2.0); s = k * grow; self._box = QRectF(W / 2 - cw * s / 2, H / 2 - ch * s / 2, cw * s, ch * s)
         card = QPainterPath(); card.addRoundedRect(QRectF(0, 0, cw, ch), 34, 34)
-        p.setPen(none); p.setBrush(QColor(*INK, 244)); p.drawPath(card); paint_oil(p, card, QPointF(cw / 2, ch / 2), 150, phase, dark=1.0, strength=1.1)
+        self._card(p, card, QPointF(cw / 2, ch / 2), phase, 1.1)
         pane_glint(p, 30, 28, 16, 55)
         if title:
-            tr = QRectF(48, 30, cw - 96, tm.height()); p.setFont(tf); p.setPen(QPen(QBrush(pastel_text(tr.topLeft(), tr.topRight())), 1)); p.drawText(tr, Qt.AlignmentFlag.AlignCenter, title)
+            tr = QRectF(48, 30, cw - 96, tm.height()); p.setFont(tf); p.setPen(QPen(QBrush(pastel_text(tr.topLeft(), tr.topRight())), 1)); self._say(p, tr, Qt.AlignmentFlag.AlignCenter, title)
         ox, oy = (cw - dw) / 2.0, 40.0 + th
         at = {i: b.translated(ox, oy) for i, b in boxes.items()}; sf = QFont("Segoe UI", 8); sm = QFontMetrics(sf)
         for s, t, label in spec["links"]:
@@ -2265,30 +4579,32 @@ class Spotlight(QWidget):
         lm, nm = QFontMetrics(lf), QFontMetrics(nf)
         for n in spec["nodes"]:
             b = at[n["id"]]; label, note, _ = sizes[n["id"]]
-            g = QLinearGradient(b.topLeft(), b.bottomLeft()); g.setColorAt(0, QColor(28, 36, 52, 250)); g.setColorAt(1, QColor(12, 16, 24, 252))
+            g = QLinearGradient(b.topLeft(), b.bottomLeft()); al = (196, 212) if self._glass else (250, 252); g.setColorAt(0, QColor(28, 36, 52, al[0])); g.setColorAt(1, QColor(12, 16, 24, al[1]))
             p.setPen(QPen(QBrush(film_linear(b.topLeft(), b.bottomRight(), phase + 0.07 * len(label), 230)), 1.7)); p.setBrush(QBrush(g)); p.drawRoundedRect(b, 14, 14)
             used = len(label) * lm.lineSpacing() + (len(note) * nm.lineSpacing() + 6 if note else 0); y = b.top() + (b.height() - used) / 2.0
-            p.setFont(lf); p.setPen(QColor(INK_TEXT)); p.drawText(QRectF(b.left() + 12, y, b.width() - 24, len(label) * lm.lineSpacing()), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "\n".join(label))
+            p.setFont(lf); p.setPen(QColor(INK_TEXT)); self._say(p, QRectF(b.left() + 12, y, b.width() - 24, len(label) * lm.lineSpacing()), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "\n".join(label))
             if note:
-                p.setFont(nf); p.setPen(QColor("#9FB0C6")); p.drawText(QRectF(b.left() + 12, y + len(label) * lm.lineSpacing() + 6, b.width() - 24, len(note) * nm.lineSpacing()), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "\n".join(note))
-        p.setFont(hf); p.setPen(QColor("#8D9BB0")); p.drawText(QRectF(0, ch - hm.height() - 26, cw, hm.height() + 4), Qt.AlignmentFlag.AlignCenter, hint)
+                p.setFont(nf); p.setPen(QColor("#B4C2D4" if self._glass else "#9FB0C6")); self._say(p, QRectF(b.left() + 12, y + len(label) * lm.lineSpacing() + 6, b.width() - 24, len(note) * nm.lineSpacing()), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "\n".join(note))
+        p.setFont(hf); p.setPen(QColor("#AEBBCC" if self._glass else "#8D9BB0")); self._say(p, QRectF(0, ch - hm.height() - 26, cw, hm.height() + 4), Qt.AlignmentFlag.AlignCenter, hint)
         p.resetTransform(); p.setOpacity(1.0)
 
 class SettingsWindow(QWidget):
     def __init__(self, magnifier):
         super().__init__()
-        self.magnifier = magnifier; self.setWindowTitle(f"{APP_NAME} Settings"); self.setWindowIcon(get_magnifier_icon())
+        self.magnifier = magnifier; self.setWindowTitle(f"{APP_NAME} Settings"); self.setWindowIcon(get_bubbl_icon())
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
 
         root = QVBoxLayout(self); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(10)
 
         # --- Header (logo + title) ---
-        header = QHBoxLayout(); logo = QLabel(); logo.setPixmap(get_magnifier_icon().pixmap(48, 48)); header.addWidget(logo)
+        header = QHBoxLayout(); logo = QLabel(); logo.setPixmap(get_bubbl_icon().pixmap(48, 48)); header.addWidget(logo)
         vbox = QVBoxLayout(); vbox.setSpacing(0)
-        vbox.addWidget(QLabel("<span style='font-size:19px; font-weight:bold; color:#2c3e50;'>OK Zoomer</span>"
-                              "&nbsp;<span style='font-size:12px; font-weight:bold; color:#2980b9; letter-spacing:2px;'>LIVE</span>"))
-        vbox.addWidget(QLabel(f"<span style='color:#7f8c8d;'>{VERSION}</span>"))
-        header.addLayout(vbox); header.addStretch(); root.addLayout(header)
+        vbox.addWidget(QLabel(f"<span style='font-size:19px; font-weight:bold; color:#2c3e50;'>Bubbl</span>"
+                              f"&nbsp;<span style='color:#7f8c8d;'>{BUBBL_VERSION}</span>"))
+        vbox.addWidget(QLabel("<span style='font-size:11px; color:#95a5a6;'>powered by OK Zoomer</span>"))
+        header.addLayout(vbox); header.addStretch()
+        b_about = QPushButton("About"); b_about.setToolTip("What Bubbl is built on"); b_about.clicked.connect(self.show_about)
+        header.addWidget(b_about, 0, Qt.AlignmentFlag.AlignTop); root.addLayout(header)
 
         # --- Tabs ---
         self.tabs = QTabWidget(); root.addWidget(self.tabs, 1)
@@ -2300,6 +4616,9 @@ class SettingsWindow(QWidget):
         for label, sid in [("Circle", SHAPE_CIRCLE), ("Square", SHAPE_SQUARE), ("Rectangle", SHAPE_RECTANGLE)]:
             rb = QRadioButton(label); self.shape_group.addButton(rb, sid); rb.clicked.connect(self.update_shape); hl.addWidget(rb)
         ap.addLayout(hl)
+        self.any_shape = QLineEdit(); self.any_shape.setPlaceholderText("Any shape: heart, star, hexagon, cat, the letter B, an emoji, or SVG path data")
+        self.any_shape.returnPressed.connect(self.update_any_shape); ap.addWidget(self.any_shape)
+        self.any_note = QLabel("Press Enter to use it. Or ask Bubbl: make the lens a heart."); self.any_note.setWordWrap(True); ap.addWidget(self.any_note)
         ap.addWidget(self._hdr("Pointer Style"))
         sl = QHBoxLayout(); self.style_group = QButtonGroup(self)
         for label, sid in [("Normal", STYLE_NORMAL), ("Hidden", STYLE_HIDDEN), ("Laser", STYLE_LASER), ("Crosshair", STYLE_CROSSHAIR)]:
@@ -2321,8 +4640,8 @@ class SettingsWindow(QWidget):
         info.setWordWrap(True); info.setStyleSheet("color:#555;"); cp.addWidget(info)
         cp.addWidget(self._hdr("Capture Mode")); self.cap_group = QButtonGroup(self)
         r1 = QRadioButton("STEALTH  (invisible to recording)"); self.cap_group.addButton(r1, CAP_STEALTH); cp.addWidget(r1)
-        r2 = QRadioButton("PRESENTATION  (snapshot — visible to OBS, freezes video)"); r2.setStyleSheet("font-weight:bold; color:#27ae60;"); self.cap_group.addButton(r2, CAP_PRESENTATION); cp.addWidget(r2)
-        r3 = QRadioButton("LIVE  (smooth — best for video/animation, visible to OBS)"); r3.setStyleSheet("font-weight:bold; color:#2980b9;"); self.cap_group.addButton(r3, CAP_LIVE); cp.addWidget(r3)
+        r2 = QRadioButton("PRESENTATION  (snapshot: visible to OBS, freezes video)"); r2.setStyleSheet("font-weight:bold; color:#27ae60;"); self.cap_group.addButton(r2, CAP_PRESENTATION); cp.addWidget(r2)
+        r3 = QRadioButton("LIVE  (smooth: best for video/animation, visible to OBS)"); r3.setStyleSheet("font-weight:bold; color:#2980b9;"); self.cap_group.addButton(r3, CAP_LIVE); cp.addWidget(r3)
         r1.clicked.connect(self.update_capture); r2.clicked.connect(self.update_capture); r3.clicked.connect(self.update_capture)
         cp.addStretch()
 
@@ -2378,6 +4697,19 @@ class SettingsWindow(QWidget):
 
         self.setMinimumSize(360, 420); self._restore_geometry(); self.refresh_ui()
 
+    def show_about(self):
+        box = QMessageBox(self); box.setWindowTitle("About Bubbl"); box.setIconPixmap(get_bubbl_icon().pixmap(64, 64))
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(f"<b>Bubbl {BUBBL_VERSION}</b><br>A voice steerer for Windows by RandoTechNerd.")
+        box.setInformativeText(
+            "Bubbl's lens is built on <b>OK Zoomer</b>, the open-source screen magnifier and pointer "
+            f"(OK Zoomer {VERSION}). Its lens tools come along as a bonus: shapes, zoom, pointer styles, "
+            "presentation and stealth capture. Explore them in these tabs.<br><br>"
+            f"<a href='{OKZ_REPO}'>OK Zoomer on GitHub</a><br>"
+            "<a href='https://github.com/RandoTechNerd/Bubbl'>Bubbl on GitHub</a>")
+        for l in box.findChildren(QLabel): l.setOpenExternalLinks(True)
+        box.setStandardButtons(QMessageBox.StandardButton.Close); box.exec()
+
     def _tab(self, title):
         """Create a scrollable tab and return its content layout (so it works at any window size)."""
         content = QWidget(); lay = QVBoxLayout(content); lay.setContentsMargins(14, 14, 14, 14); lay.setSpacing(8)
@@ -2411,7 +4743,10 @@ class SettingsWindow(QWidget):
     def closeEvent(self, e): self._save_geometry(); super().closeEvent(e)
     def refresh_ui(self):
         self.alt_cb.setChecked(VK_ALT in self.magnifier.activation_keys); self.shift_cb.setChecked(VK_SHIFT in self.magnifier.activation_keys); self.mid_cb.setChecked(VK_MBUTTON in self.magnifier.activation_keys)
-        if self.shape_group.button(self.magnifier.shape): self.shape_group.button(self.magnifier.shape).setChecked(True)
+        custom = bool(getattr(self.magnifier, "lens_shape", "")); self.shape_group.setExclusive(not custom)
+        for b in self.shape_group.buttons(): b.setChecked(False) if custom else None
+        if not custom and self.shape_group.button(self.magnifier.shape): self.shape_group.button(self.magnifier.shape).setChecked(True)
+        if custom and not self.any_shape.hasFocus(): s_ = self.magnifier.lens_shape; self.any_shape.setText(s_[5:] if s_.startswith("text:") else s_ if len(s_) < 60 else "(a drawn shape)")
         if self.style_group.button(self.magnifier.pointer_style): self.style_group.button(self.magnifier.pointer_style).setChecked(True)
         if self.cap_group.button(self.magnifier.capture_mode): self.cap_group.button(self.magnifier.capture_mode).setChecked(True)
         self.zoom_s.setValue(int(self.magnifier.zoom * 10)); self.radius_s.setValue(self.magnifier.radius)
@@ -2435,7 +4770,20 @@ class SettingsWindow(QWidget):
         # One-click return to pure auto-detect: no manual offsets, no zoom trim.
         self.magnifier.pull_x = 0; self.magnifier.pull_y = 0; self.magnifier.dpi_trim = 1.0
         self.magnifier.save_settings(); self.refresh_ui()
-    def update_shape(self, v): self.magnifier.shape = self.shape_group.checkedId(); self.magnifier.save_settings(); self.magnifier.update_window_size()
+    def update_shape(self, v): self.magnifier.lens_shape = ""; self.magnifier.shape = self.shape_group.checkedId(); self.magnifier.save_settings(); self.magnifier.update_window_size(); self.refresh_ui()
+    def update_any_shape(self):
+        """Typed in the Any shape box: a named shape, a letter, a word, an emoji, or SVG path data."""
+        t = self.any_shape.text().strip()
+        if not t: self.magnifier.set_lens_shape("circle"); return
+        spec = t if re.match(r"^(?:svg|text|star|polygon):", t) else ("svg:" + t if re.match(r"^\s*[Mm][\s\d.,-]", t) else "")
+        if not spec:
+            try:
+                ff = os.path.join(os.path.dirname(os.path.abspath(__file__)), "freefall")
+                if os.path.isdir(ff) and ff not in sys.path: sys.path.append(ff)
+                import lensshape; spec = lensshape.resolve(t) or ("text:" + t[:24])
+            except Exception: spec = "text:" + t[:24]
+        ok, now = self.magnifier.set_lens_shape(spec)
+        self.any_note.setText("Lens shape set." if ok else "I couldn't draw that one. Try a shape name, a letter, an emoji, or SVG path data.")
     def update_style(self, v): self.magnifier.pointer_style = self.style_group.checkedId(); self.magnifier.save_settings(); self.magnifier.force_cursor_update()
     def update_zoom(self, v): self.magnifier.zoom = v / 10.0; self.magnifier.save_settings()
     def update_radius(self, v): self.magnifier.radius = v; self.magnifier.update_window_size(); self.magnifier.save_settings()
@@ -2455,6 +4803,9 @@ class Magnifier(QWidget):
             self.load_settings(); self._cache = None
             self._ai = None; self._ai_shown = False; self._ai_live = False; self._ai_pos = [0.0, 0.0]; self._ai_zoom = 1.1
             self._ai_scale = 1.0; self._ai_cap_above = False; self._remote = None; self.water = WaterOverlay(); self.spot = Spotlight(); self.board = StickyBoard(); self.shelf = ClipShelf(self); self.annot = Annotations(); self.home = HomeBubble(self); self.panel = BubblePanel(self)
+            self.picture = PicturePanel(self); self.answer_window = AnswerWindow(self); self.video = VideoPanel(self); self.help = HelpPopup(self)                                                          # Make a picture (Gemini), by voice or typed
+            self.answer = AnswerCard(self); self.gaze_target = GazeMark("target"); self.gaze_dot = GazeMark("dot")     # quick answers, and the eye-tracking marks
+            self.timers = TimerBoard(self)                                                      # kitchen timers, shown big
             self._tray_frames = None; self._tray_i = -1; self.tray_timer = QTimer(self); self.tray_timer.timeout.connect(self._tray_tick); self.tray_timer.start(170)
             self._ai_bud = None; self._ai_glass = False; self._ai_size = 0.0; self._ai_zc = 1.1; self._ai_cur = (15.0, 15.0); self._ai_last = 0.0; self._ai_frames = 0; self._ai_t0 = 0.0
             
@@ -2471,10 +4822,46 @@ class Magnifier(QWidget):
             log_msg(f"{VERSION} Started.")
         except Exception as e: log_msg(f"INIT ERROR: {e}\n{traceback.format_exc()}")
 
+    # ---- the lens outline: the classic circle, square and rectangle, or any shape at all
+    def _lens_spec(self):
+        return getattr(self, "lens_shape", "") or {SHAPE_SQUARE: "square", SHAPE_RECTANGLE: "rectangle"}.get(self.shape, "circle")
+
+    def _lens_rw(self):
+        spec = self._lens_spec()
+        if spec in ("circle", "square"): return float(self.radius)
+        if spec == "rectangle": return self.radius * 1.5
+        got = lens_unit_path(spec); return self.radius * (got[1] if got else 1.0)
+
+    def _lens_kind(self):
+        """What the native glass is clipped to: True = circle, False = rectangle, or the spec of any other shape."""
+        spec = self._lens_spec(); return True if spec == "circle" else False if spec in ("square", "rectangle") else spec
+
+    def _lens_outline(self, center, rw, rh):
+        spec = self._lens_spec(); path = QPainterPath()
+        if spec == "circle": path.addEllipse(center, rw, rh)
+        elif spec in ("square", "rectangle"): path.addRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2)
+        else: path = lens_path(spec, center, rw, rh)
+        return path
+
+    def set_lens_shape(self, spec):
+        """Any shape, from Bubbl or the Lens settings. Returns (ok, the spec in use)."""
+        spec = str(spec or "").strip()[:12000]
+        if spec in ("", "circle", "square", "rectangle"):
+            self.lens_shape = ""; self.shape = {"square": SHAPE_SQUARE, "rectangle": SHAPE_RECTANGLE}.get(spec, SHAPE_CIRCLE)
+        else:
+            if lens_unit_path(spec) is None: return False, self._lens_spec()
+            self.lens_shape = spec
+        self.save_settings(); self.update_window_size()
+        if self._ai_shown and self._ai is not None and self._ai_live: self.live._last_circle = None       # the glass picks up the new outline next frame
+        try: self.settings_window.refresh_ui()
+        except Exception: pass
+        return True, self._lens_spec()
+
     def load_settings(self):
         self.zoom = float(self.settings_manager.value("zoom", 2.0)); self.radius = int(self.settings_manager.value("radius", 150))
         self.border_color = QColor(self.settings_manager.value("color", "#00FF00"))
         self.pointer_style = int(self.settings_manager.value("pointer_style", STYLE_NORMAL)); self.shape = int(self.settings_manager.value("shape", SHAPE_CIRCLE))
+        self.lens_shape = str(self.settings_manager.value("lens_shape", "") or "")       # any other shape (a spec, see lens_unit_path); "" = the radio buttons' shape
         self.capture_mode = int(self.settings_manager.value("capture_mode", CAP_PRESENTATION))
         # QSettings stores negatives as unsigned DWORDs on Windows; restore the sign and clamp to the slider range.
         def _signed(key):
@@ -2492,7 +4879,7 @@ class Magnifier(QWidget):
 
     def save_settings(self):
         self.settings_manager.setValue("zoom", self.zoom); self.settings_manager.setValue("radius", self.radius); self.settings_manager.setValue("color", self.border_color.name(QColor.NameFormat.HexArgb))
-        self.settings_manager.setValue("pointer_style", self.pointer_style); self.settings_manager.setValue("shape", self.shape); self.settings_manager.setValue("activation_keys", self.activation_keys)
+        self.settings_manager.setValue("pointer_style", self.pointer_style); self.settings_manager.setValue("shape", self.shape); self.settings_manager.setValue("lens_shape", getattr(self, "lens_shape", "")); self.settings_manager.setValue("activation_keys", self.activation_keys)
         self.settings_manager.setValue("capture_mode", self.capture_mode); self.settings_manager.setValue("pull_x", self.pull_x); self.settings_manager.setValue("pull_y", self.pull_y); self.settings_manager.setValue("dpi_trim", self.dpi_trim); self.settings_manager.setValue("live_fps", self.live_fps)
         self.settings_manager.setValue("remote_enabled", "true" if self.remote_enabled else "false")
 
@@ -2501,7 +4888,7 @@ class Magnifier(QWidget):
         if self.spotlight_enabled: 
             u32 = ctypes.windll.user32; self.setGeometry(u32.GetSystemMetrics(76), u32.GetSystemMetrics(77), u32.GetSystemMetrics(78), u32.GetSystemMetrics(79))
         else:
-            w, h = int(self.radius * 2 + 100), int(self.radius * 2 + 100); w = int(w * 1.5) if self.shape == SHAPE_RECTANGLE else w; self.setFixedSize(w, h)
+            w, h = int(self.radius * 2 + 100), int(self.radius * 2 + 100); w = int(self._lens_rw() * 2 + 100); self.setFixedSize(w, h)
         self.setWindowOpacity(1.0)
 
     def apply_timer_rate(self):
@@ -2680,9 +5067,52 @@ class Magnifier(QWidget):
             scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
             self.spot.show_diagram(scr, {"title": str(msg.get("title", ""))[:70], "nodes": nodes, "links": links}, max(2.0, min(300.0, float(msg.get("ttl", 60))))); self.home.raise_()
             return {"ok": True}
+        if cmd == "timer":
+            # Timers, shown big. Bubbl keeps the time, rings and speaks; this only shows them. end is a time.time() moment.
+            op = str(msg.get("op", "start")); tid = str(msg.get("id", "") or "")[:40]
+            num = lambda k: float(msg[k]) if isinstance(msg.get(k), (int, float)) else None
+            if op == "list": return {"ok": True, "dismissed": self.timers.take_dismissed()}
+            if op == "size":
+                if str(msg.get("size", "")) not in TIMER_SIZES: return {"ok": False, "reason": "size is normal, big or huge"}
+                self.timers.set_size(str(msg["size"])); return {"ok": True}
+            if op == "cancel":
+                if msg.get("all"): self.timers.cancel()
+                else: self.timers.cancel(tid)
+                return {"ok": True}
+            if not tid: return {"ok": False, "reason": "timer needs an id"}
+            if op == "done": self.timers.finish(tid); return {"ok": True}
+            if op == "start" or (op == "update" and tid not in self.timers.cards and num("paused_left") is None):
+                end = num("end")
+                if end is None: return {"ok": False, "reason": "timer start needs end"}
+                total = num("total"); self.timers.start(tid, end, total if total else max(1.0, end - time.time()), str(msg.get("label", "") or "")[:60]); return {"ok": True}
+            if op == "update": self.timers.update(tid, num("end"), num("total"), num("paused_left")); return {"ok": True}
+            return {"ok": False, "reason": "timer op is start, update, done, cancel, size or list"}
+        if cmd == "answer":
+            # A quick answer on frosted glass beside the bubble. Nothing is dimmed; it fades out after ttl seconds.
+            if msg.get("clear"): self.answer.clear(); return {"ok": True}
+            title = str(msg.get("title", "") or "")[:160]; text = str(msg.get("text", "") or "")[:3000]
+            if not (title.strip() or text.strip()): return {"ok": False, "reason": "answer needs a title or text"}
+            try: ttl = max(3.0, min(600.0, float(msg.get("ttl", 30) or 30)))
+            except (TypeError, ValueError): ttl = 30.0
+            self.answer.show_answer(title, text, str(msg.get("source", "") or "")[:60], str(msg.get("url", "") or "")[:600], str(msg.get("image", "") or "")[:500], ttl)
+            return {"ok": True}
+        if cmd == "gaze":
+            # Eye tracking: a calibration target ("target"), the live gaze marker ("dot"), or neither ("clear"). x, y are raw pixels.
+            op = str(msg.get("op", "dot"))
+            if op == "clear" or msg.get("clear"): self.gaze_target.clear(); self.gaze_dot.clear(); return {"ok": True}
+            try: x, y = float(msg["x"]), float(msg["y"])
+            except (KeyError, TypeError, ValueError): return {"ok": False, "reason": "gaze needs x and y"}
+            scr = self._screen_for_phys(x, y); g = scr.geometry(); d = scr.devicePixelRatio(); pt = QPointF(g.x() + (x - g.x()) / d, g.y() + (y - g.y()) / d)
+            if op == "target":
+                try: n, of = int(msg.get("n", 0) or 0), int(msg.get("of", 0) or 0)
+                except (TypeError, ValueError): n, of = 0, 0
+                self.gaze_target.target(pt, n, of, str(msg.get("text", "") or "")[:80]); return {"ok": True}
+            if op == "dot": self.gaze_dot.dot(pt); return {"ok": True}
+            return {"ok": False, "reason": "gaze op is target, dot or clear"}
         if cmd == "clips":
             op = str(msg.get("op", "show"))
-            if op == "hide": self.shelf.hide()
+            if op == "keyboard": self.shelf.open_keyboard(); return {"ok": True, "clips": len(self.shelf.items)}
+            if op == "hide": self.shelf.close_shelf()
             elif op == "refresh": self.shelf.reload()
             else: self.shelf.show_shelf()
             return {"ok": True, "clips": len(self.shelf.items)}
@@ -2706,17 +5136,70 @@ class Magnifier(QWidget):
             items = []
             for i in raw:
                 k = str(i.get("kind", "label")); text = str(i.get("text", ""))[:200]; n = int(i.get("n", 0) or 0)
+                c = i.get("color"); extra = {"col": QColor(*[max(0, min(255, int(v))) for v in c[:3]]) if isinstance(c, list) and len(c) >= 3 else None,
+                                             "w": max(1.0, min(14.0, float(i.get("width", 3.0) or 3.0)))}
                 try:
-                    if k == "box": l, t, r, b = [float(v) for v in i["rect"]]; items.append({"kind": "box", "rect": QRectF(L(l, t), L(r, b)), "text": text, "n": n})
-                    elif k == "arrow": items.append({"kind": "arrow", "from": L(*i["from"][:2]), "to": L(*i["to"][:2]), "text": text, "n": n})
-                    elif k == "circle": items.append({"kind": "circle", "at": L(i["x"], i["y"]), "r": float(i.get("r", 40)) / d, "text": text, "n": n})
-                    elif k in ("label", "text"): items.append({"kind": k, "at": L(i["x"], i["y"]), "text": text, "n": n})
+                    if k in ("box", "highlight", "node"): l, t, r, b = [float(v) for v in i["rect"]]; items.append({"kind": k, "rect": QRectF(L(l, t), L(r, b)), "text": text, "n": n, "shape": str(i.get("shape", "round")), **extra})
+                    elif k in ("arrow", "line"): items.append({"kind": k, "from": L(*i["from"][:2]), "to": L(*i["to"][:2]), "text": text, "n": n, "edge": bool(i.get("edge")), **extra})
+                    elif k in ("circle", "star", "check", "x", "pulse"): items.append({"kind": k, "at": L(i["x"], i["y"]), "r": float(i.get("r", 40)) / d, "ry": float(i.get("ry", i.get("r", 40))) / d, "text": text, "n": n, **extra})
+                    elif k in ("label", "text", "caption"): items.append({"kind": k, "at": L(i["x"], i["y"]), "text": text, "n": n, **extra})
                 except (KeyError, TypeError, ValueError, IndexError): continue
-            self.annot.show_items(scr, items, str(msg.get("title", ""))[:80], max(2.0, min(600.0, float(msg.get("ttl", 45))))); self.home.raise_()
+            self.annot.show_items(scr, items, str(msg.get("title", ""))[:80], max(2.0, min(86400.0, float(msg.get("ttl", 45))))); self.home.raise_()
             return {"ok": True, "shown": len(items)}
+        if cmd == "tag":
+            self.home.show_tag(str(msg.get("text", "") or ""), msg.get("ttl", 7)); return {"ok": True}
+        if cmd == "help":
+            # The What I can do window: "open" (optionally searching), "step" (the Try it tour's progress), "done".
+            op = str(msg.get("op", "open"))
+            if op == "step": self.help.set_step(int(msg.get("n", 0) or 0), int(msg.get("total", 0) or 0), str(msg.get("text", ""))[:200])
+            elif op == "done": self.help.tour_done()
+            else: self.help.open_popup(str(msg.get("query", "") or "")[:80])
+            return {"ok": True}
+        if cmd == "read":
+            # Read-along: the asked-for sentence filling in as it is heard (see freefall/readalong.py), or clear.
+            self.home.show_read(msg if not msg.get("clear") else None); return {"ok": True}
+        if cmd == "media":
+            # A made picture or video in the bubble itself: op show (kind picture|video), busy (being made), clear.
+            op = str(msg.get("op", "show")); kind = str(msg.get("kind", "picture")); path = str(msg.get("path", "") or "")
+            if op == "show" and not os.path.exists(path): return {"ok": False, "reason": "no such file"}
+            ok = self.home.show_media("clear" if op == "clear" else "busy" if op == "busy" else kind, path, str(msg.get("prompt", "") or "")[:600], str(msg.get("note", "") or "")[:200])
+            return {"ok": bool(ok)}
+        if cmd == "video":
+            # The video window: "busy" while Google makes it, "show" a finished MP4, "error" why not.
+            op = str(msg.get("op", "show")); prompt = str(msg.get("prompt", "") or "")[:600]; note = str(msg.get("note", "") or "")[:400]
+            if op == "busy": self.video.busy(prompt, note)
+            elif op == "error": self.video.error(prompt, note)
+            else:
+                path = str(msg.get("path", "") or "")
+                if not os.path.exists(path): return {"ok": False, "reason": "no such video"}
+                self.video.show_video(path, prompt)
+            return {"ok": True}
+        if cmd == "window":
+            # A result in a window of its own (the "window" output kind).
+            title = str(msg.get("title", "") or "")[:160]; text = str(msg.get("text", "") or "")[:20000]
+            if not (title.strip() or text.strip()): return {"ok": False, "reason": "window needs a title or text"}
+            self.answer_window.show_window(title, text, str(msg.get("source", "") or "")[:80], str(msg.get("url", "") or "")[:600], str(msg.get("image", "") or "")[:500])
+            return {"ok": True}
+        if cmd == "lens_shape":
+            # Any outline for the lens: a spec (circle, heart, star:7, polygon:6, text:B, svg:<path data>). Returns the spec in use.
+            if "shape" not in msg: return {"ok": True, "shape": self._lens_spec()}
+            ok, now = self.set_lens_shape(str(msg.get("shape") or "circle"))
+            return {"ok": ok, "shape": now} if ok else {"ok": False, "reason": "could not draw that shape", "shape": now}
+        if cmd == "picture":
+            # The Make a picture window. "show": a finished picture; "busy": being made now; "error": why not; "open"/"pick": ready to type.
+            op = str(msg.get("op", "show")); path = str(msg.get("path", "") or ""); prompt = str(msg.get("prompt", "") or "")[:600]
+            note = str(msg.get("note", "") or "")[:400]; ref = str(msg.get("ref", "") or "")
+            self.picture.open_panel(prompt, "" if op in ("show", "busy", "error") else note, ref if ref else (None if op in ("open", "pick") else ""), activate=op in ("open", "pick"))
+            if op == "busy": self.picture.busy(prompt)
+            elif op == "error": self.picture.show_error(note or "I couldn't make that picture.")
+            elif op == "show":
+                if not os.path.exists(path): return {"ok": False, "reason": "no such picture"}
+                self.picture.show_result(path, prompt, note)
+            elif op == "pick": QTimer.singleShot(200, self.picture._from_file)
+            return {"ok": True}
         if cmd == "panel":
             if msg.get("close"): self.panel.hide()
-            else: self.panel.open(str(msg.get("page", "settings")))
+            else: self.panel.open(str(msg.get("page", "settings")), msg.get("section"))
             return {"ok": True}
         if cmd == "focus":
             if self._is_active: return {"ok": False, "reason": "user is zooming"}   # the person always wins
@@ -2745,8 +5228,7 @@ class Magnifier(QWidget):
         return QGuiApplication.primaryScreen()
 
     def _ai_lens(self):
-        rw = self.radius * 1.5 if self.shape == SHAPE_RECTANGLE else float(self.radius)
-        return rw, float(self.radius)
+        return self._lens_rw(), float(self.radius)
 
     def _ai_end(self):
         self._ai = None
@@ -2825,7 +5307,7 @@ class Magnifier(QWidget):
             # The glass only exists once the bubble starts to open. A tiny pointer bubble is just painted skin:
             # the glass would cut a hole in the home bubble it is leaving, and skipping it keeps travel at full frame rate.
             glass = sz > 0.1
-            if glass: self.live.update(hx, hy, dw, dh, hz, circle=(self.shape == SHAPE_CIRCLE), clip=(hw - int(4 * scale), hh - int(4 * scale)))
+            if glass: self.live.update(hx, hy, dw, dh, hz, circle=self._lens_kind(), clip=(hw - int(4 * scale), hh - int(4 * scale)))
             else: time.sleep(0.004)
             if glass != self._ai_glass:
                 self._ai_glass = glass
@@ -2844,7 +5326,9 @@ class Magnifier(QWidget):
         center = QPointF(self.width() / 2.0, self.height() / 2.0); rw, rh = self._ai_cur; sz = self._ai_size; color = a["color"]; nobrush = Qt.BrushStyle.NoBrush
         now = time.monotonic(); phase = now * 0.05; openness = max(0.0, min(1.0, (sz - 0.55) / 0.45))   # 0 while a bubble, 1 when fully a lens
         path = QPainterPath()
-        if self.shape == SHAPE_CIRCLE: path.addEllipse(center, rw, rh)
+        kind = self._lens_kind()
+        if kind is True or (isinstance(kind, str) and sz < 0.5): path.addEllipse(center, rw, rh)            # any shape travels as a round bubble and opens into its outline
+        elif isinstance(kind, str): path = self._lens_outline(center, rw, rh)
         else: path.addRoundedRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2, min(rw, rh) * (1 - sz) * 0.9 + 2, min(rw, rh) * (1 - sz) * 0.9 + 2)
         if a["rect"] and openness > 0:
             # Translucent marker on the target, drawn where the magnified control appears.
@@ -2932,7 +5416,7 @@ class Magnifier(QWidget):
                 if k3 and not self._last_3: self.border_color = QColor("#000000"); changed = True
                 self._last_3 = k3
                 k4 = is_key_pressed(VK_4) or is_key_pressed(VK_NUM4)
-                if k4 and not self._last_4: self.shape = (self.shape + 1) % 3; changed = True; self.update_window_size()
+                if k4 and not self._last_4: self.shape = (self.shape + 1) % 3 if not self.lens_shape else SHAPE_CIRCLE; self.lens_shape = ""; changed = True; self.update_window_size()
                 self._last_4 = k4
                 k8 = is_key_pressed(VK_8) or is_key_pressed(VK_NUM8)
                 if k8 and not self._last_8: self.spotlight_enabled = not self.spotlight_enabled; changed = True; self.update_window_size()
@@ -2950,15 +5434,15 @@ class Magnifier(QWidget):
                 cx, cy = self.live.cursor_phys()
                 scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
                 scale = scr.devicePixelRatio() if scr else 1.0
-                rw = self.radius * 1.5 if self.shape == SHAPE_RECTANGLE else self.radius
-                self.live.update(cx, cy, int(rw * 2 * scale), int(self.radius * 2 * scale), self.zoom, circle=(self.shape == SHAPE_CIRCLE))
+                rw = self._lens_rw()
+                self.live.update(cx, cy, int(rw * 2 * scale), int(self.radius * 2 * scale), self.zoom, circle=self._lens_kind())
                 # Just move the transparent overlay each frame; only repaint it when its look changed.
                 pos = QCursor.pos(); self.move(int(pos.x() - self.width() / 2.0), int(pos.y() - self.height() / 2.0))
                 if changed: self.update()
                 return
 
             pos = QCursor.pos(); self.move(int(pos.x() - self.width() / 2.0), int(pos.y() - self.height() / 2.0))
-            rw = int(self.radius * 1.5) if self.shape == SHAPE_RECTANGLE else self.radius
+            rw = int(self._lens_rw())
             ocw, och = int((rw * 2) / self.zoom), int((self.radius * 2) / self.zoom)   # logical capture region
             gx, gy = pos.x() - (ocw / 2.0), pos.y() - (och / 2.0)                       # logical top-left (global coords)
             self._frac = (0.0, 0.0, 1.0, 1.0); self.pix = None
@@ -3007,10 +5491,8 @@ class Magnifier(QWidget):
                 # paint just the colored border ring + pointer marker over a fully transparent center.
                 p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
                 center = QPointF(self.width()/2.0, self.height()/2.0)
-                rw = self.radius * 1.5 if self.shape == SHAPE_RECTANGLE else float(self.radius); rh = float(self.radius)
-                path = QPainterPath()
-                if self.shape == SHAPE_CIRCLE: path.addEllipse(center, rw, rh)
-                else: path.addRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2)
+                rw = self._lens_rw(); rh = float(self.radius)
+                path = self._lens_outline(center, rw, rh)
                 paint_oil(p, path, center, min(rw, rh), time.monotonic() * 0.05, dark=0.0); oil_glare(p, center.x(), center.y(), rw, rh, lens=1.0)   # the lens is a bubble
                 if self.border_color.alpha() != 0: p.setPen(QPen(self.border_color, 5)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(path)
                 if self.pointer_style == STYLE_LASER: p.setBrush(QBrush(QColor(255, 0, 0, 200))); p.setPen(QPen(QColor(255, 255, 255, 150), 2)); p.drawEllipse(center, 5, 5); p.setPen(QPen(QColor(255, 0, 0, 100), 10)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawEllipse(center, 8, 8)
@@ -3018,9 +5500,7 @@ class Magnifier(QWidget):
                 return
             if self.pix is None: return
             p = QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-            center = QPointF(self.width()/2.0, self.height()/2.0); rw, rh = float(self.radius), float(self.radius); rw = rw * 1.5 if self.shape == SHAPE_RECTANGLE else rw; path = QPainterPath()
-            if self.shape == SHAPE_CIRCLE: path.addEllipse(center, rw, rh)
-            else: path.addRect(center.x() - rw, center.y() - rh, rw * 2, rh * 2)
+            center = QPointF(self.width()/2.0, self.height()/2.0); rw, rh = self._lens_rw(), float(self.radius); path = self._lens_outline(center, rw, rh)
             if self.spotlight_enabled: p.fillRect(self.rect(), QColor(0, 0, 0, 180)); p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear); p.drawPath(path); p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
             p.setClipPath(path); p.fillRect(self.rect(), QColor(0, 0, 0, 255))
             fx, fy, fw, fh = self._frac; lx, ly, lw, lh = center.x() - rw, center.y() - rh, rw * 2, rh * 2
@@ -3033,7 +5513,7 @@ class Magnifier(QWidget):
 
 def main():
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"): QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-    set_dpi_aware(); restore_cursors(); app = QApplication(sys.argv); app.setWindowIcon(get_magnifier_icon())
+    set_dpi_aware(); restore_cursors(); app = QApplication(sys.argv); app.setWindowIcon(get_bubbl_icon())
     if "--make-icon" in sys.argv:   # render the bubble logo to a PNG (used by the installer build)
         bubble_pixmap(512, 1.3).save(sys.argv[sys.argv.index("--make-icon") + 1], "PNG"); return
     # Single-instance guard: if create() fails, another copy is already running -> exit

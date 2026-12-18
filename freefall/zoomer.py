@@ -179,3 +179,122 @@ def ensure_running():
         if ping():
             return True
     return False
+
+
+SHOWN = {"last": None, "window_until": 0.0}     # the last thing shown (for "open that in a window"), and a window asked for
+
+
+def want_window(seconds=90.0):
+    """The next answer goes into a window of its own ("show the weather in a separate window")."""
+    import time
+    SHOWN["window_until"] = time.monotonic() + seconds
+
+
+def window(title, text, source="", url="", image=""):
+    """A result in a window of its own, which the person can move, keep, copy from and close."""
+    SHOWN["window_until"] = 0.0
+    return _send({"cmd": "window", "title": str(title)[:160], "text": str(text)[:20000], "source": str(source)[:80], "url": str(url)[:400], "image": str(image or "")[:400]}, timeout=1.0)
+
+
+def window_last():
+    """Open the last thing Bubbl showed in a window. Returns what it opened ("answer", "picture") or ''."""
+    last = SHOWN["last"]
+    if not last:
+        return ""
+    if last[0] == "video":
+        video("show", last[1].get("path", ""), prompt=last[1].get("prompt", ""))
+    elif last[0] == "picture":
+        picture("show", last[1].get("path", ""), prompt=last[1].get("prompt", ""), note=last[1].get("note", ""))
+    else:
+        window(**last[1])
+    return last[0]
+
+
+def answer(title, text, source="", url="", image="", ttl=30):
+    """A quick answer in a glass card by the bubble: a title, a few sentences, a picture if there is one, where it came from.
+    Right after "... in a separate window", it goes to a window instead."""
+    import time
+    SHOWN["last"] = ("answer", {"title": str(title), "text": str(text), "source": str(source), "url": str(url), "image": str(image or "")})
+    if SHOWN["window_until"] > time.monotonic():
+        return window(title, text, source, url, image)
+    return _send({"cmd": "answer", "title": str(title)[:80], "text": str(text)[:900], "source": str(source)[:80], "url": str(url)[:400],
+                  "image": str(image or "")[:400], "ttl": float(ttl)}, timeout=1.0)
+
+
+def answer_clear():
+    return _send({"cmd": "answer", "clear": True})
+
+
+def picture(op="show", path="", prompt="", note="", ref=""):
+    """The Make a picture window: op "show" (a finished picture, with save, copy and open), "open" (empty, to type into),
+    "pick" (open it and ask for a file), "busy" (making one now), "error" (note says why)."""
+    if op == "show" and path:
+        SHOWN["last"] = ("picture", {"path": str(path), "prompt": str(prompt), "note": str(note)}); SHOWN["window_until"] = 0.0
+    return _send({"cmd": "picture", "op": op, "path": str(path)[:500], "prompt": str(prompt)[:600], "note": str(note)[:400], "ref": str(ref)[:500]}, timeout=1.0)
+
+
+def gaze(op, x=None, y=None, n=0, of=0, text=""):
+    """Eye-tracking marks: op "target" (a calibration dot at raw pixels x, y), "dot" (where the eyes are), "clear"."""
+    msg = {"cmd": "gaze", "op": op}
+    if x is not None:
+        msg.update({"x": int(x), "y": int(y)})
+    if n:
+        msg.update({"n": int(n), "of": int(of)})
+    if text:
+        msg["text"] = str(text)[:80]
+    return _send(msg)
+
+
+def in_window():
+    """Was a window asked for ("... in a new window")? Then a made picture or video opens in its window, not in the bubble."""
+    import time
+    return SHOWN["window_until"] > time.monotonic()
+
+
+def media(op="show", kind="picture", path="", prompt="", note=""):
+    """A made picture or video shown INSIDE the bubble (the default): op "show" (kind picture|video), "busy" (being made:
+    note says what, the bubble counts the seconds), "clear". Icons under it: save, copy, open in a window, use as reference, close."""
+    if op == "show" and path:
+        SHOWN["last"] = (kind, {"path": str(path), "prompt": str(prompt), "note": str(note)}); SHOWN["window_until"] = 0.0
+    return _send({"cmd": "media", "op": op, "kind": kind, "path": str(path)[:500], "prompt": str(prompt)[:600], "note": str(note)[:200]}, timeout=1.0)
+
+
+def video(op="show", path="", prompt="", note=""):
+    """The video window: op "show" (a finished MP4: play, save, open folder), "busy" (being made; note says how long so far), "error"."""
+    if op == "show" and path:
+        SHOWN["last"] = ("video", {"path": str(path), "prompt": str(prompt)}); SHOWN["window_until"] = 0.0
+    return _send({"cmd": "video", "op": op, "path": str(path)[:500], "prompt": str(prompt)[:600], "note": str(note)[:400]}, timeout=1.0)
+
+
+def lens_shape(spec=None):
+    """Give the lens any outline: circle, square, rectangle, heart, star:7, polygon:6, text:B, svg:<path data>. None asks what it is now."""
+    msg = {"cmd": "lens_shape"}
+    if spec is not None:
+        msg["shape"] = str(spec)[:12000]
+    return _send(msg, timeout=1.5)
+
+
+def readalong(target=None, heard="", final=False, title="Say this:", listening=False, clear=False, mic="", skip=False, free=False):
+    """A sentence Bubbl asked for, filling in word by word in the bubble as it is heard, with what was actually heard under
+    it (live, wrong words and all). final=True: the finished result and a short verdict. clear=True takes it away.
+    mic: which microphone it is listening on, shown under the title. skip: a Skip setup button on the card.
+    free=True: no sentence asked for; the card shows the words as they are heard (an answer in the person's own words).
+    Returns the alignment (see readalong.align), or None when cleared."""
+    if not clear and free:
+        words = [[w, "said"] for w in str(heard or "").split()][-40:] or [["...", "todo"]]
+        _send({"cmd": "read", "title": str(title)[:60], "words": words, "heard": [], "final": bool(final), "note": "", "listening": bool(listening),
+               "mic": str(mic or "")[:80], "skip": bool(skip), "free": True}, timeout=0.5)
+        return None
+    if clear or not target:
+        _send({"cmd": "read", "clear": True}); return None
+    import readalong as ra
+    r = ra.align(target, heard, final)
+    _send({"cmd": "read", "title": str(title)[:60], "words": r["words"][:60], "heard": r["heard"][:60], "final": bool(final),
+           "note": ra.verdict(r) if final else "", "listening": bool(listening), "mic": str(mic or "")[:80], "skip": bool(skip)}, timeout=0.5)
+    return r
+
+
+
+def tag(text, ttl=7.0):
+    """A small quiet tag under the bubble, like "1,240 tokens, about 0.4 cents"."""
+    return _send({"cmd": "tag", "text": str(text)[:80], "ttl": float(ttl)}, timeout=0.3)

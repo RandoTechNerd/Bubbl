@@ -1,0 +1,42 @@
+# Which kind of output (outputs.py). Run: route_check.py tests\output_checks.txt
+# overlay: marks on the screen
+draw an arrow on that button => (marks: arrow at that button)
+put a red circle around the total => (marks: circle at the total)
+highlight the save button => (marks: highlight save button)
+show me where the export button is => (marks: show me export button)
+put a label on the chart saying sales are up => (output: marks on the screen, as: label chart, saying sales are up)
+# image: a made picture
+make me a picture of a red fox in the snow => (make a picture
+generate a logo for a coffee shop => (make a picture
+# window: a window of its own
+open that in a window => (output: a window, with the last thing shown)
+pop it out => (output: a window, with the last thing shown)
+make a picture of a lighthouse in a new window => (output: a window, for: make a picture of a lighthouse
+make a picture of a lighthouse in a new window => (make a picture
+# answer: ordinary replies and commands are not rerouted
+what time is it in Tokyo => !output:
+click save => !output:
+open a new chrome window => !output: a window
+close this window => !output: a window
+make the lens a heart => (lens shape: heart)
+draw a circle => !output:
+compare jev and clef on draw a sunset over the ocean => (compare decision models on: draw a sunset over the ocean)
+compare the decision models => (compare decision models on:
+# spoken compares, as speech writes them (Jev misheard as Jeff, Jev's, chef; Clef as cleff, Cliff)
+compare Jev and Clef. Can you draw a sunset => (compare decision models on: draw a sunset)
+compare Jev and Clef. Can you draw a sunset => !make a picture
+compare jeff and clef on draw a sunset => (compare decision models on: draw a sunset)
+compare Jev's and Cliff, make me a picture of a fox => (compare decision models on: make me a picture of a fox)
+compare Jev's and Cliff, make me a picture of a fox => !(make a picture
+Hey Bubbl, compare chef and cleff. Could you animate that? => (compare decision models on: animate that)
+Hey Bubbl, compare chef and cleff. Could you animate that? => !(make a video
+Jev versus Clef: draw an arrow on that button => (compare decision models on: draw an arrow on that button)
+jeff vs clef flash, open that in a window => (compare decision models on: open that in a window)
+which model is better for highlight the save button => (compare decision models on: highlight the save button)
+test the models on make a video of waves => (compare decision models on: make a video of waves)
+which model are you using => !compare decision models
+compare these two documents => !compare decision models
+test the microphone => !compare decision models
+show me where I'm looking => !output:
+highlight the second paragraph => !output:
+highlight this paragraph, copy it, switch to Word and paste it => !output:

@@ -1,0 +1,33 @@
+# Pictures, separate service keys and Simple replies (2026-12-17 night). Run: route_check.py tests\images_checks.txt
+make me a picture of a red fox in the snow => (make a picture
+generate an image of a lighthouse at dusk => (make a picture
+create a logo for a coffee shop => (make a picture
+draw a circle => !make a picture
+draw a picture of my screen => !make a picture
+make me a phone stand => !make a picture
+use the key I copied for pictures => (images key from the clipboard)
+can you make pictures => !(make a picture
+simple replies on => (simple replies on)
+keep it short => (simple replies on)
+turn off simple replies => (simple replies off)
+give me full answers again => (simple replies off)
+use the key I copied for turbo => (turbo key from the clipboard)
+use the key I copied for jev => (JEV mode: key
+# My clips working like the Windows clipboard
+make my clips work like the regular clipboard => (keep every copy: on)
+sync my clips with the windows clipboard => (keep every copy: on)
+keep everything I copy => (keep every copy: on)
+stop keeping what I copy => (keep every copy: off)
+# Pictures from a reference: the screen, the webcam, a file (2026-12-17 night)
+make a picture from my screen as a watercolour painting => (make a picture from the screen
+turn my screen into a comic book page => (make a picture from the screen
+make an image based on what's on my screen in pixel art style => (make a picture from the screen
+use my webcam to make me an astronaut => (make a picture from the camera
+make a picture of me as a pirate using the webcam => (make a picture from the camera
+create a cartoon version of me with my camera => (make a picture from the camera
+make a picture from the picture I copied as an oil painting => (make a picture from the file
+turn this file into a poster => (make a picture from the file
+make a picture of a camera on a desk => (make a picture: make a picture of a camera
+take a picture with my webcam => !make a picture
+open the picture maker => (open the picture maker)
+make me a picture => (open the picture maker)

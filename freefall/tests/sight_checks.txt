@@ -1,0 +1,19 @@
+# Seeing (2026-12-17 night): tagging things and following the eyes. Run: route_check.py tests\sight_checks.txt
+what can my camera see => (tag what the camera sees)
+tag the things on my webcam => (tag what the camera sees)
+label the objects on my screen => (tag things on screen)
+keep tagging => (tag things on screen, live)
+stop tagging => (tagging off)
+follow my eyes => (eye following: lens)
+let the lens follow my eyes => (eye following: lens)
+show me where I'm looking => (eye following: dot)
+calibrate my eyes for following => (eye following: calibrate)
+stop following my eyes => (eye following off)
+# eye scrolling keeps its own words
+turn on eye scrolling => (eye scrolling on)
+follow my eyes to scroll => (eye scrolling on)
+stop eye scrolling => (eye scrolling off)
+# the old face labels still work
+label the people on my webcam => label faces
+# pointing at a control by name (was crashing before 2026-12-17)
+point to the address bar => !went wrong

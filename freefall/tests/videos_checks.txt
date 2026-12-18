@@ -1,0 +1,12 @@
+# Videos (Gemini Omni Flash). Run: route_check.py tests\videos_checks.txt
+make a video of a fox running through snow => (make a video: 8 s, 16:9, 720p)
+make me a 5 second vertical video of waves => (make a video: 5 s, 9:16, 720p)
+animate that => (make a video from the last
+turn my screen into a video => (make a video from the screen
+make a clip from my webcam of me waving => (make a video from the camera
+create an animation of a bouncing ball => (make a video
+can you make videos => (can it make videos)
+make a picture of a fox => !make a video
+make the video bigger => !make a video
+play the video => !make a video
+make a picture of a lighthouse in a new window => !make a video
