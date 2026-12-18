@@ -339,12 +339,15 @@ class Listener(threading.Thread):
                 if self.ptt_vk is not None:
                     loud, end_after = self._held(), 1
                 else:
-                    loud, end_after = rms > max(self.gate, floor * 3.5), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
+                    thr = max(self.gate, floor * 3.5)
+                    loud, end_after = rms > (thr * 0.65 if talking else thr), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
+                    # Once someone is talking, their quieter syllables still count (65% of the gate): his own requests from across the
+                    # room peaked at 0.016 with the gate at 0.0105, and fell apart into pieces. Starting still takes the full gate.
                     if not talking:
                         floor = floor * 0.97 + rms * 0.03; self.floor = floor
                 if not talking:
                     pre = (pre + [frame])[-10:]
-                    voiced = voiced + 1 if loud else 0
+                    voiced = voiced + 1 if (loud or (self.ptt_vk is None and rms > thr * 0.8)) else 0     # a voice just under the gate still starts, after three frames in a row
                     if voiced >= (1 if self.ptt_vk is not None else 3):
                         talking, buf, quiet = True, list(pre), 0
                         self.talking = True; began = time.monotonic() - 0.09; spoke = began
