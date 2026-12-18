@@ -263,6 +263,8 @@ class RoutesMixin:
             print(f"\n> {command}")
             down, up, to1, to2, word, phrase = m.groups()
             word = (word or "").lower(); phrase = (phrase or "").lower()
+            if self.args.dry_run:
+                print("   (brightness: dry run, the screen is left as it is)"); return      # practice mode never changes the real screen
             if to1 or to2:
                 level = ff.brightness(set_to=int(to1 or to2))
             elif word in ("max", "maximum", "full", "high") or "full" in phrase or "max" in phrase:

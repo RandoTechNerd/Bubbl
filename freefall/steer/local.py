@@ -288,6 +288,8 @@ class LocalMixin:
                 warn = " Bluetooth earbuds, mice and keyboards will disconnect."
             else:
                 warn = ""
+            if self.args.dry_run:
+                return True                                    # practice mode: never the real radios
             if not self.confirm(f"About to turn {name} {'on' if on else 'off'}.{warn}"):
                 say("Okay, I left it as it is.", "heard"); return True
             out = sysctl.set_radio(kind, on); now = sysctl.radios().get(kind, "")

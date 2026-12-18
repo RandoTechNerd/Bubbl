@@ -86,6 +86,8 @@ class WindowsMixin:
     def open_url(self, url):
         """Send a page to the browser and make sure the browser ends up in front, where it can be seen."""
         import webbrowser
+        if self.args.dry_run:
+            print(f"   (would open {url[:80]} in the browser: dry run)"); return None      # practice mode never opens a page
         before = dict(screen.list_windows())
         webbrowser.open(url)
         threading.Thread(target=ff.remember_site, args=(url,), daemon=True).start()
