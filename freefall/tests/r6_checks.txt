@@ -48,7 +48,7 @@
 [Untitled - Notepad] unmute the microphone => (microphone: unmute)
 # --- 81-90 productivity
 [Untitled - Notepad] open my inbox => inbox
-[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] write a new email => (email:
+[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] write a new email => (email
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] reply to this => reply
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] send it => (send the email: asks first
 [Untitled - Notepad] join the call => (call: join

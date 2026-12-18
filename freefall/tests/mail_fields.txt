@@ -1,6 +1,6 @@
 # Round 2 (2026-12-18): filling out an email by rules, no AI. Fields focused by name; Send only after a yes.
-[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] new email => (email: to (nobody yet)
-[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] compose an email to randotechnerd at gmail dot com => (email: to randotechnerd at gmail dot com
+[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] new email => to (nobody yet)
+[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] compose an email to randotechnerd at gmail dot com => : to randotechnerd at gmail dot com
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] write a new email to random tech nerd at gmail about lunch => | lunch |
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] to randotechnerd at gmail dot com => (email to: randotechnerd@gmail.com)
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] Type randotechnerd at gmail dot com => type 'randotechnerd@gmail.com'

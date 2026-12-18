@@ -1,0 +1,5 @@
+# Recipients from the person's own addresses (made-up fixture: run_all.py seeds sam.tester@example.com with
+# jamie.rivera@example.com and pat.lee@example.com). Run through run_all.py, or with those settings.
+[Inbox - sam.tester@example.com - Gmail - Google Chrome] put jamie rivera in the to field => (email to: jamie.rivera@example.com)
+[Inbox - sam.tester@example.com - Gmail - Google Chrome] put pat lee in the to field => (email to: pat.lee@example.com)
+[Inbox - sam.tester@example.com - Gmail - Google Chrome] send it to sam tester at example dot com => (email to: sam.tester@example.com)

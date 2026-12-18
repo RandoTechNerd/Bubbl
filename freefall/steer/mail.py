@@ -31,7 +31,7 @@ class MailMixin:
             hwnd = next((h for h, t in screen.list_windows() if mine(t)), None)
             if not hwnd and acct and any("gmail" in t.lower() for h, t in screen.list_windows()):
                 if self.args.dry_run:
-                    print(f"\n> {command}   (email in {acct}: to {to or '(nobody yet)'})"); return True
+                    print(f"\n> {command}   (email in {acct}: to {to or '(nobody yet)'} | {subject[:40] if subject else '(no subject)'} | {body[:50] if body else '(no words yet)'})"); return True
                 hwnd = self.open_url(f"https://mail.google.com/mail/?authuser={acct}#inbox")       # the right account, in a new tab
                 for _ in range(40):
                     time.sleep(0.3)
@@ -82,6 +82,11 @@ class MailMixin:
     def mail_known(self):
         st = ff.load_settings()
         known = [a for a in [str(st.get("gmail_account") or "")] + list(st.get("mail_recipients", []))[-30:] if "@" in a]
+        try:                                             # the account a mail window shows in its own title ("Inbox - name@gmail.com - Gmail")
+            import re
+            known += re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", screen.window_title(self.window()) or "")
+        except Exception:
+            pass
         return list(dict.fromkeys(a.lower() for a in known))
 
     def mail_fields(self, p, command, hwnd, title):

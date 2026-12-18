@@ -19,7 +19,18 @@ for name in dir(zoomer):
 screen.activate = lambda *a, **k: True
 freefall.window_words = lambda hwnd: []        # routing only: no screen reading (the stubbed subprocess above breaks the OCR's async machinery)
 os.startfile = lambda p, *a: done.append(f"open {p}"); webbrowser.open = lambda u, *a, **k: done.append(f"browser {u}")
-subprocess.Popen = lambda cmd, *a, **k: (done.append(f"run {str(cmd)[:40]}"), types.SimpleNamespace(pid=0, poll=lambda: 0, wait=lambda *a, **k: 0))[1]
+class _NotRun:
+    """What a program that is not run looks like: nothing out, done at once (subprocess.run uses it as a context manager)."""
+    pid, returncode, args, stdout, stderr = 0, 0, [], None, None
+    def __init__(self, cmd): self.args = cmd
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def poll(self): return 0
+    def wait(self, *a, **k): return 0
+    def communicate(self, *a, **k): return ("", "")
+    def kill(self): pass
+    terminate = kill
+subprocess.Popen = lambda cmd, *a, **k: (done.append(f"run {str(cmd)[:40]}"), _NotRun(cmd))[1]
 st = freefall.Steerer(argparse.Namespace(window=None, dry_run=True, yes=False, quiet=True, no_llm=True, model=None, model_given=False, brain_url=None, brain_model=None, brain_key_env=None,
                                          record=False, dev=False, ptt=False, no_open=False, vision=False), None, None)
 asked = []; st.confirm = lambda what: (asked.append(what), False)[1]
