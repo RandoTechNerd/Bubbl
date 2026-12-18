@@ -3,10 +3,10 @@ import sys
 import os
 import re
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QPushButton, QColorDialog, QFrame, QCheckBox,
-    QRadioButton, QButtonGroup, QScrollArea, QTabWidget, QLineEdit, QMessageBox)
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QPushButton, QFrame, QCheckBox, QRadioButton,
+    QButtonGroup, QScrollArea, QTabWidget, QLineEdit, QMessageBox)
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QGuiApplication
+from PyQt6.QtGui import QGuiApplication
 from mag.base import (
     APP_NAME, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, FF_MODELS, OKZ_REPO, REMOTE_PORT,
     SHAPE_CIRCLE, SHAPE_RECTANGLE, SHAPE_SQUARE, STYLE_CROSSHAIR, STYLE_HIDDEN, STYLE_LASER, STYLE_NORMAL,
@@ -118,7 +118,7 @@ class SettingsWindow(QWidget):
             ff.addStretch(); self.load_freefall()
 
         # --- Footer buttons ---
-        self.apply_btn = QPushButton("Save & Close"); self.apply_btn.clicked.connect(self.hide); self.apply_btn.setStyleSheet("background-color:#2c3e50; color:white; font-weight:bold; padding:9px;"); root.addWidget(self.apply_btn)
+        self.apply_btn = QPushButton("Save && Close"); self.apply_btn.clicked.connect(self.hide); self.apply_btn.setStyleSheet("background-color:#2c3e50; color:white; font-weight:bold; padding:9px;"); root.addWidget(self.apply_btn)
         self.restart_btn = QPushButton("♻ Restart App"); self.restart_btn.setStyleSheet("background-color:#e67e22; color:white; font-weight:bold; padding:6px;"); self.restart_btn.clicked.connect(self.magnifier.restart_app); root.addWidget(self.restart_btn)
 
         self.setMinimumSize(360, 420); self._restore_geometry(); self.refresh_ui()
@@ -213,6 +213,3 @@ class SettingsWindow(QWidget):
     def update_style(self, v): self.magnifier.pointer_style = self.style_group.checkedId(); self.magnifier.save_settings(); self.magnifier.force_cursor_update()
     def update_zoom(self, v): self.magnifier.zoom = v / 10.0; self.magnifier.save_settings()
     def update_radius(self, v): self.magnifier.radius = v; self.magnifier.update_window_size(); self.magnifier.save_settings()
-    def pick_color(self):
-        c = QColorDialog.getColor(self.magnifier.border_color, self, "Pick Color"); [self.magnifier.__setattr__('border_color', c), self.magnifier.save_settings(), self.refresh_ui()] if c.isValid() else None
-    def set_clear_color(self): self.magnifier.border_color = QColor(0,0,0,0) if self.clear_btn.isChecked() else QColor("#00FF00"); self.magnifier.save_settings(); self.refresh_ui()
