@@ -525,11 +525,11 @@ def annotate_cmd(st, plain, command, model_ask=None):
         st.acted = True; st.say("Done. Say clear the labels to take it off.", "happy"); return True
     hwnd = st.window() or screen.foreground_window()
     m = OUR_ANN_POINT.match(plain)
-    if m and hwnd and not re.match(r"^(?:people|faces|everyone)\b", m.group("what"), re.I):
+    if m and hwnd and not re.match(r"^(?:people|faces|everyone)\b|^(?:the |all the )?(?:things|objects|stuff|items|everything)\b", m.group("what"), re.I):
         import brain
         els = screen.read(hwnd)
-        el = brain.match(m.group("what"), els) if els else None
-        if el:
+        el, score, _ = brain.match(m.group("what"), els) if els else (None, 0.0, 0.0)     # (element, how well, the runner-up): a weak guess is not pointed at
+        if el and score >= 0.5:
             l, t, r, b = el["rect"]; cx, cy = (l + r) // 2, (t + b) // 2
             why = (m.group("why") or el.get("name") or m.group("what")).strip(" .")
             fx, fy = (cx - 220 if cx > 500 else cx + 220), (cy + 150 if cy < 500 else cy - 150)
