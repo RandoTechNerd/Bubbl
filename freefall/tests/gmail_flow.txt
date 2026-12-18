@@ -8,7 +8,7 @@
 [Document1 - Word] take what I wrote and email it from Gmail => into a new Gmail message
 [Untitled - Notepad] cut all of this => (cut everything in
 [Untitled - Notepad] cut everything => (cut everything in
-[Inbox - Gmail - Google Chrome] paste it into a new email => (paste into a new Gmail message)
+[Inbox - Gmail - Google Chrome] paste it into a new email => (paste the clipboard into a new Gmail message)
 send an email => !into a new Gmail message
 [Untitled - Notepad] copy this => !(copy everything
 [Untitled - Notepad] cut that => !(cut everything

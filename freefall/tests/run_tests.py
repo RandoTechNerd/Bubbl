@@ -449,6 +449,31 @@ def unit():
     unit_talk()
     unit_recording()
     unit_features()
+    unit_textmove()
+
+
+def unit_textmove():
+    """Moving words between apps (textmove.py): what a request means, and how paragraphs are found."""
+    import textmove as tm
+    P = tm.parse
+    check("text moves: cut all into Gmail, copy into Word, move what I wrote into a new Notepad",
+          P("cut all of this and paste it into Gmail") == {"verb": "cut", "what": "all", "para": None, "target": "gmail", "new": False}
+          and P("copy everything into Word")["verb"] == "copy" and P("copy everything into Word")["target"] == "word"
+          and P("move what I wrote into a new Notepad")["new"] is True)
+    check("text moves: paragraphs by number, word, last and second to last",
+          P("copy the second paragraph")["para"] == 2 and P("grab paragraph 3 and paste it into Claude")["para"] == 3
+          and P("cut the last paragraph")["para"] == -1 and P("cut the second to last paragraph")["para"] == -2 and P("copy paragraph four")["para"] == 4)
+    check("text moves: summaries, with or without a place to put them",
+          P("summarize this")["verb"] == "summary" and P("summarize this page and paste it into Gmail")["target"] == "gmail"
+          and P("give me a summary of the third paragraph")["para"] == 3)
+    check("text moves: ordinary copy, window moves, clips and sending are left alone",
+          all(P(t) is None for t in ("copy this", "cut that", "move this window to the left", "move it to my other monitor", "copy this to my clips",
+                                      "send it", "paste clip 2", "paste it here", "take a screenshot", "copy clip 3", "send an email")))
+    text = "First idea here.\n\nSecond one, longer.\n\nThird."
+    blocks = tm.paragraphs(text)
+    check("text moves: paragraphs split on blank lines, or on lines when there are none, and picked from either end",
+          blocks == ["First idea here.", "Second one, longer.", "Third."] and tm.paragraphs("a\r\nb\r\nc") == ["a", "b", "c"]
+          and tm.pick(blocks, 2) == ("Second one, longer.", 2) and tm.pick(blocks, -1) == ("Third.", 3) and tm.pick(blocks, -2)[1] == 2 and tm.pick(blocks, 9) == (None, None))
 
 
 def unit_features():

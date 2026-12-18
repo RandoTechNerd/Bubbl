@@ -34,6 +34,7 @@ import selfedit
 import zoomer
 import extras
 import clips
+import textmove
 import brepbubble
 
 # Written by the bubble menu (double-click the bubble). Shared with OK Zoomer.
@@ -189,15 +190,6 @@ OUR_EMAIL = re.compile(r"^(?:(?:compose|write|send|start|draft|create|make|open)
                        r"(?: (?:to|for) (?P<to>.+?)| (?P<to2>(?!to |for |and |that |saying |say )\S.*?))??"
                        r"(?:[\s,]+(?:and |that |which )?(?:just )?(?:say(?:s|ing)?|tell(?:s|ing)? (?:him|her|them)(?: that)?|with the message|ask(?:s|ing)? (?:him|her|them)?)[\s,:]+(?P<body>.+))?$", re.I)
 MAIL_WINDOWS = re.compile(r"gmail|outlook|\bmail\b|proton|yahoo mail|thunderbird", re.I)
-# "Cut all of this and paste it into Gmail": the words written (or dictated) in Notepad or Word move into a new Gmail
-# message, with no AI. A copy is kept in My clips first, so nothing is lost if Gmail is slow. It stops before sending.
-_ALLTXT = (r"(?: (?:all|everything)(?: (?:of )?(?:this|that|it|the text|my (?:text|note|notes|writing|words)))?(?: (?:text|note|notes|words|writing))?"
-           r"| the whole (?:thing|note|document|page|text)| (?:the|this|my) (?:text|note|notes|words|writing|document)| what i (?:just )?(?:wrote|said|typed|dictated))?")
-OUR_TO_MAIL = re.compile(r"^(?:select (?:all|everything)(?: of (?:it|this))?[, ]+(?:and )?(?:then )?)?(?P<verb>cut|copy|move|take|grab|transfer|put|send)(?: it| that| this)?" + _ALLTXT +
-                         r"(?: (?:out|over))?(?:[, ]+(?:and )?(?:then )?(?:paste|put|drop|stick|move|place|send|e-?mail)(?: it| that| them| this| all)?)?"
-                         r"(?: (?:into|in|to|onto|over to|from|in to))? (?:an? )?(?:new |blank |fresh )?(?:gmail|g-mail|e-?mail|mail)(?: (?:message|draft|in gmail|from gmail|on gmail))?$", re.I)
-OUR_CUT_ALL = re.compile(r"^(?:select (?:all|everything)[, ]+(?:and )?)?(?P<verb>cut|copy)" + _ALLTXT[:-1] + r"(?: out)?$", re.I)     # the words to cut are required here
-OUR_PASTE_MAIL = re.compile(r"^(?:paste|put|drop)(?: it| that| this| them)?(?: (?:in|into|in to))? (?:an? )?new (?:gmail|g-mail|e-?mail|mail|message|draft)(?: in gmail)?$", re.I)
 OUR_SENDIT = re.compile(r"^(?:send it|send that|send the (?:e-?mail|message|mail)|go ahead and send(?: it)?|hit send|press send)$", re.I)
 
 
@@ -2124,86 +2116,6 @@ class Steerer:
         self.say(("Ready to review" + (f", to {to}" if to else "") + ". Say send it when you are happy with it.") if (to or body) else "A new message is open.", "happy")
         return True
 
-    def text_to_mail(self, plain, command):
-        """"Cut all of this and paste it into Gmail": everything in the window you are in moves into a new Gmail message.
-        "Cut all of this" on its own cuts it (and keeps it in My clips); "paste it into a new email" pastes what was cut."""
-        p = plain.strip(" .!?")
-        m_to, m_cut, m_paste = OUR_TO_MAIL.match(p), OUR_CUT_ALL.match(p), OUR_PASTE_MAIL.match(p)
-        if m_to and m_to.group("verb").lower() not in ("cut", "copy") and not re.search(r"\b(?:all|everything|whole|what i|text|notes?|writing|words|document)\b", p, re.I):
-            m_to = None                                       # "send an email" starts a new email; it does not move this window's words
-        if not (m_to or m_cut or m_paste):
-            return False
-        verb = ((m_to or m_cut).group("verb").lower() if (m_to or m_cut) else "")
-        cut = verb not in ("copy",)                           # move, take, send... all mean the words leave this window
-        src = self.window(); src_title = screen.window_title(src) if src else ""
-        if m_paste:
-            print(f"\n> {command}   (paste into a new Gmail message)")
-        elif m_to:
-            print(f"\n> {command}   ({'cut' if cut else 'copy'} everything in {src_title[:40]!r} into a new Gmail message)")
-        else:
-            print(f"\n> {command}   ({'cut' if cut else 'copy'} everything in {src_title[:40]!r})")
-        if self.dictating is not None:
-            self.end_dictation("")                           # the words being dictated are finished
-        if self.args.dry_run:
-            return True
-        text = None
-        if m_to or m_cut:
-            if not src or (m_to and MAIL_WINDOWS.search(src_title)):
-                self.say("Click into the window with the words first, then say it again.", "sad"); return True
-            screen.activate(src); time.sleep(0.25)
-            before = hands.clip_snapshot(); start = clips.seq(); clips.quiet_until = time.time() + 4
-            hands.press("ctrl+a"); time.sleep(0.15); hands.press("ctrl+x" if cut else "ctrl+c")
-            for _ in range(24):
-                time.sleep(0.05)
-                if clips.seq() != start: break
-            time.sleep(0.1); text = hands._clip_text()
-            if not (text or "").strip():
-                hands.clip_restore(before)
-                self.say("There were no words there to move.", "sad"); return True
-            try:
-                clips.add_text(text, re.split(r"\s+[-|]\s+", src_title)[-1][:40] or "Text")      # a safety copy in My clips
-            except Exception:
-                pass
-            self.acted = True
-            if m_cut:
-                n = len(text.split())
-                self.say(f"{'Cut' if cut else 'Copied'} {n} word{'s' if n != 1 else ''}. They're on the clipboard and in your clips.", "happy"); return True
-        if text is None:
-            text = hands._clip_text() or ""
-            if not text.strip():
-                self.say("There's nothing on the clipboard to paste. Say: cut all of this, in the window with the words.", "sad"); return True
-        # a new Gmail message: the Gmail window if one is in front somewhere, else open Gmail with a new message started
-        hwnd = next((h for h, t in screen.list_windows() if re.search(r"\bgmail\b", t, re.I)), None)
-        if hwnd:
-            screen.activate(hwnd); self.forced = hwnd; time.sleep(0.5)
-        else:
-            zoomer.bubble("Opening Gmail", "working", ttl=15)
-            hwnd = self.open_url("https://mail.google.com/mail/u/0/#inbox?compose=new")
-            for _ in range(40):                               # Gmail takes a few seconds to come up
-                hwnd = next((h for h, t in screen.list_windows() if re.search(r"\bgmail\b", t, re.I)), None) or hwnd
-                if hwnd and re.search(r"\bgmail\b", screen.window_title(hwnd), re.I): break
-                time.sleep(0.3)
-            if not hwnd:
-                self.say("Gmail didn't open. Your words are safe in your clips: say paste the last clip, in a new message.", "sad"); return True
-            self.forced = hwnd
-        box, els = self.mail_part(hwnd, ("message body", "message", "page 1 content"), ("edit", "document"), wait=6.0)
-        if box is None:                                       # no message being written: start one
-            start, els = self.mail_part(hwnd, ("compose", "new mail", "new email", "new message"), ("button", "splitbutton", "menuitem", "link"), wait=4.0)
-            if start is None:
-                self.say("I can't find Gmail's Compose button. Your words are in your clips: say paste the last clip.", "sad"); return True
-            out = self.execute({"do": "click", "id": start["id"], "risky": False}, els)
-            if out.startswith(("cancelled", "failed")): return True
-            box, els = self.mail_part(hwnd, ("message body", "message", "page 1 content"), ("edit", "document"), wait=6.0)
-            if box is None:
-                self.say("The new message did not open. Your words are in your clips.", "sad"); return True
-        l, t, r, b = box["rect"]; hands.glide_to((l + r) // 2, t + min(60, (b - t) // 2), 0.15); hands.click(); time.sleep(0.3)
-        zoomer.bubble("Pasting your words into the email", "working", ttl=10)
-        if not hands.paste_text(text):
-            self.say("The clipboard was busy. Your words are in your clips: say paste the last clip.", "sad"); return True
-        self.acted = True; n = len(text.split())
-        self.say(f"Moved {n} word{'s' if n != 1 else ''} into a new Gmail message. Add who it's to, then say send it when you're happy with it.", "happy")
-        return True
-
     def brep_reply(self, out, done):
         """Say how a BREPcode request went, in one line."""
         if "error" in out:
@@ -3897,7 +3809,7 @@ class Steerer:
         plain = re.sub(r"\b(and|then),? (?:let'?s|can you|could you|will you|please|i want you to) ", r"\1 ", plain, flags=re.I)
         plain = re.sub(r"\s+so (?:that )?(?:i|we|you) (?:can|could|may|might|don'?t|won'?t) .*$", "", plain, flags=re.I) if re.match(r"^(?:scroll|zoom|go|move|open|close|maximi[sz]e|minimi[sz]e|make|put|snap)\b", plain, re.I) else plain
         # Sticky notes, window spots, screen notes and arrows, Visio, and BREPcode models in a bubble
-        if self.text_to_mail(plain, command):
+        if textmove.handle(self, plain, command):        # cut / copy / summarize, and paste into Gmail or any app
             return
         if clips.handle(self, plain, command, save_settings=save_settings):
             return

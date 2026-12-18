@@ -1,0 +1,29 @@
+# Moving words between apps (textmove.py, 2026-12-17). No AI except summaries. Nothing is ever sent.
+[Untitled - Notepad] cut all of this and paste it into Word => (cut everything in 'Untitled - Notepad' into word)
+[Untitled - Notepad] copy everything into Word => (copy everything in
+[Untitled - Notepad] move what I wrote into a new Notepad => (cut everything in 'Untitled - Notepad' into notepad)
+[Document1 - Word] copy all of this and paste it into Claude => into claude)
+[Document1 - Word] copy the second paragraph => (copy paragraph 2 in
+[Document1 - Word] cut the last paragraph => (cut the last paragraph in
+[Untitled - Notepad] grab paragraph 3 and paste it into Claude => (copy paragraph 3 in 'Untitled - Notepad' into claude)
+[Untitled - Notepad] copy the first paragraph and paste it into Gmail => (copy paragraph 1 in 'Untitled - Notepad' into a new Gmail message)
+[Untitled - Notepad] cut the second to last paragraph => (cut the second to last paragraph in
+[Document1 - Word] summarize this => (summarize this in
+[Document1 - Word] summarize this document and paste it into Gmail => (summarize everything in 'Document1 - Word' into a new Gmail message)
+[Document1 - Word] give me a summary of the third paragraph => (summarize paragraph 3 in
+[Untitled - Notepad] summarize everything and put it in Teams => (summarize everything in 'Untitled - Notepad' into teams)
+[Document1 - Word] paste it into Teams => (paste the clipboard into teams)
+[Untitled - Notepad] paste that into Word => (paste the clipboard into word)
+# not these
+[Untitled - Notepad] copy this => !(copy
+[Untitled - Notepad] cut that => !(cut
+[Untitled - Notepad] copy this to my clips => (clip the selection)
+[Untitled - Notepad] paste clip 2 => !(paste the clipboard
+[Untitled - Notepad] move this window to the left => !(cut
+[Untitled - Notepad] move it to my other monitor => !(cut
+send this to Sam => !(cut
+send an email => !into a new Gmail message
+[Untitled - Notepad] put Chrome on the right third => !(cut
+[Untitled - Notepad] take a screenshot => !(cut
+[Untitled - Notepad] paste it here => !(paste the clipboard
+[Untitled - Notepad] summarize => (summarize this in

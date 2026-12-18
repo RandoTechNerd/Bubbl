@@ -41,6 +41,7 @@ getting the source, Python 3.12 and a coding agent.
 | `zoomer.py` | Messages to the lens and bubble |
 | `extras.py` | Sticky notes, screenshot folder, window spots, screen annotations, Visio files, reading pace. One `handle()` |
 | `clips.py` | My clips, Bubbl's own clipboard: clips.json + PNGs in %APPDATA%\Bubbl\clips, newest is clip 1. Grab, paste, copy, pin, the copy watcher. The shelf itself is `ClipShelf` in magnifier.py |
+| `textmove.py` | Moving words between apps: cut/copy everything, a paragraph by number, or a summary (model), then paste into Gmail or any app. `parse()` is the grammar; checks in tests/text_moves.txt and gmail_flow.txt |
 | `brepbubble.py` + `brepbuild.mjs` | BREPcode models built headlessly (Node + a BREPcode source folder) and shown in the bubble |
 | `selfedit.py` | This harness. The agent may not edit it |
 | `tests/` | The checks. The agent may not edit them |
@@ -104,3 +105,5 @@ Newest last. One line each: what happened, and what to do about it.
 - The "keep everything I copy" watcher skips anything marked ExcludeClipboardContentFromMonitorProcessing: password managers set it, so passwords never land in clips.
 - The clip shelf is a WindowDoesNotAcceptFocus window: clicking it leaves the keyboard with the app you were in, so a click can paste straight there. Remember GetForegroundWindow on mouse press anyway; a right-click menu does take focus.
 - Windows 11 Notepad reopens its last tabs, including files from old tests. For a live paste test use a window of your own (a Tk Text box) instead of Notepad, and never type into a tab you did not open.
+- hands.press sends arrows, Home/End, Page Up/Down, Insert and Delete as extended keys. Without that flag Windows reads them as the number pad and Shift+arrow selects nothing (Ctrl+Shift+Down in Word selected nothing until 2026-12-17).
+- A Tk test window needs focus_set on its Text box, or Ctrl+A goes nowhere and a copy test reads nothing. Real apps keep focus in their document.

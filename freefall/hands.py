@@ -299,7 +299,10 @@ def press(combo):
     keys = parse_combo(combo)
     if not keys:
         return False
-    _send(*[_key(vk=k) for k in keys])
-    _send(*[_key(vk=k, flags=KEYEVENTF_KEYUP) for k in reversed(keys)])
+    # Arrows, Home/End, Page Up/Down, Insert and Delete are "extended" keys. Sent without that flag, Windows reads them as
+    # the number pad, and with Shift held the number pad does not select: Ctrl+Shift+Down in Word then selects nothing.
+    ext = lambda k: 0x0001 if k in (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) else 0
+    _send(*[_key(vk=k, flags=ext(k)) for k in keys])
+    _send(*[_key(vk=k, flags=KEYEVENTF_KEYUP | ext(k)) for k in reversed(keys)])
     return True
 
