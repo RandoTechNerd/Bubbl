@@ -66,6 +66,8 @@ def overlap(a, b):
 
 def main():
     before = sorted(t for _, t in screen.list_windows())
+    sysfile = os.path.join(OUT, "system_before.json")         # the PC's own settings (brightness, sound, radios...): checked again at the end
+    subprocess.run([PY, os.path.join(HERE, "system_state.py"), "save", sysfile], capture_output=True)
     k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, KEY); winreg.CloseKey(k)
     save({"setup_done": True, "welcomed": True, "ai": False, "speak": False, "pace": "show", "bubble": "dark", "bubble_size": 100})
     lens_p = subprocess.Popen([PY, os.path.join(ROOT, "magnifier.py"), "--tray"], cwd=ROOT)
@@ -187,6 +189,9 @@ def main():
         except OSError: pass
         json.dump(grid, open(os.path.join(OUT, "grid.json"), "w"), indent=1)
         after = sorted(t for _, t in screen.list_windows())
+        chk = subprocess.run([PY, os.path.join(HERE, "system_state.py"), "check", sysfile], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        print(chk.stdout.strip())
+        if chk.returncode: os._exit(2)
         print("\nwindows before == after:", before == after, "| new:", sorted(set(after) - set(before))[:5], "| gone:", sorted(set(before) - set(after))[:5])
     fails = [r for r in grid if not r["ok"] or r["lens_on"] is False or r["bubble_on_screen"] is False or r["bubble_covers_target"]]
     print(f"{len(grid) - len(fails)} of {len(grid)} passed")
