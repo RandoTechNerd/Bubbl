@@ -7,6 +7,7 @@ Run: python tests\\dryrun_leaks.py            exit code 1 if anything leaked
 """
 import contextlib, io, os, re, sys, traceback, argparse, glob
 os.environ.setdefault("FREEFALL_PORT", "47839")
+os.environ.setdefault("GEMINI_API_KEY", "stub-not-a-real-key")       # so the picture paths are routed too (and must not call out)
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, ROOT); os.chdir(ROOT)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import freefall, hands, zoomer, sysctl, apps, webbrowser, subprocess
@@ -28,6 +29,13 @@ freefall.brightness = trap("brightness")
 for n in ("set_radio", "set_default", "set_mic_mute", "set_volume", "set_mute"):
     if hasattr(sysctl, n): setattr(sysctl, n, trap(f"sysctl.{n}"))
 apps.start = trap("open an app"); webbrowser.open = trap("open a web page"); os.startfile = trap("open a file")
+import http.client
+_request = http.client.HTTPConnection.request
+def _net(self, *a, **k):
+    if self.host in ("127.0.0.1", "localhost", "::1"):
+        return _request(self, *a, **k)                                   # BREPcode and the lens on this PC: asking, not acting
+    return trap(f"the network ({self.host})")()
+http.client.HTTPConnection.request = _net                         # HTTPS too: a model, Gemini, a look-up
 _popen = subprocess.Popen
 def popen(cmd, *a, **k):
     s = " ".join(map(str, cmd)) if isinstance(cmd, (list, tuple)) else str(cmd)

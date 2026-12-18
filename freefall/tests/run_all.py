@@ -11,7 +11,8 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="bubbl_all_"
 os.makedirs(os.path.join(OUT, "appdata", "Bubbl"), exist_ok=True)
 env = dict(os.environ, APPDATA=os.path.join(OUT, "appdata"), FREEFALL_PORT="47914", PYTHONIOENCODING="utf-8")
 SKIP_CHECKS = {"route_check", "voice_loop_check", "replay_check", "size_matrix", "actions_live", "dryrun_leaks"}   # live ones, or run below
-SKIP_TEXT = ("page_sample", "images_checks_notes", "speech_model")
+SKIP_TEXT = ("page_sample", "images_checks_notes", "speech_model",
+             "common_requests.txt")        # the website demo's list (BubblSite); the app's own copy is common_requests_app.txt
 
 
 def run(args, timeout=600):
@@ -22,7 +23,14 @@ def run(args, timeout=600):
         return 1, "TIMED OUT"
 
 
+FIXTURE = {"setup_done": True, "welcomed": True, "gmail_account": "sam.tester@example.com",          # made up: example.com only
+           "mail_recipients": ["jamie.rivera@example.com", "pat.lee@example.com"]}
+env["GEMINI_API_KEY"] = "stub-not-a-real-key"        # "can you make pictures" sees a key; nothing here ever calls Google (the leak check traps it)
+
+
 def main():
+    import json
+    json.dump(FIXTURE, open(os.path.join(OUT, "appdata", "Bubbl", "settings.json"), "w", encoding="utf-8"))
     state = os.path.join(OUT, "system_before.json")
     subprocess.run([sys.executable, os.path.join(HERE, "system_state.py"), "save", state], cwd=ROOT, capture_output=True)
     failed = []
@@ -33,7 +41,7 @@ def main():
             if ext == ".py" and n.endswith("_check") and n not in SKIP_CHECKS:
                 code, out = run([os.path.join(HERE, f), "--quick"]); print(f"{n}: {out.splitlines()[-1] if out else '?'}"); code and failed.append(n)
         for f in sorted(os.listdir(HERE)):
-            if f.endswith(".txt") and not any(s in f for s in SKIP_TEXT):
+            if f.endswith(".txt") and not any(s in f or s == f for s in SKIP_TEXT):
                 code, out = run([os.path.join(HERE, "route_check.py"), os.path.join(HERE, f)], timeout=400)
                 lines = [l for l in out.splitlines() if "passed" in l or l.strip().startswith("FAIL")]
                 if lines: print(f"{f[:-4]}: {' '.join(l.strip() for l in lines[-5:])}")

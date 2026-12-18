@@ -107,7 +107,11 @@ def mic_muted():
     return bool(_vol(CAPTURE).GetMute())
 
 
+_OFF = __import__("os").environ.get("BUBBL_TEST_SYSTEM_OFF") == "1"      # live tests: the PC's own settings are never changed
+
+
 def set_mic_mute(on):
+    if _OFF: print(f"   (test: mic mute {on} not set)"); return bool(on)
     _vol(CAPTURE).SetMute(bool(on), None); return mic_muted()
 
 
@@ -131,6 +135,7 @@ def devices(flow=RENDER):
 
 def set_default(device_id):
     """Make this speaker (or microphone) the one Windows uses, for every role."""
+    if _OFF: print("   (test: default device not changed)"); return True
     pc = comtypes.CoCreateInstance(CLSID_PolicyConfig, IPolicyConfig, comtypes.CLSCTX_ALL)
     for role in (0, 1, 2):
         pc.SetDefaultEndpoint(device_id, role)
@@ -175,6 +180,7 @@ def radios():
 
 def set_radio(kind, on):
     """Turn the Wi-Fi or Bluetooth radio on or off. The caller has asked first."""
+    if _OFF: print(f"   (test: {kind} not turned {'on' if on else 'off'})"); return "test"
     state = "On" if on else "Off"
     script = _RADIO_PS + f"$r = $radios | ? {{ $_.Kind -eq '{kind}' }} | Select-Object -First 1; if ($r) {{ Await ($r.SetStateAsync('{state}')) ([Windows.Devices.Radios.RadioAccessStatus]) }} else {{ 'none' }}"
     try:

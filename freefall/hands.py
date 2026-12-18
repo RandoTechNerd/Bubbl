@@ -315,7 +315,15 @@ def parse_combo(combo):
     return keys or None
 
 
+# Live tests set BUBBL_TEST_SYSTEM_OFF=1: everything is carried out for real except what changes the PC's own settings
+# (sound, media, brightness keys here; sysctl and brightness do the same), which is printed instead of sent.
+SYSTEM_OFF = __import__("os").environ.get("BUBBL_TEST_SYSTEM_OFF") == "1"
+_SYSTEM_KEYS = ("volumeup", "volumedown", "volumemute", "nexttrack", "prevtrack", "playpause", "mediastop", "brightnessup", "brightnessdown")
+
+
 def press(combo):
+    if SYSTEM_OFF and any(k in str(combo).lower() for k in _SYSTEM_KEYS):
+        print(f"   (test: {combo} not sent, it changes the PC's own settings)"); return True
     keys = parse_combo(combo)
     if not keys:
         return False
