@@ -125,20 +125,29 @@ def brain_kind(cfg=None):
     return "claude" if (cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")) else "basic"
 
 
+def _flash_back():
+    """After the brain's colour has shown for a moment, back to plain listening: in the background, so a request that
+    changed the brain is answered at once, and only if nothing else has been shown since (a reply is never wiped)."""
+    shown = zoomer.last_at
+    def back():
+        time.sleep(1.3)
+        if zoomer.last_at == shown:
+            zoomer.bubble("", "listening", ttl=20)
+    threading.Thread(target=back, daemon=True).start()
+
+
 def announce_brain():
     kind = brain_kind(); zoomer.tint = BRAIN_TINT[kind]
     if kind == "basic":
         print("   basic mode: no AI in use")
         zoomer.bubble("", "linked", ttl=20)            # grey for a moment: on its own, no AI
-        time.sleep(1.3)
-        zoomer.bubble("", "listening", ttl=20)
+        _flash_back()
         return False, "basic mode"
     ok, note = check_brain()
     if ok:
         print(f"   model connected: {note} ({kind})")
         zoomer.bubble("", "linked", ttl=20)            # no words: the bubble turns the brain's colour for a moment
-        time.sleep(1.3)
-        zoomer.bubble("", "listening", ttl=20)
+        _flash_back()
     elif note != "no key":
         print(f"   model NOT connected: {note}")
         zoomer.bubble(f"Not connected: {note}.", "sad", ttl=20)

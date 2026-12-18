@@ -29,6 +29,8 @@ def installed_apps():
 
 
 _APP_IDS = {}
+import threading as _threading
+_APP_LOCK = _threading.Lock()
 
 
 def is_app_window(name, title):
@@ -38,7 +40,13 @@ def is_app_window(name, title):
 
 
 def app_ids():
-    """Every app Windows lists under All apps, Store apps included: {name: how to start it}. Read once."""
+    """Every app Windows lists under All apps, Store apps included: {name: how to start it}. Read once (at start, in the
+    background; a request that comes first waits for that read rather than seeing half of it)."""
+    with _APP_LOCK:
+        return _app_ids()
+
+
+def _app_ids():
     if not _APP_IDS:
         try:
             import comtypes, comtypes.client
