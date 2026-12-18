@@ -1,0 +1,78 @@
+# Bubbl 0.4.1 hand test
+
+Work down the list and tick each box. If a step fails, write what you saw next to it and carry on.
+Use the Bubbl Test Pad for the clicking steps: run `python tests\test_pad.py` from the `freefall` folder, or say
+"Hey Bubbl, open the test pad" if you have it pinned.
+
+## Hearing and the wake phrase
+
+1. [ ] Say "Hey Bubbl." and stop. The bubble opens a grey line with a small microphone showing your words. A moment later it is ready for the request.
+2. [ ] Say "OK Bubbl, what time is it?" It answers with the time. Your words show on the grey microphone line, and the answer sits under it in white.
+3. [ ] Say "Hey Bubbl" quickly, so it might come out as "He bubbles", then "click Save" on the Test Pad. It still wakes and clicks Save.
+4. [ ] While you talk, watch the grey line. Words appear as you say them, and the line is swapped for the exact words once you stop.
+5. [ ] Say something to someone else in the room, without the name. Bubbl does nothing, and anything it shows says it did not hear its name.
+6. [ ] Say "Hey Bubbl, what's the weather?" The bubble reacts as soon as you stop talking, with no long pause before it starts.
+
+## Test Pad clicks and the lens
+
+7. [ ] Say "Hey Bubbl, click Save As". The lens glides onto the Save As button and sits on it before the click. The pad then says "Clicked: Save As".
+8. [ ] Right-click the bubble and tick "Fast mode". Say "Hey Bubbl, click Export". The lens is still on Export before the click, just quicker.
+9. [ ] Untick Fast mode again. Say "Hey Bubbl, click Delete". It asks yes or no first. Say "no", and nothing is deleted.
+10. [ ] Say "Hey Bubbl, click Cancel" and move the mouse yourself as it starts. It stops and lets you have the mouse.
+
+## Bubble size
+
+11. [ ] Open Settings from the bubble's right-click menu. Under "Bubble size", drag the slider to 150%. The bubble grows straight away.
+12. [ ] Drag it to 60%. The bubble and its words get smaller, and the words still fit inside.
+13. [ ] Say "Hey Bubbl, make the bubble bigger". It steps up one size and says the new size.
+14. [ ] Say "Hey Bubbl, bubble size 200". It goes to 200%. Right-click it: the menu text is bigger too.
+15. [ ] Say "Hey Bubbl, reset bubble size". It goes back to 100%.
+
+## Position, drag and click
+
+16. [ ] Click the bubble once, letting your hand wobble a little. It does not move.
+17. [ ] Drag the bubble to another spot and let go. It stays there. Close Bubbl and open it again: it comes back to the same spot.
+18. [ ] Right-click the bubble and choose "Reset bubble position". It goes back to the middle, just above the taskbar.
+19. [ ] Drag it somewhere else, then say "Hey Bubbl, put the bubble back". It goes back to the middle again.
+
+## Display scale (auto-sense)
+
+20. [ ] Open Windows Settings > System > Display and change "Scale" one step. Within a second the bubble is back on screen and about the same real size as before.
+21. [ ] Say "Hey Bubbl, click Save" on the Test Pad. The lens lands on Save, and the click works at the new scale.
+22. [ ] Put the scale back where it was. The bubble stays on screen. If you have a second screen, plug it in or out: the bubble stays visible.
+
+## The name (0.4.1)
+
+23. [ ] Right-click the bubble and open Settings. The window title reads "Bubbl Settings", with "powered by OK Zoomer" in small letters.
+24. [ ] Click About. It names Bubbl 0.4.1 and says the lens is built on OK Zoomer.
+25. [ ] Hover over Bubbl on the taskbar. It reads Bubbl, not Python or FreeFall.
+
+## Text editing and @
+
+26. [ ] Click into the Test Pad's Notes box and say "Hey Bubbl, type hello from Bubbl". The words appear in the box.
+27. [ ] Still in the Notes box, say "Hey Bubbl, delete the last word". "Bubbl" goes, and "hello from" stays.
+28. [ ] In an app that uses @ mentions, say "Hey Bubbl, type at sign Claude". It types "@Claude", not the words "at sign".
+
+## Email (draft only)
+
+29. [ ] With Gmail or Outlook open, say "Hey Bubbl, write a new email". A new draft opens. Then say "Hey Bubbl, the subject is Bubbl test". The subject fills in.
+30. [ ] Nothing is sent: close the draft without sending. (Bubbl only sends after you say send and then answer yes.)
+
+## Notes and sticky notes
+
+31. [ ] Say "Hey Bubbl, make a note: buy oat milk". It confirms the note.
+32. [ ] Say "Hey Bubbl, show my sticky notes". The sticky notes appear. Drag one, then close it with its X.
+
+## What I can do and the tour
+
+33. [ ] Say "Hey Bubbl, what can you do?" It shows a short list of things to try.
+34. [ ] Say "Hey Bubbl, give me the tour". The tour starts. Say "Hey Bubbl, stop the tour" and it stops.
+
+## Know me (off by default)
+
+35. [ ] Open Settings and find "Know me". It is off.
+36. [ ] Say "Hey Bubbl, what do you know about me?" It opens your memory notes, which hold only what you asked it to remember. With Know me off, nothing else is gathered.
+
+## Wrap up
+
+37. [ ] Right-click the bubble and choose "Quit Bubbl". The bubble and the listening both stop.

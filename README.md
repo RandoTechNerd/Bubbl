@@ -149,6 +149,19 @@ stands in until then) and **Bubble clicks** (what double, triple and middle clic
 microphone) if nothing is coming in. A card in the bubble shows the microphone it is using and your words as it hears them,
 and it asks again instead of moving on when it heard nothing. A **Skip setup** button ends it at any point.
 
+**What you said, set apart**: your words sit on their own grey line with a small microphone, above the reply. They show
+as you talk and are swapped for the exact words when you stop.
+
+**Hears you more often, answers sooner**: "OK Bubbl" wakes it, and so does "Hey Bubbl" said fast enough to come out as
+"He bubbles". The bubble shows it heard you the moment you stop talking, short questions ("what time is it") are answered
+at the first pause, and an app you open is used as soon as its window is there.
+
+**Your bubble, your size, always on screen**: Settings > Bubble size (60 to 200%), the right-click menu, or "make the bubble
+bigger", "bubble size 150", "reset bubble size". It grows by itself on a dense screen, so it looks the same size at any
+display scale. Changing the scale, the resolution or the screens puts it back in view; a click never moves it (only a real
+drag does), and "Reset bubble position" or "put the bubble back" sends it home. The lens always settles on the button
+before a click, in fast mode too.
+
 **The name**: the Settings window and its taskbar entry now say Bubbl, with the bubble icon. Its lens is built on
 [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer); Settings > About explains it, and the lens tools
 (shapes, zoom, pointer styles, presentation and stealth capture) are a bonus to explore.
