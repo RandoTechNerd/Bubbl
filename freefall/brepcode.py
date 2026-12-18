@@ -5,7 +5,6 @@ the person can undo with Ctrl+Z. Nothing here leaves the PC."""
 import json, os, re, urllib.request
 
 PORT = int(os.environ.get("BREPCODE_AGENT_PORT", "5757"))
-VIEWS = ("home", "top", "front", "right", "left", "up", "down", "opposite")
 ACTIONS = ("get_state", "set_code", "edit_code", "set_param", "set_view", "fit", "build", "catalog_find")
 
 

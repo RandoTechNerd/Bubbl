@@ -64,10 +64,6 @@ def _strip_window(plain):
     return re.sub(r"\s{2,}", " ", re.sub(r"\s+(?:and|then)$", "", p.strip(" ,.!?"))).strip(" ,.!?")
 
 
-def strip_window(plain):
-    return _strip_window(plain)
-
-
 def _rules(plain):
     """(kind, rule name) from the rules alone, or (None, '') when they cannot tell."""
     p = plain.strip(" .!?")

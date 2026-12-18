@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import time
 
 STORE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "marks.json")
 _L = r"^(?:(?:ok|okay|please|now|and|then|can you|could you|will you|would you|just|hey bubbl|bubbl|bubble)[,]?\s+)*"

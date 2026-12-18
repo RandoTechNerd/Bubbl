@@ -103,15 +103,6 @@ def volume():
     v = _vol(); return round(v.GetMasterVolumeLevelScalar() * 100), bool(v.GetMute())
 
 
-def set_volume(level=None, mute=None):
-    v = _vol()
-    if level is not None:
-        v.SetMasterVolumeLevelScalar(max(0.0, min(1.0, level / 100.0)), None)
-    if mute is not None:
-        v.SetMute(bool(mute), None)
-    return volume()
-
-
 def mic_muted():
     return bool(_vol(CAPTURE).GetMute())
 

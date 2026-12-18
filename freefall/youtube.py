@@ -10,7 +10,6 @@ so comments are read straight off the page instead of being found by clicking ar
 its action menu twenty times over, 2026-12-17). A long comment is cut at "Read more": its button is pressed first.
 """
 import re
-import time
 import urllib.parse
 import urllib.request
 

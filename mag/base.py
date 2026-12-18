@@ -5,8 +5,6 @@ from ctypes import wintypes
 import os
 import time
 import json
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPainter, QBrush, QPen, QColor, QPixmap, QIcon
 
 
 # ==========================================
@@ -36,7 +34,7 @@ VK_ALT, VK_SHIFT, VK_MBUTTON = 0x12, 0x10, 0x04
 VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT = 0x26, 0x28, 0x25, 0x27
 
 
-VK_COMMA, VK_PERIOD, VK_C, VK_SLASH, VK_CONTROL = 0xBC, 0xBE, 0x43, 0xBF, 0x11
+VK_CONTROL = 0x11
 
 
 VK_0, VK_1, VK_2, VK_3, VK_4, VK_8 = 0x30, 0x31, 0x32, 0x33, 0x34, 0x38
@@ -66,9 +64,6 @@ AI_LAG = 3   # frames the native lens trails the painted bubble (see _ai_tick)
 
 
 AI_COLOR = "#7DD3FC"   # the pale blue accent from the VidShrink page
-
-
-HUD_COLORS = {"listening": "#7DD3FC", "heard": "#C4B5FD", "working": "#FFD9A8", "idle": "#8D9BB0"}
 
 
 # How visible Bubbl is while it works: the "presence" setting, 0 to 4.
@@ -186,22 +181,6 @@ def create_blank_cursor():
     and_mask = (ctypes.c_ubyte * 128)(*(0xFF for _ in range(128)))
     xor_mask = (ctypes.c_ubyte * 128)(*(0x00 for _ in range(128)))
     return ctypes.windll.user32.CreateCursor(None, 0, 0, 32, 32, and_mask, xor_mask)
-
-
-def get_magnifier_icon():
-    pix = QPixmap(256, 256); pix.fill(Qt.GlobalColor.transparent); p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    # Draw Handle
-    p.setPen(QPen(QColor("#2c3e50"), 20, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(160, 160, 230, 230)
-    # Draw Lens
-    p.setPen(QPen(QColor("#3498db"), 15))
-    p.setBrush(QBrush(QColor(255, 255, 255, 40)))
-    p.drawEllipse(30, 30, 150, 150)
-    # Draw Shine
-    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(QColor(255, 255, 255, 80)))
-    p.drawEllipse(60, 60, 40, 20)
-    p.end(); return QIcon(pix)
 
 
 QUICK_QSS = """

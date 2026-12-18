@@ -115,8 +115,6 @@ AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:cl
                        r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
 OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bubble(?: colou?r)?(?: to| into)? (?:be )?(?:a )?(dark|clear|light|normal|see.?through|"
                         r"blue|pink|purple|green|red|orange|yellow|gold|teal|white)(?: mode| colou?red?)?$|^(dark|light|clear) (?:mode )?bubble$|^bubble (dark|light|clear) mode$", re.I)
-# How visible Bubbl is while it works (the "presence" setting, 0 to 4). Group 1: a number said outright.
-PRESENCE_NAMES = ("Out of sight", "Quiet", "Normal", "Show me", "Front and centre")
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4}
 OUR_PRESENCE = re.compile(r"^(?:set |turn |change |put )?(?:your |the |my )?(?:visibility|presence)(?: level| slider)?(?: up| down)? (?:to |at )?(?:level )?([0-4]|zero|one|two|three|four)$"
                           r"|^(?P<bg>work (?:in the background|out of sight|quietly in the background)|background mode|(?:go|stay) (?:in the )?background|stay out of (?:my|the) way|out of sight)$"
@@ -1544,7 +1542,6 @@ def main():
         elif not listener.busy.is_set():
             zoomer.bubble("", "voice" if started == "voice" else "sound" if started else "heard", ttl=15)
     listener.on_voice = on_voice
-    import threading
 
     def services_ready():
         """Keys pasted into the menu arrive without their service or model: work those out, now and whenever one changes."""

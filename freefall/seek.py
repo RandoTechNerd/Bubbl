@@ -48,18 +48,6 @@ def _find(tp, q):
     return None
 
 
-def _rect(rng):
-    try:
-        arr = rng.GetBoundingRectangles()
-        vals = list(arr) if arr is not None else []
-        if len(vals) >= 4:
-            l, t, w, h = vals[:4]
-            return (l, t, l + w, t + h)
-    except Exception:
-        pass
-    return None
-
-
 def _norm(t):
     return re.sub(r"\s+", " ", (t or "").lower()).strip()
 

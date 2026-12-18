@@ -12,7 +12,6 @@ import json
 import math
 import os
 import re
-import threading
 import time
 import zipfile
 from xml.sax.saxutils import escape

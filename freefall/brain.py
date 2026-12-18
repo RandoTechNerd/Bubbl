@@ -757,21 +757,6 @@ def _parse_plan(text, elements):
     return good
 
 
-def plan_cli(command, elements, model=DEFAULT_MODEL, header=""):
-    """One-shot plan through the `claude` CLI (uses the Claude Code sign-in). Returns actions or None."""
-    exe = shutil.which("claude")
-    if not exe:
-        return None
-    prompt = _CLI_PROMPT.format(system=system(), command=command, controls=screen.as_text(elements), header=header)
-    try:
-        out = subprocess.run([exe, "-p", "--output-format", "json", "--model", model], input=prompt,
-                             capture_output=True, text=True, encoding="utf-8", timeout=120,
-                             cwd=tempfile.gettempdir(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return _parse_plan(json.loads(out.stdout).get("result", ""), elements)
-    except (subprocess.SubprocessError, ValueError, OSError):
-        return None
-
-
 def plan_openai(command, elements, base_url, model, api_key="", header=""):
     """Plug in any other AI: one-shot plan from any server that speaks the OpenAI chat-completions
     format (OpenAI, Gemini's compatible endpoint, Ollama, LM Studio, llama.cpp, vLLM, OpenRouter...)."""
