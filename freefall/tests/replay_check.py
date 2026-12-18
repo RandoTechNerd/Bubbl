@@ -58,6 +58,7 @@ def main():
     ap.add_argument("index", nargs="?", default=os.path.join(HERE, "voice", "real", "index.jsonl"))
     ap.add_argument("--out"); ap.add_argument("--patience", type=float, default=1.2); ap.add_argument("--gate", type=float, default=0.012)
     ap.add_argument("--limit", type=int, default=0); ap.add_argument("--quick", action="store_true", help="(ignored: for the test runner)")
+    ap.add_argument("--compare", action="store_true", help="also hear each whole clip at once and flag a replay that lost words (an early cut)")
     ap.add_argument("--speed", type=float, default=1.0, help="faster than real time: the words and routes are the same, the stage times are not")
     a = ap.parse_args()
     base = os.path.dirname(os.path.abspath(a.index))
@@ -69,6 +70,10 @@ def main():
     print(f"speech engine: {ears.engine}, patience {a.patience}s, gate {a.gate}\n", flush=True)
     ear = voice.Listener(ears, patience=a.patience); ear.gate = a.gate
     ear.complete = getattr(freefall, "sounds_finished", freefall.known_whole)      # what the app uses at the first pause
+    try:
+        freefall.sounds_finished("x", late=True); ear.complete_late = lambda t: freefall.sounds_finished(t, late=True)   # and at 0.6 s
+    except TypeError:
+        pass
     ev = {}
     ear.on_voice = lambda st: ev.setdefault("react", time.monotonic()) if st is False else None
     ear.on_partial = lambda t: ev.setdefault("partials", []).append(time.monotonic())
@@ -97,9 +102,13 @@ def main():
         feeding.set(); parts = []
         try:
             parts.append(ear.heard.get(timeout=15))
-            while True: parts.append(ear.heard.get(timeout=0.6))      # "Ebubble." then a pause then the request: the app hears both, the conversation open
+            while True: parts.append(ear.heard.get(timeout=a.patience + 0.6))   # "Ebubble." then a pause then the request: the app hears both, the conversation open
         except queue.Empty:
             pass
+        settle = time.monotonic()
+        while (ear.talking or not ear.heard.empty()) and time.monotonic() - settle < 8:     # every word of this clip is in before the next one starts
+            try: parts.append(ear.heard.get(timeout=0.5))
+            except queue.Empty: pass
         heard = " ".join(p for p in parts if p) or None
         tm = dict(getattr(ear, "timing", None) or {}); ear.timing = None
         row = {"clip": os.path.basename(path), "said": it.get("said", ""), "heard": heard or ""}
@@ -130,6 +139,12 @@ def main():
                        route_ms=round(r_ms))
         else:
             row.update(woke=False, route="nothing heard")
+        if a.compare and row.get("heard") is not None:
+            words = lambda t: re.findall(r"[a-z0-9']+", (t or "").lower())
+            whole = ears.transcribe(load(path)) or ""; got = words(row["heard"]); missing = [w for w in words(whole) if w not in got]
+            row["whole"] = whole; row["lost"] = missing
+            if len(missing) >= 2 or (missing and len(words(whole)) <= 4):
+                print(f"   LOST WORDS {missing} (whole clip: {whole!r})", flush=True)
         exp = it.get("expect")
         if exp:
             ok = (row["woke"] if exp == "woke" else (not row["woke"]) if exp == "no wake" else exp.lower() in (row.get("route", "") + " " + row.get("said_back", "")).lower())
@@ -143,6 +158,9 @@ def main():
     if woke:
         med = lambda k: sorted(r[k] for r in woke)[len(woke) // 2]
         print(f"\nmedian over {len(woke)} woken clips: pause {med('pause')}s, words {med('words')}s, first reaction {med('react') if all(r.get('react') is not None for r in woke) else '?'}s after you stopped, routing {med('route_ms')} ms")
+    if a.compare:
+        lost = [r for r in rows if r.get("lost") and (len(r["lost"]) >= 2 or len(re.findall(r"[a-z0-9']+", (r.get("whole") or "").lower())) <= 4)]
+        print(f"lost words in {len(lost)} of {len([r for r in rows if 'lost' in r])} clips (early or wrong cuts)")
     checked = [r for r in rows if "ok" in r]
     print(f"{len(checked) - len(bad)} of {len(checked)} passed" if checked else f"{len(rows)} clips replayed")
     os._exit(1 if bad else 0)

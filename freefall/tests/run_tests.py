@@ -373,7 +373,11 @@ def unit_talk():
     check("speed: a short request the recogniser closed with a full stop is acted on at the first pause; a trailing or two-sentence one is not",
           freefall.sounds_finished("Hey Bubble, compose a new message.") and freefall.sounds_finished("Okay, bubble. What time?")
           and not freefall.sounds_finished("Hey Bubbl, open Notepad. And then") and not freefall.sounds_finished("Hey bubble, what's the average cost of")
-          and not freefall.sounds_finished("He bubbles.") and not freefall.sounds_finished("compose a new message."))
+          and not freefall.sounds_finished("He bubbles.") and not freefall.sounds_finished("Hey bubble,", late=True) and not freefall.sounds_finished("compose a new message."))
+    check("speed: a longer closed request ends at 0.6 s of quiet (up to 30 words, 3 sentences); one that trails off never does",
+          freefall.sounds_finished("Okay Bubble, can you make a note for me? Remind me to update your text editor capability.", late=True)
+          and not freefall.sounds_finished("Okay Bubble, can you make a note for me? Remind me to update your text editor capability.")
+          and not freefall.sounds_finished("Hey bubble, I want to tell you about the thing and", late=True))
     import everyday, screen as _screen
     hit, start = everyday.match("open the file menu"), everyday.match("open the start menu")
     check("menus: 'open the file menu' is the menu of the window in front, never File Explorer; the Start menu is not that rule",

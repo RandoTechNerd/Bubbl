@@ -256,6 +256,7 @@ class Listener(threading.Thread):
                                       # Bubbl knows how to do, so it acts after a third of a second of quiet instead of the full patience
         self.early = 0                # how many utterances were ended early that way
         self.early_last = False       # and whether the last one was
+        self.last_preview = ""        # the last live guess at the words (the quick model), for "it trails off, wait"
         self.talking = False          # True from the moment sound starts until that utterance has been turned into words
         self.off = threading.Event()  # set: the microphone is closed and nothing is heard (mute, with "stop listening completely" on)
         self.sounds = {}              # the last few things heard, with their sound, so one can be listened to again more carefully
@@ -311,7 +312,7 @@ class Listener(threading.Thread):
         import sounddevice as sd
         with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio, device=getattr(self, "device", None)):
             floor, pre, buf, voiced, quiet, talking = 0.004, [], [], 0, 0, False
-            checked, known, real_quiet = 0, None, 0
+            checked, known, real_quiet, spec = 0, None, 0, None
             silent = 0
             while True:
                 try:
@@ -350,7 +351,7 @@ class Listener(threading.Thread):
                     voiced = voiced + 1 if (loud or (self.ptt_vk is None and rms > thr * 0.8)) else 0     # a voice just under the gate still starts, after three frames in a row
                     if voiced >= (1 if self.ptt_vk is not None else 3):
                         talking, buf, quiet = True, list(pre), 0
-                        self.talking = True; began = time.monotonic() - 0.09; spoke = began
+                        self.talking = True; began = time.monotonic() - 0.09; spoke = began; self.last_preview = ""
                         if self.on_voice: self.on_voice(True)
                     continue
                 buf.append(frame)
@@ -366,7 +367,11 @@ class Listener(threading.Thread):
                             guess = self.whisper.quick(np.concatenate(buf[:len(buf) - 8]))     # a stand-in recogniser (tests)
                         if guess and self.on_partial:
                             self.on_partial(guess)                                 # the exact words so far, at the first pause: the bubble shows them at once
-                        if guess and self.complete(guess):
+                        if guess and quiet == 20 and getattr(self.whisper, "para", None) is not None:
+                            spec = (spoke, guess)                                  # the whole thing, already worked out: if nothing more is said, it is the answer
+                        finished = (getattr(self, "complete_late", None) or self.complete) if quiet == 20 else self.complete
+                        trails = bool(UNFINISHED.search((getattr(self, "last_preview", "") or "").rstrip(".!?, ")))   # the live words end on "of", "to", "and": more is coming
+                        if guess and finished(guess) and not trails:
                             real_quiet = quiet; quiet = end_after; self.early += 1; known = guess      # a whole, known request: no need to wait out the pause
                     except Exception:
                         pass
@@ -383,6 +388,7 @@ class Listener(threading.Thread):
                     def preview(audio=snap):
                         try:
                             text = self.whisper.quick(audio)
+                            if text: self.last_preview = text
                             if text and self.on_partial:
                                 self.on_partial(text)
                         except Exception:
@@ -397,7 +403,9 @@ class Listener(threading.Thread):
                     # A request already understood from the quick listen is taken as heard: the full listen would only say it again, half a second later.
                     ended = time.monotonic(); self.talking = False
                     if self.on_voice: self.on_voice(False)          # the bubble says "heard you" now, before the words are worked out
-                    text = known or (self.whisper.transcribe(audio) if audio is not None else "")
+                    reuse = spec[1] if (spec and spec[0] == spoke and not known) else None      # nothing said since the 0.6 s listen: no second decode
+                    text = known or reuse or (self.whisper.transcribe(audio) if audio is not None else "")
+                    spec = None
                     self.timing = {"spoke": spoke, "ended": ended, "decoded": time.monotonic(), "early": bool(known)}   # for the per-stage timing line
                     self.early_last = bool(known)
                     known = None

@@ -381,8 +381,12 @@ def brightness(set_to=None, step=None):
         if set_to is None and step is None:
             return level
         want = max(0, min(100, set_to if set_to is not None else level + step))
+        if os.environ.get("BUBBL_TEST_SYSTEM_OFF") == "1":
+            print(f"   (test: brightness {want} not set)"); return want      # live tests never change the PC's own settings
         ps(f"Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1; Brightness={want}}} | Out-Null")
         return want
+    if os.environ.get("BUBBL_TEST_SYSTEM_OFF") == "1" and (set_to is not None or step is not None):
+        print("   (test: brightness not set)"); return None
     try:                                             # a separate monitor: ask it directly
         import ctypes
         from ctypes import wintypes
@@ -585,7 +589,7 @@ def known_whole(text):
                 or OUR_BUBBLE_SIZE.match(plain) or OUR_BUBBLE_HOME.match(plain))
 
 
-def sounds_finished(text):
+def sounds_finished(text, late=False):
     """Heard so far, at the first short pause: is it a finished request? Either one Bubbl knows by heart (known_whole), or
     a short one with the wake phrase that the recogniser closed with a full stop or question mark and that does not trail
     off ("Hey Bubbl, compose a new message."). Then it is acted on after a third of a second instead of the full pause.
@@ -595,10 +599,14 @@ def sounds_finished(text):
     import voice
     words, woke = voice.strip_wake(text or "")
     w = words.strip()
+    # "Hey Bubbl" on its own is NOT finished: people pause after the name ("Hey bubble, ... open my email"), and ending
+    # there split his recorded requests in two (2026-12-18 replay). It waits the usual pause for the rest.
     if not woke or not w or not w.endswith((".", "?", "!")) or voice.UNFINISHED.search(w.rstrip(".!?")):
         return False
-    n = len(w.rstrip(".!?").split())
-    return 2 <= n <= 10 and len(re.findall(r"[.?!](?=\s|$)", w)) == 1     # one whole sentence: "Okay, bubble. What time?" yes, "Open Notepad. And then" no
+    n = len(w.rstrip(".!?").split()); sentences = len(re.findall(r"[.?!](?=\s|$)", w))
+    if late:      # 0.6 s of quiet after a closed sentence: a longer request is finished too (up to 30 words, three sentences)
+        return 2 <= n <= 30 and 1 <= sentences <= 3
+    return 2 <= n <= 10 and sentences == 1     # one whole sentence: "Okay, bubble. What time?" yes, "Open Notepad. And then" no
 
 
 # A short whole question ("what time is it", "how's the weather"): nothing more is coming, so no need to wait out the pause.
@@ -1545,6 +1553,7 @@ def main():
     print(f"Loading the speech model ({args.whisper})...")
     listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=0xA3 if args.ptt else None, patience=float(saved.get("patience", 1.15)))
     listener.complete = sounds_finished
+    listener.complete_late = lambda t: sounds_finished(t, late=True)
     listener.device = None
     if saved.get("mic"):                                         # the microphone chosen by voice ("use the headset microphone")
         try:
@@ -1609,6 +1618,7 @@ def main():
     threading.Thread(target=services_ready, daemon=True).start()
     threading.Thread(target=lambda: indexed_file("freefall warm up"), daemon=True).start()     # the search index takes seconds to answer the first time: ask once now
     threading.Thread(target=installed_apps, daemon=True).start()     # and Windows' app list (Store apps too) takes about 4 s to read
+    threading.Thread(target=lambda: __import__("appfind").app_ids(), daemon=True).start()     # and the All apps list "open X" looks in (0.6 s the first time)
 
     want_name = [False]      # a new name typed into Settings: practise it when it next goes quiet
 
