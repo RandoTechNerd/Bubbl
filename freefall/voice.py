@@ -498,22 +498,40 @@ class Mouth:
         self.listener = listener
         self.voice = None
         self._kokoro = None; self._fetching = False
+        # Replies are spoken on a thread of their own, so a reply never holds up the request (or the next one): on
+        # 2026-12-18 a stalled Windows voice kept "what time is it" waiting 29 s, deaf, until the mouse moved. The thread
+        # owns its own Windows voice (a COM object belongs to the thread that made it); the newest reply wins.
+        self._q = queue.Queue(); self._ready = threading.Event(); self.speaking = False
+        threading.Thread(target=self._speaker, daemon=True).start()
+        self._ready.wait(5.0)
+
+    def _speaker(self):
         try:
-            import comtypes.client
+            import comtypes, comtypes.client
+            comtypes.CoInitialize()
             self.voice = comtypes.client.CreateObject("SAPI.SpVoice")
             self.voice.Rate = 2
             self._default_token = self.voice.Voice
         except Exception:
             pass
+        self._ready.set()
+        while True:
+            text, done = self._q.get()
+            while not self._q.empty():                           # several queued: only the newest is worth saying
+                if done: done.set()
+                text, done = self._q.get_nowait()
+            try:
+                self.speaking = True; self._say_now(text)
+            except Exception as e:
+                print(f"   (speech: {type(e).__name__}: {e})")
+            finally:
+                self.speaking = False
+                if done: done.set()
 
     stopped = False      # set by "stop reading" (or anything else that wants the talking to end now)
 
     def hush(self):
-        self.stopped = True
-        try:
-            self.voice.Speak("", 2)
-        except Exception:
-            pass
+        self.stopped = True                                       # the speaking thread sees it within a tenth of a second and stops
         try:
             import sounddevice as sd
             sd.stop()
@@ -583,9 +601,20 @@ class Mouth:
         self.get_ready()
         self.say(VOICES[vid]["sample"] if vid in VOICES else "Hello. This is the Windows voice, built in.")
 
-    def say(self, text):
+    def say(self, text, wait=False):
+        """Speak in the background (the newest reply cuts off an older one); wait=True only where the words must come first
+        (headphone narration before the click it describes). Never longer than the words need: a stalled voice is stopped."""
         if not text or (not self.voice and not natural_ready()):
             return
+        if self.speaking:
+            self.stopped = True                                   # a new reply: the old one stops now
+        done = threading.Event() if wait else None
+        self._q.put((text, done))
+        if done:
+            done.wait(30 + len(text) / 8)
+
+    def _say_now(self, text):
+        self.stopped = False
         if self.listener:
             self.listener.muted.set()
         try:
@@ -602,7 +631,11 @@ class Mouth:
             # page aloud never holds the PC hostage. (The microphone is closed while it speaks, so it cannot hear itself.)
             self.voice.Speak(pre + _xml(text) + post if pre else text, 1 | (8 if pre else 0))       # 8 = the text is SAPI XML
             pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); x0, y0 = pt.x, pt.y
+            cap = time.monotonic() + 3.0 + 2.0 * (0.5 + 0.45 * len(text.split()))        # twice what the words need, and a little
             while not self.voice.WaitUntilDone(80):
+                if time.monotonic() > cap:
+                    print("   (speech: the Windows voice stalled, so it was stopped)")
+                    self.voice.Speak("", 2); break
                 ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
                 if ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000 or abs(pt.x - x0) + abs(pt.y - y0) > 60 or self.stopped:
                     self.voice.Speak("", 2); self.stopped = False; break       # purge: stop talking now

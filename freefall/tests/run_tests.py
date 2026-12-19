@@ -130,6 +130,33 @@ def unit_show():
           "from_id": 0, "to_id": 0, "name": "", "seconds": 1, "question": "", "start": 0, "nodes": [], "links": [], "risky": False}) is not None for t in brain.TOOLS if t["name"] != "finish"))
 
 
+def unit_speak():
+    """Speaking out loud never holds up a reply (2026-12-18: a stalled Windows voice kept "what time is it" waiting 29 s)."""
+    import argparse, freefall, voice, zoomer
+    shown, spoken = [], []
+    m = voice.Mouth(None)
+    def stalled(text):
+        spoken.append(text); time.sleep(5)                 # a voice that takes far too long to finish
+    m._say_now = stalled
+    keep = (zoomer.bubble, freefall.load_settings)
+    zoomer.bubble = lambda text="", *a, **k: (shown.append((time.monotonic(), text)), {"ok": True})[1]
+    freefall.load_settings = lambda: dict(keep[1](), speak=True)
+    try:
+        st = freefall.Steerer(argparse.Namespace(window=None, dry_run=True, yes=False, quiet=False, no_llm=True, model=None, model_given=False,
+                                                 brain_url=None, brain_model=None, brain_key_env=None, record=False), None, m)
+        t0 = time.monotonic()
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            st.handle("what time is it")
+        took = time.monotonic() - t0
+        reply = next((t for t, x in shown if x.startswith("It is")), None)
+        time.sleep(0.3)
+        check(f"speech: with speaking on and a voice that stalls, 'what time is it' shows its reply at once and is done in {took:.2f} s (under 1.5 s)",
+              reply is not None and reply - t0 < 1.5 and took < 1.5 and spoken and spoken[0].startswith("It is"), f"took {took:.2f}s, spoken {spoken[:1]}")
+    finally:
+        zoomer.bubble, freefall.load_settings = keep
+
+
 def unit_talk():
     """Dictation words, topics, token sums and misheard app names: the parts that need no screen."""
     import freefall, screen, topics
@@ -482,6 +509,7 @@ def unit():
     unit_source()
     unit_show()
     unit_talk()
+    unit_speak()
     unit_recording()
     unit_features()
     unit_textmove()

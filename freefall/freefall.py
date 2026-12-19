@@ -1224,7 +1224,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
         if getattr(self, "parked", False) and "brepcode" not in screen.window_title(screen.foreground_window() or 0).lower() and "brep" not in plain.lower():
             self.parked = False; zoomer.bubble_home()       # work has moved on from BREPcode: the bubble goes back where it lives
         if not self.unsure and not keep_app and not self.args.quiet and zoomer.presence >= 1:
-            zoomer.bubble("", "heard", ttl=30, heard=plain[:240])      # it heard you: your own words, on their own grey line with a microphone, before anything happens
+            zoomer.bubble("", "working", ttl=30, heard=plain[:240])      # it heard you and is on it: your words on the grey microphone line, the working dots, at once
         if not keep_app:
             self.forced = None      # each new command starts from whatever window is in front...
         for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, self.close_menu)):
@@ -1774,7 +1774,9 @@ def main():
                 if tm and heard:
                     done = time.monotonic(); act = hands.ACTED_AT[0] if hands.ACTED_AT[0] >= tm["queued"] else None
                     line = (f"timing: pause {tm['ended'] - tm['spoke']:.2f}s" + (" (ended early)" if tm.get("early") else "") + f", words {tm['decoded'] - tm['ended']:.2f}s,"
-                            f" routing {tm['queued'] - tm['decoded']:.2f}s, first action {(act - tm['spoke']) if act else 0:.2f}s after you stopped, done {done - tm['spoke']:.2f}s")
+                            f" routing {tm['queued'] - tm['decoded']:.2f}s, first action {(act - tm['spoke']) if act else 0:.2f}s after you stopped,"
+                            + (f" reply shown {tm['shown'] - tm['spoke']:.2f}s," if tm.get("shown") else "") + f" done {done - tm['spoke']:.2f}s"
+                            + (" (speaking on in the background)" if getattr(s.mouth, "speaking", False) else ""))
                     print(f"   ({line})")
                     if args.record: log_note(line)
                 if s.headphones():

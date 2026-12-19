@@ -28,6 +28,9 @@ class SpeechMixin:
         if voice.CUSTOM["name"]:
             text = re.sub(r"\b(Hey|OK) Bubbl\b", lambda m: f"{m.group(1)} {voice.CUSTOM['name']}", text)    # their name for it, in every reply
         print(f"   {text}"); self.last_said = text[:200]
+        tm = getattr(self, "timing", None)
+        if isinstance(tm, dict) and "shown" not in tm:
+            tm["shown"] = time.monotonic()                    # when the first reply reached the bubble (the timing line)
         if text.rstrip().endswith("?"):
             self.asked, self.asked_until = text[:300], time.monotonic() + 45       # it asked something: what is said next is the answer, wake phrase or not
         self.spoke = True
@@ -58,7 +61,7 @@ class SpeechMixin:
         print(f"   (says: {text})")
         if self.mouth and not self.args.quiet:
             try:
-                self.mouth.say(text)
+                self.mouth.say(text, wait=True)               # narration comes before the click it describes
             except Exception:
                 pass
 

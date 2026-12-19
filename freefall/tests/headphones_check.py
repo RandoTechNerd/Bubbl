@@ -14,7 +14,7 @@ freefall.load_settings = lambda: dict(cfg); freefall.save_settings = lambda d: c
 spoken = []
 st = freefall.Steerer(argparse.Namespace(window=None, dry_run=False, yes=True, quiet=False, no_llm=True, model=None, model_given=False, brain_url=None, brain_model=None, brain_key_env=None,
                                          record=False, dev=False, ptt=False, no_open=False, vision=False), None, None)
-st.mouth = types.SimpleNamespace(say=lambda t: spoken.append(t))
+st.mouth = types.SimpleNamespace(say=lambda t, **k: spoken.append(t))
 fails = total = 0
 def check(name, ok):
     global fails, total

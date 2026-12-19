@@ -550,6 +550,7 @@ class HomeBubble(QWidget):
         fm = QFontMetrics(self._font); room = self._vis[1] - self._vis[0] - 16.0        # what is actually on screen, not the whole window
         widest = max([fm.horizontalAdvance(l) for l in (getattr(self, "_all", None) or self._lines)] + [0])
         hw = max([QFontMetrics(self._hfont()).horizontalAdvance(l) for l in hr] + [0]) + (22.0 * self.k if hr else 0.0)   # and the microphone in front of the heard words
+        if hr and not self._text and self._state in ("working", "thinking"): hw += 34.0 * self.k                    # and the working dots after them
         return min(self.W - 60.0, room, max(widest, hw) + (90.0 if self._icon else 46.0 if getattr(self, "_logo", False) else 78.0) * self.k)
 
     def _target_h(self):
@@ -723,6 +724,13 @@ class HomeBubble(QWidget):
                     mic_glyph(p, tx, hy + (hls - ms) / 2.0, ms, col, fill=min(1.0, self._lvs * 1.6) if live else 0.0)
                     p.setFont(hf); p.setPen(col)
                     for i, l in enumerate(hr): p.drawText(QRectF(tx + ms + 7.0 * k, hy + i * hls, tw - ms - 7.0 * k, hls), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, l)
+                    if not self._text and self._state in ("working", "thinking"):
+                        # Working on it: three dots that pulse after the words, until the reply comes (he could not tell anything was happening).
+                        dx = tx + ms + 7.0 * k + hfm.horizontalAdvance(hr[-1]) + 9.0 * k; dy = hy + (len(hr) - 0.5) * hls; t_ = time.monotonic()
+                        p.setPen(Qt.PenStyle.NoPen)
+                        for j in range(3):
+                            a_ = 0.35 + 0.65 * max(0.0, math.sin(t_ * 5.0 - j * 0.8))
+                            p.setBrush(QColor(125, 211, 252, int(255 * a_))); p.drawEllipse(QPointF(dx + j * 9.0 * k, dy), 2.6 * k, 2.6 * k)
                     bottom = top + h; top = hy + hh - 4.0 * k; h = max(0.0, bottom - top)
                 p.setOpacity(fade); p.setFont(self._font); p.setPen(QColor(INK_TEXT))
                 if not rows: pass
