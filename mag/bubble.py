@@ -852,6 +852,10 @@ class HomeBubble(QWidget):
         size = m.addMenu("Bubble size"); size.setStyleSheet(qss); pct = size_pct(cfg)
         for v in SIZE_STEPS:
             a = size.addAction(f"{v}%" + ("  (normal)" if v == 100 else "")); a.setCheckable(True); a.setChecked(v == pct); a.triggered.connect(lambda _, n=v: (ff_save({"bubble_size": n}), self._rescale(force=True), self.set(f"Bubble size {n}%.", "happy", 4.0)))
+        try:
+            from mag import mic as _mic; _mic.add_to_menu(m, qss, pick)          # which microphone, a live meter, sensitivity, test
+        except Exception as e:
+            log(f"mic menu: {type(e).__name__}: {e}") if "log" in globals() else None
         m.addAction("Reset bubble position").triggered.connect(lambda: (self.reset_home(), self.set("Back in my usual spot.", "happy", 4.0)))
         clk = m.addMenu("Bubble clicks"); clk.setStyleSheet(qss)
         for key, name in (("click_double", "Double-click"), ("click_triple", "Triple-click"), ("click_middle", "Middle-click")):

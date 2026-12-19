@@ -506,6 +506,7 @@ def handle(st, plain, command):
         return False
     target = None
     if req["target"]:
+        req["target"] = re.sub(r"\s+(?:too|as well|also|again)$", "", req["target"].strip(), flags=re.I)     # "paste it into Notepad too"
         target = resolve(req["target"])
         if not target:
             return False                                          # somewhere we can't place: leave it to the model

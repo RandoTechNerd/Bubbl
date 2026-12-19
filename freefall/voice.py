@@ -12,6 +12,17 @@ import time
 import numpy as np
 
 RATE = 16000
+# How loud speech must be to start listening: the room's own noise floor times a margin, never below a small minimum,
+# shifted by Settings > Mic sensitivity. (2026-12-19: a gate learned at setup, 0.0105, sat in the middle of his normal
+# speech, 0.007-0.013, once the microphone level was lower than at setup; only a loud "HEY BUBBLE" got through.)
+MIN_GATE = 0.0025
+SENSITIVITY = {"low": 1.8, "normal": 1.0, "high": 0.6}
+
+
+def start_level(floor, sens="normal"):
+    """The loudness that starts a recording, for this noise floor and sensitivity."""
+    k = SENSITIVITY.get(sens, 1.0)
+    return max(MIN_GATE, floor * 3.5) * k
 FRAME = 480  # 30 ms
 
 # "Hey Bubbl" (Bubbl was FreeFall until 2026-12-17: "Hey FreeFall" / "OK FreeFall" still work), plus the ways speech
@@ -311,7 +322,7 @@ class Listener(threading.Thread):
     def _listen(self):
         import sounddevice as sd
         with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=FRAME, callback=self._on_audio, device=getattr(self, "device", None)):
-            floor, pre, buf, voiced, quiet, talking = 0.004, [], [], 0, 0, False
+            floor, pre, buf, voiced, quiet, talking = 0.001, [], [], 0, 0, False      # a quiet room to begin with; it learns the real one in a few seconds
             checked, known, real_quiet, spec = 0, None, 0, None
             silent = 0
             while True:
@@ -325,11 +336,11 @@ class Listener(threading.Thread):
                     silent += 1
                     if silent >= 8:               # four seconds with nothing at all from the microphone: the stream has died quietly
                         raise OSError("the microphone stopped sending sound")
-                if self.off.is_set():
-                    self.talking = False
+                if self.off.is_set() or getattr(self, "reopen", False):
+                    self.talking = False; self.reopen = False
                     while not self._frames.empty():
                         self._frames.get_nowait()
-                    return                        # leaving this block closes the microphone
+                    return                        # leaving this block closes the microphone (and, for another microphone, opens that one)
                 if frame is None:
                     continue
                 rms = float(np.sqrt(np.mean(frame * frame))); self.rms = rms; self.frames_at = time.monotonic()
@@ -340,7 +351,7 @@ class Listener(threading.Thread):
                 if self.ptt_vk is not None:
                     loud, end_after = self._held(), 1
                 else:
-                    thr = max(self.gate, floor * 3.5)
+                    thr = start_level(floor, getattr(self, "sensitivity", "normal")); self.thr = thr
                     loud, end_after = rms > (thr * 0.65 if talking else thr), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
                     # Once someone is talking, their quieter syllables still count (65% of the gate): his own requests from across the
                     # room peaked at 0.016 with the gate at 0.0105, and fell apart into pieces. Starting still takes the full gate.
@@ -409,6 +420,8 @@ class Listener(threading.Thread):
                     self.timing = {"spoke": spoke, "ended": ended, "decoded": time.monotonic(), "early": bool(known)}   # for the per-stage timing line
                     self.early_last = bool(known)
                     known = None
+                    if audio is not None:
+                        self.last_level = float(np.sqrt(np.mean(audio * audio)))        # how loud it was, for "Test my mic"
                     if self.on_utterance and audio is not None:
                         try: self.on_utterance(text, audio, dict(getattr(self.whisper, "last", {}) or {}))
                         except Exception: pass

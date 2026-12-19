@@ -92,6 +92,16 @@ def log_utterance(text, audio, detail, keep_audio=True):
         os.makedirs(heard, exist_ok=True)
         stem = time.strftime("%H%M%S")
         level = float(np.sqrt(np.mean(audio * audio))); clip = None
+        # Only what was said to Bubbl (the wake phrase, or a follow-up it took) is kept as words and sound. Anything else
+        # is counted, never written: unless "keep missed clips for debugging" is on (off unless chosen, dev only).
+        from voice import strip_wake
+        mine = bool(strip_wake(text or "")[1]) or bool(re.match(r"^\W*(?:bubbl|bubble|bubbles)\b", text or "", re.I))
+        missed_ok = bool(ff.load_settings().get("keep_missed_clips"))
+        if not mine and not missed_ok:
+            with open(os.path.join(day, "heard.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"time": time.strftime("%H:%M:%S"), "text": None, "words_count": len((text or "").split()), "said_to_bubbl": False,
+                                    "seconds": round(len(audio) / 16000, 2), "loudness": round(level, 4), "audio": None}) + "\n")
+            return
         if keep_audio:
             clip = f"heard/{stem}.wav"
             with wave.open(os.path.join(day, clip), "wb") as f:

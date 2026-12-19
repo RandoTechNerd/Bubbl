@@ -353,6 +353,18 @@ OUR_MIC = re.compile(r"^(?:use|switch to|change to|choose|pick|select|listen (?:
 NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
 
 
+def mic_index(name):
+    """The sound device number for a microphone chosen by name, or None for the Windows default (or if it is gone)."""
+    if not name:
+        return None
+    try:
+        import sounddevice as sd
+        api = sd.default.hostapi if isinstance(sd.default.hostapi, int) and sd.default.hostapi >= 0 else 0
+        return next((i for i, dev in enumerate(sd.query_devices()) if dev["name"] == name and dev.get("max_input_channels", 0) > 0 and dev.get("hostapi") == api), None)
+    except Exception:
+        return None
+
+
 def microphones():
     """The microphones Windows offers, each once: [name]."""
     try:
@@ -621,7 +633,7 @@ def mine_unnamed(heard):
 
 def heard_as_request(heard):
     """Said without the name while the conversation is open: is it a real request Bubbl does by itself (a command, a
-    built-in question, a note, an edit)? Room chatter is not (2026-12-18 hand test: "Yeah.", "how's that shower going?")."""
+    built-in question, a note, an edit)? Room chatter is not (2026-12-18 hand test)."""
     import voice, quicknotes, edits
     t = tidy_heard(heard or "").strip()
     plain = t.rstrip(".!?")
@@ -1617,16 +1629,12 @@ def main():
     listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=0xA3 if args.ptt else None, patience=float(saved.get("patience", 1.15)))
     listener.complete = sounds_finished
     listener.complete_late = lambda t: sounds_finished(t, late=True)
-    listener.device = None
-    if saved.get("mic"):                                         # the microphone chosen by voice ("use the headset microphone")
-        try:
-            import sounddevice as sd
-            api = sd.default.hostapi if isinstance(sd.default.hostapi, int) and sd.default.hostapi >= 0 else 0
-            listener.device = next((i for i, dev in enumerate(sd.query_devices()) if dev["name"] == saved["mic"] and dev.get("max_input_channels", 0) > 0 and dev.get("hostapi") == api), None)
-            print(f"Microphone: {saved['mic']}" + ("" if listener.device is not None else " (not plugged in: using the Windows default)"))
-        except Exception:
-            pass
-    listener.gate = float(saved.get("gate", 0.012))             # set by the setup chat for this room and this voice
+    listener.device = mic_index(saved.get("mic"))               # the microphone chosen by voice or in the Mic menu; None = the Windows default
+    if saved.get("mic"):
+        print(f"Microphone: {saved['mic']}" + ("" if listener.device is not None else " (not plugged in: using the Windows default)"))
+    mic_now = [saved.get("mic") or None, 0.0]                    # the microphone in use, and the last "Test my mic" answered
+    listener.gate = float(saved.get("gate", 0.012))             # learned by the setup chat; kept for reference (the start level follows the room now)
+    listener.sensitivity = saved.get("mic_sensitivity", "normal")
     screen.HEARD_AS.update(saved.get("aliases", {}))            # and how this person's app names come out of the recogniser
     FAVOURITES[:] = list(saved.get("favourites", []))           # and the apps they use most
     s = Steerer(args, listener, None)
@@ -1899,6 +1907,13 @@ def main():
                     zoomer.bubble("Updating myself...", "working", ttl=20)
                     time.sleep(0.8)
                     restart()
+        cfg_m = load_settings()
+        listener.sensitivity = cfg_m.get("mic_sensitivity", "normal")      # Mic sensitivity, changed in the menu: at once
+        if (cfg_m.get("mic") or None) != mic_now[0]:                       # another microphone picked: switch now, no restart
+            mic_now[0] = cfg_m.get("mic") or None; listener.device = mic_index(mic_now[0]); listener.reopen = True
+            print(f"   (microphone: {mic_now[0] or 'the Windows default'})")
+        if isinstance(cfg_m.get("mic_test"), (int, float)) and cfg_m["mic_test"] > mic_now[1]:
+            mic_now[1] = cfg_m["mic_test"]; s.mic_test_until = now + 10.0                   # "Test my mic": the next thing heard is shown, not acted on
         paused = bool(load_settings().get("paused"))      # triple-click on the bubble: a full stop until it is clicked again
         if paused and not held[0]:
             listener.stop.set(); zoomer.release()         # whatever it was doing is cancelled
@@ -1979,11 +1994,17 @@ def main():
         if not heard:
             last_beat = 0.0                          # just a noise: let the bubble relax again
             continue
+        if time.monotonic() < getattr(s, "mic_test_until", 0.0):
+            # "Test my mic": what it heard, shown to the person who asked (never written to the log), and nothing done
+            s.mic_test_until = 0.0; woke_t = bool(voice.strip_wake(heard)[1])
+            save_settings({"mic_test_result": {"at": time.time(), "text": heard.strip()[:200], "woke": woke_t, "level": round(float(getattr(listener, "last_level", 0.0)), 4)}})
+            zoomer.bubble(("I heard my name. " if woke_t else "I heard you, but not my name. ") + "That's the test done.", "happy" if woke_t else "heard", ttl=6, heard=heard.strip()[:200])
+            continue
         if muted[0]:
             if wake_back(heard):
                 print(f"\n> {heard.strip()[:60]}   (back: {'unpause' if paused else 'unmute'})"); save_settings({"muted": False, "paused": False})
             elif args.record:
-                log_note(f"{'paused' if paused else 'muted'}, left alone: \"{heard[:80]}\"")
+                log_note(f"{'paused' if paused else 'muted'}, left alone ({len(heard.split())} words)")      # never the words: it was not said to Bubbl
             continue                                 # paused or muted: everything else goes unheard
         note_heard(heard)
         if s.answer is not None:
@@ -2012,7 +2033,7 @@ def main():
             open_until[0] = follow[0] = 0.0          # "that's all": close the conversation
             zoomer.bubble("", "listening", ttl=15); last_beat = 0.0
             continue
-        # Without the name, only a real request is taken: room chatter ("Yeah.", "how's that shower going?") is left quietly.
+        # Without the name, only a real request is taken: room chatter is left quietly.
         # With AI on, a longer follow-up ("now make it bigger") can still go to the model (2026-12-18 hand test).
         if not woke and stay_open and (busy or now < open_until[0]) and (heard_as_request(heard)
                                                                          or (len(heard.split()) >= 3 and load_settings().get("ai", True) and (load_settings().get("key_ok") is True or load_settings().get("brain_url")))):
@@ -2042,11 +2063,13 @@ def main():
             if mine and now - getattr(s, "_hinted", 0.0) > 20:
                 s._hinted = now; s._meant_me = (mine, now)
                 if args.record:
-                    log_note(f"heard, but no wake phrase: \"{heard[:120]}\" (asked: did you mean me?)")
+                    log_note(f"heard, no wake phrase ({len(heard.split())} words; asked: did you mean me?)")
                 zoomer.bubble("Did you mean me? Say yes.", "heard", ttl=8, heard=heard.strip()[:200]); previewed[0] = False
                 continue
             if args.record:
-                log_note(f"heard, but no wake phrase: \"{heard[:120]}\"")
+                # Speech not said to Bubbl is never written down, in any mode: only that something was heard, and how long
+                # it was (2026-12-19: the dev log held a private conversation from the room, word for word).
+                log_note(f"heard, no wake phrase ({len(heard.split())} words)")
             if voice.sounds_like_a_command(heard) and now - getattr(s, "_hinted", 0.0) > 20:
                 # It sounds like a request, but the wake phrase was not heard: say so in the bubble (not out loud), instead of nothing
                 s._hinted = now

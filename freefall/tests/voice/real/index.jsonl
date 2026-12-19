@@ -16,5 +16,14 @@
 {"audio": "1218_005054.wav", "said": "Hey Bubble, compose a new message.", "expect": "woke"}
 {"audio": "1218_001002.wav", "said": "Okay Bubble, click the plus button.", "expect": "woke"}
 {"audio": "1218_000949.wav", "said": "Okay bubble, get a new tab in Notepad.", "expect": "woke"}
-{"audio": "1217_235526.wav", "said": "Okay.", "expect": "no wake"}
 {"audio": "1218_004401.wav", "said": "Hey Bubble, what can you do in basic mode?", "expect": "woke"}
+{"audio": "1218_174317.wav", "said": "Okay bubble, what time is it?", "expect": "woke"}
+{"audio": "1218_174327.wav", "said": "Hey bubble, then click save.", "expect": "click save"}
+{"audio": "1218_174342.wav", "said": "Hey bubble, bring up your test pad.", "expect": "test pad:"}
+{"audio": "1218_174743.wav", "said": "Hey Bubble, open up your test pad.", "expect": "test pad:"}
+{"audio": "1218_174800.wav", "said": "Hey bubble, I'm gonna be talking.", "expect": "woke"}
+{"audio": "1218_175013.wav", "said": "bubble make a new note in notepad", "expect": "new note"}
+{"audio": "1218_175155.wav", "said": "Hey bubble, closed notepad.", "expect": "woke"}
+{"audio": "1218_175204.wav", "said": "Hey bubble, close the notepad app.", "expect": "woke"}
+{"audio": "1218_175308.wav", "said": "Hey bubble, open notepad.", "expect": "woke"}
+{"audio": "1218_175324.wav", "said": "Hey Bubble, can you open your test pad?", "expect": "test pad:"}

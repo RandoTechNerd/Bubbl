@@ -59,6 +59,10 @@ def main():
     ap.add_argument("--out"); ap.add_argument("--patience", type=float, default=1.2); ap.add_argument("--gate", type=float, default=0.012)
     ap.add_argument("--limit", type=int, default=0); ap.add_argument("--quick", action="store_true", help="(ignored: for the test runner)")
     ap.add_argument("--compare", action="store_true", help="also hear each whole clip at once and flag a replay that lost words (an early cut)")
+    ap.add_argument("--scale", type=float, default=1.0, help="play every clip this much louder or softer (0.5 = half as loud)")
+    ap.add_argument("--room", type=float, default=0.0015, help="the room noise between and around the clips (his room measured 0.0003)")
+    ap.add_argument("--old-gate", action="store_true", help="the start rule before 2026-12-19: never below the learned gate (--gate)")
+    ap.add_argument("--sens", default="normal", help="Mic sensitivity: low, normal, high")
     ap.add_argument("--speed", type=float, default=1.0, help="faster than real time: the words and routes are the same, the stage times are not")
     a = ap.parse_args()
     base = os.path.dirname(os.path.abspath(a.index))
@@ -68,7 +72,9 @@ def main():
     while ears.para is None and time.time() - t0 < 240:
         time.sleep(0.5)
     print(f"speech engine: {ears.engine}, patience {a.patience}s, gate {a.gate}\n", flush=True)
-    ear = voice.Listener(ears, patience=a.patience); ear.gate = a.gate
+    ear = voice.Listener(ears, patience=a.patience); ear.gate = a.gate; ear.sensitivity = a.sens
+    if a.old_gate:
+        voice.start_level = lambda floor, sens="normal", g=a.gate: max(g, floor * 3.5)
     ear.complete = getattr(freefall, "sounds_finished", freefall.known_whole)      # what the app uses at the first pause
     try:
         freefall.sounds_finished("x", late=True); ear.complete_late = lambda t: freefall.sounds_finished(t, late=True)   # and at 0.6 s
@@ -81,7 +87,7 @@ def main():
     st = freefall.Steerer(argparse.Namespace(window=None, dry_run=True, yes=False, quiet=True, no_llm=True, model=None, model_given=False,
                                              brain_url=None, brain_model=None, brain_key_env=None, record=False), None, None)
     said = []; st.say = lambda t, *x, **k: said.append(t); st.confirm = lambda w: (said.append("asks: " + w), False)[1]
-    rng = np.random.default_rng(7); quiet = lambda s: (rng.standard_normal(int(voice.RATE * s)) * 0.0015).astype("float32")
+    rng = np.random.default_rng(7); quiet = lambda s: (rng.standard_normal(int(voice.RATE * s)) * a.room).astype("float32")
     import threading
     feeding = threading.Event(); feeding.set()
     def room():                                              # the room between clips: the microphone never goes silent (it would be taken for unplugged)
@@ -94,7 +100,7 @@ def main():
     out = open(a.out, "w", encoding="utf-8") if a.out else None
     for it in items:
         path = it["audio"] if os.path.isabs(it["audio"]) else os.path.join(base, it["audio"])
-        sound = np.concatenate([quiet(0.3), load(path), quiet(a.patience + 1.2)]); ev.clear(); _did.clear(); said.clear()
+        sound = np.concatenate([quiet(0.3), load(path) * a.scale, quiet(a.patience + 1.2)]); ev.clear(); _did.clear(); said.clear()
         while not ear.heard.empty(): ear.heard.get_nowait()
         feeding.clear(); start = time.monotonic()
         for i in range(0, len(sound) - voice.FRAME + 1, voice.FRAME):
