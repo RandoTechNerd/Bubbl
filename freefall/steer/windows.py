@@ -116,12 +116,12 @@ class WindowsMixin:
         if not want_open:
             if not h:
                 self.say("The test pad isn't open.", "heard"); return
-            print("   (closing the test pad)")
+            print("\n> close the test pad   (test pad: close)")
             if not self.args.dry_run:
                 ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0); self.acted = True        # WM_CLOSE to the pad itself
             self.say("Closed the test pad.", "happy"); return
         if h:
-            print("   (test pad: already open, brought to the front)")
+            print("\n> open the test pad   (test pad: already open, to the front)")
             if not self.args.dry_run:
                 screen.activate(h); self.forced = h; self.acted = True
             self.say("Here's the test pad.", "happy"); return
@@ -131,7 +131,7 @@ class WindowsMixin:
         else:
             py = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
             cmd = [py if os.path.exists(py) else sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "test_pad.py"), log]
-        print(f"   (test pad: starting it)")
+        print("\n> open the test pad   (test pad: starting it)")
         if self.args.dry_run:
             return
         os.makedirs(os.path.dirname(log), exist_ok=True)

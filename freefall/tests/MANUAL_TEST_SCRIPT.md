@@ -13,8 +13,8 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 2. [ ] Say "OK Bubbl, what time is it?" It answers with the time. Your words show on the grey microphone line, and the answer sits under it in white.
 3. [ ] Say "Hey Bubbl" quickly, so it might come out as "He bubbles", then "click Save" on the Test Pad. It still wakes and clicks Save.
 4. [ ] While you talk, watch the grey line. Words appear as you say them, and the line is swapped for the exact words once you stop.
-5. [ ] Say something to someone else in the room, without the name. Bubbl does nothing, and anything it shows says it did not hear its name.
-6. [ ] Say "Hey Bubbl, what's the weather?" The bubble reacts as soon as you stop talking, with no long pause before it starts.
+5. [ ] Say something to someone else in the room, without the name, including right after a request (while it still listens for follow-ups). Bubbl does nothing and says nothing: "Yeah", "okay" and chatter are left alone. A real request without the name, like "scroll down", still works then.
+6. [ ] Say "Hey Bubbl, what's the weather?" The bubble reacts as soon as you stop talking, with no long pause before it starts. It gives the weather (basic mode, no AI). The first time, it asks your city: say "my city is" and the city, then ask again.
 7. [ ] With Notepad in front, say "Hey Bubbl, add more text to this note". It does not make a sticky note.
 
 ## Test Pad clicks and the lens

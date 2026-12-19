@@ -589,6 +589,20 @@ def known_whole(text):
                 or OUR_BUBBLE_SIZE.match(plain) or OUR_BUBBLE_HOME.match(plain))
 
 
+def heard_as_request(heard):
+    """Said without the name while the conversation is open: is it a real request Bubbl does by itself (a command, a
+    built-in question, a note, an edit)? Room chatter is not (2026-12-18 hand test: "Yeah.", "how's that shower going?")."""
+    import voice, quicknotes, edits
+    t = tidy_heard(heard or "").strip()
+    plain = t.rstrip(".!?")
+    if not plain:
+        return False
+    try:
+        return bool(voice.COMMANDISH.match(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain))
+    except Exception:
+        return bool(voice.COMMANDISH.match(t))
+
+
 def sounds_finished(text, late=False):
     """Heard so far, at the first short pause: is it a finished request? Either one Bubbl knows by heart (known_whole), or
     a short one with the wake phrase that the recogniser closed with a full stop or question mark and that does not trail
@@ -807,6 +821,10 @@ MISHEARD = [(re.compile(r"\b(?:b?rep|prep|brap|bret|brett|bread) ?code\b", re.I)
             (re.compile(r"^(?:pace|paced|pays) clip\b", re.I), "paste clip"),
             (re.compile(r"\bpass(?: the|a)? timer\b", re.I), "pasta timer"),                                           # "pasta timer", heard as "pass the timer"
             (re.compile(r"^(?:okay,? )?(?:free free fault|free fault|re-?fault|default)(?=,)", re.I), "FreeFall")]     # the name at the start, misheard
+# Glue at the start of a request, carried over from the last one: "then click Save", "and open Notepad", "okay, so close it" (2026-12-18 hand test)
+_GLUE = re.compile(r"^(?:(?:and then|and|then|so|okay|ok|alright|all right|also|well|um+|uh+|uhm|erm)[,.]?\s+)+(?=\w)", re.I)
+# "close" heard as "closed" / "closes" / "clothes": "closed notepad" (2026-12-18 hand test). Not "closed captions".
+_CLOSED = re.compile(r"^(?:closed|closes|clothes|clothe)\b(?!\s+caption)", re.I)
 _UMS = re.compile(r"(?:,\s*|(?<=\s))(?:um+|uh+|uhm|erm)[,.]?\s+", re.I)       # "open up um Bamboo Studio": a filler in the middle, not only at the start
 
 
@@ -846,6 +864,7 @@ def tidy_heard(text):
     and the names it keeps mishearing."""
     text = (text or "").strip()
     text = re.sub(r"\s{2,}", " ", _UMS.sub(" ", text))
+    text = _CLOSED.sub("close", _GLUE.sub("", text))
     for rx, right in MISHEARD:
         text = rx.sub(right, text)
     if re.search(r"\b[\w-]{3,}\.(?:com|org|net|io|dev|app|ai|co|me|us)\b", text):
@@ -1419,6 +1438,11 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             self.open_thing(m.group(1), m.group(2), command)     # "open YouTube Music" means the site, not a bookmark that says YouTube
             return
         actions = None if asking else brain.quick(command, elements)
+        if actions and m and m.group(1).lower() in ("open", "start", "launch") and apps.find(m.group(2)):
+            # "open notepad" is the app, not a checkbox whose long label mentions Notepad (2026-12-18 hand test). Only a
+            # control called that, or very nearly, wins over the app.
+            if brain.match(m.group(2), elements)[1] < 0.95 or not any(e["name"].lower().strip() in (m.group(2).lower(), m.group(2).lower() + " app") for e in elements):
+                actions = None
         if actions is not None and local_key(plain):
             # "open a new tab" is a key Windows already has. Only a control called exactly that beats the key.
             m = brain._CLICK.match(plain)
@@ -1461,6 +1485,9 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             zoomer.bubble("", "happy", ttl=15)
             return
         if self.unsure and (self.args.no_llm or (load_settings().get("key_ok") is not True and not load_settings().get("brain_url"))):
+            # A built-in answer ("what's the weather", "what time is it") needs no model: a follow-up gets it too (2026-12-18)
+            if common.handle(self, plain, command, load_settings=load_settings, save_settings=save_settings, heard=getattr(self, "as_heard", None)):
+                return
             print("   (not a command I know, and no model to ask: left alone)")
             zoomer.bubble("", "listening", ttl=15)
             return
@@ -1950,7 +1977,10 @@ def main():
             open_until[0] = follow[0] = 0.0          # "that's all": close the conversation
             zoomer.bubble("", "listening", ttl=15); last_beat = 0.0
             continue
-        if not woke and stay_open and (busy or now < open_until[0]) and (len(heard.split()) >= 3 or voice.COMMANDISH.match(heard) or voice.YES.match(heard.strip())):
+        # Without the name, only a real request is taken: room chatter ("Yeah.", "how's that shower going?") is left quietly.
+        # With AI on, a longer follow-up ("now make it bigger") can still go to the model (2026-12-18 hand test).
+        if not woke and stay_open and (busy or now < open_until[0]) and (heard_as_request(heard)
+                                                                         or (len(heard.split()) >= 3 and load_settings().get("ai", True) and (load_settings().get("key_ok") is True or load_settings().get("brain_url")))):
             cmd, woke, unsure = heard, True, True    # the conversation is open: taken as for Bubbl, but marked as unsure (a stray word or two is not taken at all)
         if not woke and (busy or attentive) and voice.COMMANDISH.match(heard):
             cmd, woke = heard, True                  # a follow-up: no wake phrase needed
@@ -1982,7 +2012,8 @@ def main():
         # Don't act on half a sentence: if it trails off on "and", "into", a comma... wait for the rest.
         plain_cmd = cmd.strip().rstrip(".!?")
         short_order = bool(voice.COMMANDISH.match(cmd)) and len(cmd.split()) <= 7 or (bool(DICT_ASK.match(plain_cmd)) and len(plain_cmd.split()) > 1) \
-            or known_whole(heard) or (getattr(listener, "early_last", False) and sounds_finished(heard))    # whole, or closed off at the first pause: no waiting to see if more is coming
+            or known_whole(heard) or known_whole("hey bubbl " + cmd) or sounds_finished("hey bubbl " + cmd, late=True) \
+            or (getattr(listener, "early_last", False) and sounds_finished(heard))       # finished after the full pause: no second 1.2 s wait    # whole, or closed off at the first pause: no waiting to see if more is coming
         if not busy and cmd and not args.ptt and not short_order:
             # People pause mid-thought. Before acting, give them a moment to go on: if they start talking again, it is all one request.
             deadline = time.monotonic() + 1.2

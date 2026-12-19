@@ -123,7 +123,8 @@ def main():
                 try:
                     with contextlib.redirect_stdout(buf): st.forced = None; st.handle(freefall.tidy_heard(cmd.strip()))
                     lines = [l.strip() for l in buf.getvalue().splitlines() if l.strip()]
-                    route = next((l for l in lines if l.startswith(">")), lines[0] if lines else "")
+                    route = next((l for l in lines if l.startswith(">") and re.search(r"\([^()]*\)\s*$", l)), None) \
+                        or next((l for l in lines if l.startswith(">")), lines[0] if lines else "")      # the line that names the rule, if any
                     m = re.search(r"\(([^()]*)\)\s*$", route); route = m.group(1) if m else ("needs AI" if any("needs AI" in l or "couldn't match" in l for l in lines) else route[2:60])
                 except Exception as e:
                     route = f"CRASH {type(e).__name__}: {str(e)[:60]}"

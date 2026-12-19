@@ -183,7 +183,7 @@ def log_note(text):
     try:
         day = os.path.join(ff.SESSIONS, time.strftime("%Y-%m-%d"))
         os.makedirs(day, exist_ok=True)
-        with open(os.path.join(day, "log.md"), "a", encoding="utf-8") as f:
+        with open(os.path.join(day, "log.md"), "a", encoding="utf-8-sig") as f:      # a BOM on a new file: Windows tools read the quotes right
             f.write(f"*{time.strftime('%H:%M:%S')}  {text}*\n\n")
     except OSError:
         pass

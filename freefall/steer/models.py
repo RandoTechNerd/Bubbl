@@ -501,7 +501,7 @@ class ModelMixin:
                      "error": error, "before": before, "after": after}
             with open(os.path.join(day, "requests.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
-            with open(os.path.join(day, "log.md"), "a", encoding="utf-8") as f:      # the same thing, for people to read
+            with open(os.path.join(day, "log.md"), "a", encoding="utf-8-sig") as f:      # the same thing, for people to read
                 f.write(f"## {entry['time'][11:]}  {command}\n\n")
                 if heard is not None and heard != command:
                     f.write(f"- Heard: \"{heard}\"\n")
