@@ -543,7 +543,37 @@ class HomeBubble(QWidget):
             p.setPen(QColor(139, 224, 164) if good else QColor(141, 155, 176)); p.drawText(QRectF(x0, y + 2, w - 50, hs), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fs.elidedText(r["note"], Qt.TextElideMode.ElideRight, int(w - 50)))
         p.setOpacity(1.0)
 
-    SHORT_WORDS = ("Paused", "Muted", "Listening")
+    SHORT_WORDS = ("Paused", "Muted", "Listening", "Sleeping")
+
+    def awake(self, left, total=300.0):
+        """Awake for `left` seconds more (a thin ring that empties), or asleep (0): "Sleeping", then a dim bubble with a z.
+        Waking from sleep shows a short "Listening"."""
+        now = time.monotonic(); was_asleep = getattr(self, "_asleep", False); was_awake = getattr(self, "_awake_end", 0.0) > now
+        if left > 0:
+            self._awake_end = now + left; self._awake_total = max(left, total); self._asleep = False
+            if was_asleep and not getattr(self, "_mark", None): self.set("Listening", "happy", 6.0)
+        else:
+            self._awake_end = 0.0
+            if was_awake and not getattr(self, "_mark", None): self.set("Sleeping", "idle", 6.0)
+            self._asleep = True; self._asleep_t0 = now + (0.75 if was_awake else 0.0)
+        if self.isVisible() and not self.docked: self._run(40)
+
+    def _paint_awake(self, p, x, y, R, now):
+        """On the small bubble: awake, a thin ring that empties as the awake time runs out; asleep, dimmer, with a small z."""
+        end = getattr(self, "_awake_end", 0.0)
+        if end > now:
+            frac = max(0.0, min(1.0, (end - now) / max(1.0, getattr(self, "_awake_total", 300.0))))
+            p.save(); p.setBrush(Qt.BrushStyle.NoBrush); rr = R * 1.0 + max(2.0, R * 0.08)
+            p.setPen(QPen(QColor(125, 211, 252, 55), max(1.6, R * 0.07))); p.drawEllipse(QPointF(x, y), rr, rr)             # the track
+            p.setPen(QPen(QColor(125, 211, 252, 210), max(1.6, R * 0.07), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(QRectF(x - rr, y - rr, rr * 2, rr * 2), 90 * 16, int(-360 * 16 * frac))                           # what is left, from the top
+            p.restore()
+        elif getattr(self, "_asleep", False) and now >= getattr(self, "_asleep_t0", 0.0):
+            k = min(1.0, (now - getattr(self, "_asleep_t0", now)) / 0.3)
+            p.save(); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(8, 12, 20, int(95 * k))); p.drawEllipse(QPointF(x, y), R * 0.98, R * 0.98)
+            f = QFont("Segoe UI"); f.setBold(True); f.setPointSizeF(max(6.5, R * 0.42)); p.setFont(f)
+            p.setPen(QColor(214, 222, 234, int(220 * k))); p.drawText(QRectF(x + R * 0.12, y - R * 0.82, R * 0.7, R * 0.7), Qt.AlignmentFlag.AlignCenter, "z")
+            p.restore()
 
     def hearing_paused(self):
         """Paused or muted, still listening for "come back", and sound is coming in right now."""
@@ -741,6 +771,8 @@ class HomeBubble(QWidget):
                 p.setOpacity(1.0)
                 pane_glint(p, gx - R * 0.52, gy - R * 0.58, R * 0.2, 130)
             else: oil_glare(p, gx, gy, R, R, lens=0.0, strength=0.8 + 0.2 * self._dark, crescent=(w <= R * 2 + 3))
+            if not getattr(self, "_mark", None) and not self._text and w <= R * 2 + 3:
+                self._paint_awake(p, c.x(), c.y(), R, now)
             if getattr(self, "_mark", None) and not self._text and w <= R * 3.2:
                 fade = max(0.0, min(1.0, 1.0 - (w - R * 2 - 3) / (R * 1.2))) * min(1.0, (now - getattr(self, "_mark_t0", 0.0)) / 0.15)
                 p.setOpacity(fade); self._paint_mark(p, c.x(), c.y(), R, now); p.setOpacity(1.0)
@@ -870,7 +902,11 @@ class HomeBubble(QWidget):
         for label, key, on, off in (("Fast mode (barely pause before clicking)", "pace", "fast", "show"), ("Rest in the taskbar until called", "rest", "taskbar", "float")):
             a = m.addAction(label); a.setCheckable(True); a.setChecked(cfg.get(key) == on); a.triggered.connect(lambda checked, k=key, y=on, n=off: pick({k: y if checked else n}))
         a = m.addAction("Speak replies out loud"); a.setCheckable(True); a.setChecked(bool(cfg.get("speak", True))); a.triggered.connect(lambda checked: pick({"speak": bool(checked)}))
-        a = m.addAction("Stay open for follow-ups (no wake phrase)"); a.setCheckable(True); a.setChecked(bool(cfg.get("stay_open", True))); a.triggered.connect(lambda checked: pick({"stay_open": bool(checked)}))
+        from mag.mic import awake_minutes as _awm
+        aw = m.addMenu("Stay awake after Hey Bubbl"); aw.setStyleSheet(qss); now_aw = _awm(cfg)        # replaces "Stay open for follow-ups"
+        for v in (0, 1, 2, 5, 10, 20, 30, 60):
+            a = aw.addAction("Off (say Hey Bubbl every time)" if v == 0 else f"{v} minute{'s' if v != 1 else ''}" + ("  (normal)" if v == 5 else ""))
+            a.setCheckable(True); a.setChecked(v == now_aw); a.triggered.connect(lambda _, n=v: pick({"awake_minutes": n}))
         a = m.addAction("Fast lane (quick requests use the fastest model)"); a.setCheckable(True); a.setChecked(bool(cfg.get("fast_lane", True))); a.triggered.connect(lambda checked: pick({"fast_lane": bool(checked)}))
         a = m.addAction("Use AI (off = basic mode)"); a.setCheckable(True); a.setChecked(bool(cfg.get("ai", True))); a.triggered.connect(lambda checked: pick({"ai": bool(checked), "key_ok": None}))
         a = m.addAction("Send dictation when I stop talking (never mail or buying)"); a.setCheckable(True); a.setChecked(bool(cfg.get("auto_send", True))); a.triggered.connect(lambda checked: pick({"auto_send": bool(checked)}))

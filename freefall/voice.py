@@ -317,7 +317,7 @@ class Listener(threading.Thread):
                 sd._terminate(); sd._initialize()      # look at the sound devices afresh, so a new default microphone is found
             except Exception:
                 pass
-            time.sleep(1.0)
+            time.sleep(0.4 if self.reopened < 5 else 1.0)          # quickly at first; a missing microphone is retried every second
 
     def _listen(self):
         import sounddevice as sd
@@ -334,7 +334,7 @@ class Listener(threading.Thread):
                 except queue.Empty:
                     frame = None
                     silent += 1
-                    if silent >= 8:               # four seconds with nothing at all from the microphone: the stream has died quietly
+                    if silent >= 4:               # two seconds with nothing at all from the microphone (it sends every 30 ms): the stream has died quietly
                         raise OSError("the microphone stopped sending sound")
                 if self.off.is_set() or getattr(self, "reopen", False):
                     self.talking = False; self.reopen = False

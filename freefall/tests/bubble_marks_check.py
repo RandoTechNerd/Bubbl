@@ -136,6 +136,27 @@ for mark, look in (("paused", amber), ("muted", red)):             # a reply sti
     hb.set("It is 6:58 PM.", "happy", 20.0, heard="what time is it"); follow(0.6)
     hb.set(mark.title(), "muted", 20.0, mark=mark); follow(0.2)
     check(f"{mark} with a reply and heard line up: straight to the small sign, the heard line goes", hb._w <= hb.R * 2 + 6 and not hb._text and not hb._heard_on() and sign_px(look) > 3, f"w={hb._w:.0f}")
+# Awake and asleep: a thin ring that empties as the awake time runs out; "Sleeping", then dimmer with a small z; waking
+# shows "Listening" and the ring again. Dark and clear, 60/100/200 percent. (2026-12-19)
+blue = lambda c: c.alpha() > 120 and 90 < c.red() < 170 and 185 < c.green() < 235 and c.blue() > 225     # the ring's own colour (125, 211, 252)
+aw_rows = []
+for theme in ("dark", "clear"):
+    for pct in (60, 100, 200):
+        ff_save({"bubble": theme, "bubble_size": pct, "paused": False, "muted": False}); hb.set("", "idle", 0.0); hb._asleep = False; hb._awake_end = 0.0; follow(0.6)
+        base = sign_px(blue)                                         # the plain small bubble: its rim has a little of that blue
+        hb.awake(300.0, 300.0); follow(0.3); full = sign_px(blue) - base; img_full = hb.grab().toImage()
+        hb.awake(75.0, 300.0); follow(0.3); quarter = sign_px(blue) - base; img_q = hb.grab().toImage()
+        check(f"{theme} {pct}%: awake: a ring round the bubble that empties as the time runs out", full > 3 and 0 < quarter < full * 0.6, f"full {full} quarter {quarter} base {base}")
+        hb.awake(0); follow(0.3); said = hb._text; follow(1.4)
+        img_sleep = hb.grab().toImage(); dimmed = hb._asleep and not hb._text and hb._w <= hb.R * 2 + 6 and sign_px(blue) <= base + 1
+        check(f"{theme} {pct}%: falling asleep: a short \"Sleeping\", then the small bubble, dimmer, no ring", said == "Sleeping" and dimmed, f"said={said!r}")
+        hb.awake(300.0, 300.0); follow(0.2); woke_word = hb._text; follow(1.2)
+        check(f"{theme} {pct}%: waking: a short \"Listening\", then the ring again", woke_word == "Listening" and not hb._asleep and sign_px(blue) > base + 3)
+        hb.set("Paused", "muted", 20.0, mark="paused"); follow(0.3)
+        check(f"{theme} {pct}%: paused wins over awake: the bars, no ring", sign_px(blue) <= base + 1 and sign_px(amber) > 3)
+        hb.set("Listening", "happy", 6.0); follow(1.0); hb.awake(0); follow(1.6)
+        if pct == 100: aw_rows.append([img_full, img_q, img_sleep])
+strip(aw_rows, os.path.join(OUT, "awake_strip.png")); print("awake strip:", os.path.join(OUT, "awake_strip.png"), "(rows: dark, clear; awake full, a quarter left, asleep)")
 strip(rows, os.path.join(OUT, "pause_strip.png"))
 print("frame strip:", os.path.join(OUT, "pause_strip.png"), "(rows: pause to bars every 40 ms; idle breathing every 0.7 s; voice coming in every 0.2 s; unpause every 0.2 s)")
 print("pictures:", OUT)

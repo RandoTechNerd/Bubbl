@@ -53,6 +53,7 @@ from findfiles import (
 from appfind import (
     FAVOURITES, _installed, installed_apps, _APP_IDS, is_app_window, app_ids, installed_id, favourite, apps_named,
     find_app)
+import heardlog          # the last hour of speech, on this PC only
 from heardlog import (
     KEEP_REQUESTS, Tee, grab_screen, Filmstrip, log_utterance, files_of, voice_words, log_flag, HEARD, KEEP_HEARD,
     note_heard, mark_heard, heard_unused, heard_block, log_note)
@@ -830,6 +831,39 @@ def load_settings():
 FOLLOW_UP = 10.0   # seconds after a command during which a follow-up that sounds like a command needs no wake phrase
 OPEN_FOR = 60.0    # with "stay open" on, seconds after each exchange during which anything said is taken as meant for Bubbl
 DWELL = 0.6   # seconds the lens sits on a target before the click, so you can say "stop" or move the mouse
+# Awake and asleep (2026-12-19): after the wake phrase Bubbl stays awake for a few minutes and takes real requests
+# without it; then it sleeps until it hears its name. "stay awake for 20 minutes", "go to sleep".
+AWAKE_DEFAULT = 5
+_NUMS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+         "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty five": 45, "fifty": 50, "sixty": 60, "half an": 30}
+OUR_AWAKE = re.compile(r"^(?:please )?(?:stay|keep|be) (?:awake|listening|on|open)(?: for (?P<n>\d{1,2}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty(?: five)?|fifty|sixty|half an) ?(?P<u>minutes?|mins?|hours?|hour))?(?: please)?$", re.I)
+OUR_SLEEP = re.compile(r"^(?:please )?(?:go to sleep|go back to sleep|sleep|time to sleep|you can (?:go to )?sleep|stop listening(?: for now)?|nap)(?: now| please)?$", re.I)
+
+
+def awake_minutes(cfg=None):
+    """Minutes Bubbl stays awake after the wake phrase (0 = always say it). "Stay open for follow-ups" off means 0."""
+    cfg = cfg if cfg is not None else load_settings()
+    if "awake_minutes" not in cfg:
+        return AWAKE_DEFAULT if cfg.get("stay_open", True) else 0
+    try:
+        return max(0, min(60, int(cfg.get("awake_minutes"))))
+    except (TypeError, ValueError):
+        return AWAKE_DEFAULT
+
+
+def awake_for_said(text):
+    """"stay awake for 20 minutes" -> 20; "stay awake" -> None (the usual time); not that -> False."""
+    m = OUR_AWAKE.match((text or "").strip().rstrip(".!?"))
+    if not m:
+        return False
+    if not m.group("n"):
+        return None
+    n = m.group("n").lower(); k = int(n) if n.isdigit() else _NUMS.get(n, 5)
+    if n == "half an":
+        return 30
+    return max(1, min(60, k * (60 if (m.group("u") or "").lower().startswith("h") else 1)))
+
+
 OUR_HUSH = re.compile(r"^(?:that'?s all|that is all|never ?mind|thanks?(?: you)?,? that'?s all|stop listening|go to sleep|i'?m done|we'?re done)$", re.I)
 # What this PC already has open for the common kinds of job, so a model does not go hunting or start a second mail app.
 KINDS = (("Email", ("outlook", "gmail", "thunderbird", "proton mail", "yahoo mail")), ("Browser", ("chrome", "edge", "firefox", "brave", "opera")),
@@ -1771,9 +1805,15 @@ def main():
             zoomer.bubble("", "voice", ttl=15, heard=text[-200:])      # what it is hearing: the grey microphone line, the reply comes under it
     listener.on_partial = on_partial
     previewed = [False]      # live words were shown for this utterance: the real transcript replaces them, whatever happens next
+    def on_utterance(text, audio, detail):
+        woke_u = bool(voice.strip_wake(text or "")[1])
+        heardlog.keep_recent(text, audio, woke_u)                    # the last hour, on this PC only (pruned below)
+        if args.record:
+            log_utterance(text, audio, detail, keep_audio=args.dev)   # the dev log: what was said to Bubbl; the rest only counted
     if args.record:
         listener.whisper.detail = True
-        listener.on_utterance = lambda text, audio, detail: log_utterance(text, audio, detail, keep_audio=args.dev)
+    listener.on_utterance = on_utterance
+    heardlog.prune_recent(); pruned_at = [time.monotonic()]
     listener.start()
     print('Listening. Hold Right Ctrl and speak.' if args.ptt else 'Listening. Say "Hey Bubbl, click Save".')
     print('Say "stop" while it is working to cancel, or just move the mouse. Ctrl+C quits.')
@@ -1815,12 +1855,10 @@ def main():
     held = [False]          # paused by a triple-click on the bubble
 
     def open_for():
-        """How long the conversation stays open after the wake phrase or an exchange: a minute unless Settings says otherwise."""
-        try:
-            return max(5.0, min(600.0, float(load_settings().get("open_for", OPEN_FOR))))
-        except (TypeError, ValueError):
-            return OPEN_FOR
-    open_until = [0.0]      # until this moment the conversation is open: anything said is taken as a request
+        """How long Bubbl stays awake after the wake phrase or a request it acted on: Settings > Microphone (1-60 minutes)."""
+        return awake_minutes() * 60.0
+    open_until = [0.0]      # until this moment Bubbl is awake: a real request needs no wake phrase
+    awake_sent = [-1.0]     # the awake time last shown on the bubble (its ring), so it is sent only when it changes
 
     def restart():
         ctypes.windll.kernel32.CloseHandle(mutex)
@@ -1880,7 +1918,7 @@ def main():
         s.say("You left me some feedback before. Say: work on my feedback.", "heard")      # saved by the installed app, now that this one can act on it
     while True:
         now = time.monotonic()
-        busy, attentive = listener.busy.is_set(), now < max(follow[0], open_until[0] if not args.no_open else 0.0)
+        busy, attentive = listener.busy.is_set(), now < max(follow[0] if awake_minutes() > 0 else 0.0, open_until[0] if not args.no_open else 0.0)   # awake time off: the name every time
         if not busy:
             try:
                 s.tick_watches()                             # anything being checked on a timer
@@ -1908,6 +1946,8 @@ def main():
                     time.sleep(0.8)
                     restart()
         cfg_m = load_settings()
+        if now - pruned_at[0] > 180:
+            pruned_at[0] = now; heardlog.prune_recent()                 # anything over an hour old goes, every few minutes
         listener.sensitivity = cfg_m.get("mic_sensitivity", "normal")      # Mic sensitivity, changed in the menu: at once
         if (cfg_m.get("mic") or None) != mic_now[0]:                       # another microphone picked: switch now, no restart
             mic_now[0] = cfg_m.get("mic") or None; listener.device = mic_index(mic_now[0]); listener.reopen = True
@@ -1915,6 +1955,13 @@ def main():
         if isinstance(cfg_m.get("mic_test"), (int, float)) and cfg_m["mic_test"] > mic_now[1]:
             mic_now[1] = cfg_m["mic_test"]; s.mic_test_until = now + 10.0                   # "Test my mic": the next thing heard is shown, not acted on
         paused = bool(load_settings().get("paused"))      # triple-click on the bubble: a full stop until it is clicked again
+        if not (paused or cfg_m.get("muted")):            # the awake ring on the bubble: shown when it starts or is renewed, gone when it sleeps
+            if now < open_until[0] and abs(open_until[0] - awake_sent[0]) > 0.5:
+                awake_sent[0] = open_until[0]; zoomer.awake(open_until[0] - now, max(60.0, open_for()))
+            elif now >= open_until[0] and awake_sent[0] > 0:
+                awake_sent[0] = -1.0; zoomer.awake(0)
+        else:
+            awake_sent[0] = 0.0 if now < open_until[0] else -1.0          # paused or muted: its own sign wins; shown again after
         if paused and not held[0]:
             listener.stop.set(); zoomer.release()         # whatever it was doing is cancelled
             print("   (paused)")
@@ -2028,19 +2075,26 @@ def main():
             known[0] = known[0] or bool(voice.WAKE.match(heard))
             if not args.no_open:
                 open_until[0] = now + open_for()     # the wake phrase opens the conversation by itself: a minute to follow up without saying it again
-        stay_open = not args.no_open and load_settings().get("stay_open", True)
-        if not woke and now < open_until[0] and OUR_HUSH.match(heard.strip().rstrip(".!?")):
-            open_until[0] = follow[0] = 0.0          # "that's all": close the conversation
-            zoomer.bubble("", "listening", ttl=15); last_beat = 0.0
+        stay_open = not args.no_open and awake_minutes() > 0
+        said_plain = voice.strip_wake(heard)[0].strip().rstrip(".!?") if woke else heard.strip().rstrip(".!?")
+        if (woke or now < open_until[0]) and (OUR_SLEEP.match(said_plain) or (not woke and OUR_HUSH.match(said_plain))):
+            open_until[0] = follow[0] = 0.0; awake_sent[0] = -1.0     # "go to sleep", "that's all": asleep until the wake phrase
+            print("\n> go to sleep   (asleep: wake phrase only)"); zoomer.awake(0); last_beat = 0.0
             continue
-        # Without the name, only a real request is taken: room chatter is left quietly.
-        # With AI on, a longer follow-up ("now make it bigger") can still go to the model (2026-12-18 hand test).
-        if not woke and stay_open and (busy or now < open_until[0]) and (heard_as_request(heard)
-                                                                         or (len(heard.split()) >= 3 and load_settings().get("ai", True) and (load_settings().get("key_ok") is True or load_settings().get("brain_url")))):
+        mins = awake_for_said(said_plain) if (woke or now < open_until[0]) else False
+        if mins is not False:
+            if mins: save_settings({"awake_minutes": mins})
+            open_until[0] = now + (mins or awake_minutes() or AWAKE_DEFAULT) * 60.0
+            print(f"\n> stay awake   (awake for {int((open_until[0] - now) // 60)} minutes)")
+            zoomer.bubble(f"Awake for {int(round((open_until[0] - now) / 60))} minutes.", "happy", ttl=3); s.text_until = now + 2.5
+            continue
+        # Awake, without the name: only a real request is taken. Room chatter is left quietly, never answered and never
+        # sent anywhere, in AI mode too (2026-12-19).
+        if not woke and stay_open and (busy or now < open_until[0]) and heard_as_request(heard):
             cmd, woke, unsure = heard, True, True    # the conversation is open: taken as for Bubbl, but marked as unsure (a stray word or two is not taken at all)
         if not woke and (busy or attentive) and voice.COMMANDISH.match(heard):
             cmd, woke = heard, True                  # a follow-up: no wake phrase needed
-        if not woke and stay_open and time.monotonic() < getattr(s, "asked_until", 0) and len(heard.split()) >= 1:
+        if not woke and time.monotonic() < getattr(s, "asked_until", 0) and len(heard.split()) >= 1:
             cmd, woke, unsure = heard, True, True    # Bubbl asked something a moment ago: this is the answer
         if not woke and (getattr(s, "scroller", None) or {}).get("on") and OUR_SCROLL_PACE.match(heard.strip().rstrip(".!?").lower()):
             cmd, woke, unsure = heard.strip().rstrip(".!?"), True, False       # scrolling to read along: "faster", "slower", "stop" need no wake phrase
@@ -2102,8 +2156,14 @@ def main():
             if not cmd:
                 winsound.Beep(880, 70)
             zoomer.bubble("" if cmd else "Listening...", "heard", ttl=10, heard=(f"{cmd} ..." if cmd else None))
-            more = listener.next(timeout=1.4 if trailing else 3)
+            more = listener.next(timeout=1.4 if trailing else (6 if not cmd else 3))
             if not more:
+                if not cmd:
+                    # Woken, then nothing: never left hanging on "Listening..." (2026-12-19 "hears Hey Bubble then freezes").
+                    # It says so, and stays awake, so the request can come without the name.
+                    open_until[0] = max(open_until[0], time.monotonic() + max(60.0, open_for()))
+                    zoomer.bubble("Still here, what do you need?", "heard", ttl=8); s.text_until = time.monotonic() + 6
+                    print("   (woken, nothing asked: still here, awake)")
                 break
             note_heard(more)
             cmd = f"{cmd} {voice.strip_wake(more)[0]}".strip()

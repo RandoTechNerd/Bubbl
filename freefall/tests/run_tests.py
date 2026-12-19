@@ -350,7 +350,10 @@ def unit_talk():
     freefall.note_heard("OK Bubbl, click save"); freefall.mark_heard("click save", "asked")
     sm = lambda t: bool(freefall.SAID_IT.match(freefall.normalize(t)))
     check("memory: what was heard and left alone is kept, and a request is not mistaken for it", freefall.heard_unused() == ["Idea two, show it working in email. Idea three, a long transcription."]
-          and "not acted on] Idea two" in freefall.heard_block() and "a request, handled] click save" in freefall.heard_block())
+          and "Idea two" not in freefall.heard_block() and "a request, handled] click save" in freefall.heard_block())     # not said to Bubbl: never sent on its own (2026-12-19)
+    freefall.note_heard("Hey Bubbl, type what I said a minute ago")
+    check("memory: the words left alone go to a model only when the request asks for them", "not acted on] Idea two" in freefall.heard_block())
+    freefall.HEARD.pop()
     check("memory: asking for what was said is understood many ways, and ordinary typing is not", sm("type what I just said") and sm("you missed a big chunk") and sm("type that out") and sm("add what I said earlier into notepad")
           and sm("can you type the rest of what I said") and sm("put what you missed in notepad") and not sm("type hello world") and not sm("add a new slide") and not sm("type that I will be late"))
     freefall.mark_heard("Idea two, show it working in email. Idea three, a long transcription.", "typed")
@@ -565,7 +568,7 @@ def unit_name():
               saved.get("setup_done") and saved.get("name") == "Jarvis" and "jarvas" in saved.get("name_heard", [])
               and saved.get("mine", {}).get("browser") == "Chrome" and saved.get("mine", {}).get("email") == "Gmail"
               and any("Hey Jarvis, open my email" in t for t in said) and sum("Say:" in t and "Chrome" in t for t in said) == 0
-              and len([t for t in said if "Which apps" in t]) == 1 and any(t.startswith("All set") for t in said), " | ".join(said)[-400:])
+              and len([t for t in said if "Which apps" in t]) == 1 and any(t.startswith("You're set up") for t in said), " | ".join(said)[-400:])
         check("setup: the card shows the microphone and the words heard the whole way", stub.cards and all(c.get("mic") == "Microphone: Test mic" for c in stub.cards)
               and stub.setup_card is None, str(stub.cards[:2]))
         # nothing heard: it says why and asks again, instead of moving on

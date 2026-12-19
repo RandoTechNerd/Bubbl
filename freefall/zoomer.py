@@ -186,6 +186,16 @@ def diagram(title, nodes, links=(), ttl=60):
     return _send({"cmd": "diagram", "title": title, "nodes": list(nodes)[:12], "links": [list(l) for l in links][:24], "ttl": ttl})
 
 
+def awake(left, total=300.0):
+    """Awake for `left` more seconds (a ring round the bubble that empties as it runs out), or asleep (left 0)."""
+    return _send({"cmd": "awake", "left": max(0.0, float(left)), "total": max(1.0, float(total))})
+
+
+def setup_end():
+    """The short card at the end of setup: what it listens for, what it keeps and sends, where to find more."""
+    return _send({"cmd": "setup_end"})
+
+
 def release():
     return _send({"cmd": "release"})
 

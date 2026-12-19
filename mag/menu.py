@@ -38,6 +38,9 @@ A model running on your own PC (Ollama, LM Studio) needs no key at all, just its
 
 FAQ_HTML = """
 <p><b style='color:#7DD3FC'>How do I talk to it?</b><br>Say <b>Hey Bubbl</b>, then what you want: <i>click Save</i>, <i>type hello</i>, <i>press control S</i>, <i>scroll down</i>, or a whole sentence like <i>save this and open the settings</i>.</p>
+<p><b style='color:#7DD3FC'>What does Bubbl keep and send?</b><br>It listens for <b>Hey Bubbl</b>, then stays awake for a few minutes (Settings, Microphone).
+Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what you say to Bubbl goes to your AI provider. Basic mode sends nothing to AI.
+<b>Clear recent audio now</b> is in Settings, Microphone.</p>
 <p><b style='color:#7DD3FC'>How do I stop it?</b><br>Say <b>stop</b>, or just move the mouse. It lets go and floats back to its bubble.</p>
 <p><b style='color:#7DD3FC'>Will it do something drastic on its own?</b><br>No. Send, delete, buy, publish and the like wait for you to say <b>yes</b>.</p>
 <p><b style='color:#7DD3FC'>What do the colours mean?</b><br>Clear: resting. Lavender: it heard you. Amber: working. Green hop: done. Red shake: that didn't work. Blue: you took over.</p>
@@ -171,10 +174,11 @@ class BubblePanel(QWidget):
         mrow0 = QHBoxLayout(); b_mic = QPushButton("Microphone, level and test"); b_mic.clicked.connect(lambda: __import__("mag.mic", fromlist=["show_panel"]).show_panel()); mrow0.addWidget(b_mic); mrow0.addStretch(); sl.addLayout(mrow0)
         mic_h = QLabel("Pick the microphone, watch the level move as you talk (listening starts at the white line), set how sensitive it is, and test it with \"Hey Bubbl\".")
         mic_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); mic_h.setWordWrap(True); sl.addWidget(mic_h)
-        self.c_missed = QCheckBox("Keep missed clips for debugging (developers)"); self.c_missed.setChecked(bool(ff_load().get("keep_missed_clips")))
-        self.c_missed.clicked.connect(lambda c: ff_save({"keep_missed_clips": bool(c)})); sl.addWidget(self.c_missed)
-        mc_h = QLabel("Off: speech that wasn't said to Bubbl is never written down or kept, only counted. On: it is kept as words and sound in the dev log, to look into misses.")
-        mc_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); mc_h.setWordWrap(True); sl.addWidget(mc_h)
+        head("Privacy")
+        from mag import ready as _ready
+        _ready.fill(sl, self.owner)
+        b_clear = QPushButton("Clear recent audio now"); b_clear.clicked.connect(lambda: (__import__("mag.mic", fromlist=["clear_recent"]).clear_recent(), b_clear.setText("Cleared")))
+        crow2 = QHBoxLayout(); crow2.addWidget(b_clear); crow2.addStretch(); sl.addLayout(crow2)
         self.c_phones = QCheckBox("Headphone mode: talk me through everything"); self.c_phones.clicked.connect(lambda c: ff_save({"headphones": bool(c)})); sl.addWidget(self.c_phones)
         ph = QLabel("For when you can't look at the screen. Bubbl still does the work, but says each step out loud, says where you land, and reads results. Or say: headphone mode on.")
         ph.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); ph.setWordWrap(True); sl.addWidget(ph)

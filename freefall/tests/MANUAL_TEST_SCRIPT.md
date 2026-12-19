@@ -83,3 +83,14 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 ## Wrap up
 
 41. [ ] Right-click the bubble and choose "Quit Bubbl". The bubble and the listening both stop.
+
+## Awake, asleep and privacy
+
+42. [ ] Say "Hey Bubbl, what time is it?" A thin ring appears round the small bubble. Then say "scroll down" without the name: it works, and the ring fills again.
+43. [ ] While the ring shows, chat with someone in the room. Bubbl does nothing and says nothing.
+44. [ ] Say "Hey Bubbl, go to sleep". A short "Sleeping", then the bubble dims with a small z. "scroll down" without the name now does nothing.
+45. [ ] Say "Hey Bubbl" and nothing else, then wait. Within about 6 seconds it says "Still here, what do you need?". Say "scroll down": it works without the name.
+46. [ ] Say "Hey Bubbl, stay awake for 2 minutes". It says "Awake for 2 minutes". Right-click the bubble > Stay awake after Hey Bubbl shows 2 minutes ticked.
+47. [ ] Right-click the bubble > Microphone > Mic level and test. The bar moves as you talk and turns green past the white line. Press Test my mic and say "Hey Bubbl": it shows what it heard.
+48. [ ] Settings > Privacy shows the four lines, FAQ, bubbl.my and Contact. Press Clear recent audio now: it says Cleared.
+49. [ ] Say "Hey Bubbl, what do you keep and send?" It answers with the same words as Settings > Privacy.

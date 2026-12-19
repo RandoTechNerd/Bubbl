@@ -37,7 +37,7 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
   <p class="intro">Work down the list and tick each box. If a step fails, write what you saw next to it and carry on. Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad".</p>
   <div class="bar">
     <div class="track"><div class="fill" id="fill"></div></div>
-    <span class="count" id="count">0 of 42 done</span>
+    <span class="count" id="count">0 of 50 done</span>
     <button id="copy">Copy results</button>
     <button id="reset">Start over</button>
     <span class="copied" id="copied"></span>
@@ -112,9 +112,19 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
 <section><h2>Wrap up</h2>
 <div class="step" data-n="41"><label><input type="checkbox" data-n="41"><span class="num">41</span><span class="txt">Right-click the bubble and choose "Quit Bubbl". The bubble and the listening both stop.</span></label><div class="row"><button class="fail" data-n="41">Failed</button><input class="note" data-n="41" placeholder="What you saw, if it went wrong"></div></div>
 </section>
+<section><h2>Awake, asleep and privacy</h2>
+<div class="step" data-n="42"><label><input type="checkbox" data-n="42"><span class="num">42</span><span class="txt">Say "Hey Bubbl, what time is it?" A thin ring appears round the small bubble. Then say "scroll down" without the name: it works, and the ring fills again.</span></label><div class="row"><button class="fail" data-n="42">Failed</button><input class="note" data-n="42" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="43"><label><input type="checkbox" data-n="43"><span class="num">43</span><span class="txt">While the ring shows, chat with someone in the room. Bubbl does nothing and says nothing.</span></label><div class="row"><button class="fail" data-n="43">Failed</button><input class="note" data-n="43" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="44"><label><input type="checkbox" data-n="44"><span class="num">44</span><span class="txt">Say "Hey Bubbl, go to sleep". A short "Sleeping", then the bubble dims with a small z. "scroll down" without the name now does nothing.</span></label><div class="row"><button class="fail" data-n="44">Failed</button><input class="note" data-n="44" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="45"><label><input type="checkbox" data-n="45"><span class="num">45</span><span class="txt">Say "Hey Bubbl" and nothing else, then wait. Within about 6 seconds it says "Still here, what do you need?". Say "scroll down": it works without the name.</span></label><div class="row"><button class="fail" data-n="45">Failed</button><input class="note" data-n="45" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="46"><label><input type="checkbox" data-n="46"><span class="num">46</span><span class="txt">Say "Hey Bubbl, stay awake for 2 minutes". It says "Awake for 2 minutes". Right-click the bubble &gt; Stay awake after Hey Bubbl shows 2 minutes ticked.</span></label><div class="row"><button class="fail" data-n="46">Failed</button><input class="note" data-n="46" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="47"><label><input type="checkbox" data-n="47"><span class="num">47</span><span class="txt">Right-click the bubble &gt; Microphone &gt; Mic level and test. The bar moves as you talk and turns green past the white line. Press Test my mic and say "Hey Bubbl": it shows what it heard.</span></label><div class="row"><button class="fail" data-n="47">Failed</button><input class="note" data-n="47" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="48"><label><input type="checkbox" data-n="48"><span class="num">48</span><span class="txt">Settings &gt; Privacy shows the four lines, FAQ, bubbl.my and Contact. Press Clear recent audio now: it says Cleared.</span></label><div class="row"><button class="fail" data-n="48">Failed</button><input class="note" data-n="48" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="49"><label><input type="checkbox" data-n="49"><span class="num">49</span><span class="txt">Say "Hey Bubbl, what do you keep and send?" It answers with the same words as Settings &gt; Privacy.</span></label><div class="row"><button class="fail" data-n="49">Failed</button><input class="note" data-n="49" placeholder="What you saw, if it went wrong"></div></div>
+</section>
 </div></main>
 <script>
-const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 42;
+const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 50;
 let state = {};
 try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { state = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { } };

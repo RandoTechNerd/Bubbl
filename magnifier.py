@@ -241,6 +241,9 @@ class Magnifier(QWidget):
             hd = msg.get("heard"); hd = str(hd)[:300] if hd is not None else None    # what the person said: its own grey line, with a microphone
             self.home.set(str(msg.get("text", ""))[:4000], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))), msg.get("icon"), msg.get("tint"), heard=hd, mark=msg.get("mark"))
             return {"ok": True}
+        if cmd == "awake": self.home.awake(float(msg.get("left", 0)), float(msg.get("total", 300))); return {"ok": True}
+        if cmd == "setup_end":
+            from mag import ready; ready.show_card(self); return {"ok": True}
         if cmd == "level": self.home.level(msg.get("v", 0)); self.spot.level(msg.get("v", 0)); return {"ok": True}      # microphone level, many times a second
         if cmd == "wrap":
             # Wrap the bubble round a box on screen (raw pixels) with a few words on a tab above it: used while dictating into it.

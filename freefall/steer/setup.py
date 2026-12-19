@@ -247,7 +247,8 @@ class SetupMixin:
                 print(f"   uses most: {favs}")
         learned["setup_done"] = True
         ff.save_settings(learned)
-        self.say("All set! " + ("I " + ", ".join(notes[:3]) + ". " if notes else "") + f"Say Hey {name} whenever you need me, or say run setup to do this again.", "happy")
+        zoomer.setup_end()          # the short card: what it listens for, keeps (1 hour, this PC) and sends (AI mode only), FAQ, site, contact
+        self.say(f"You're set up. Say Hey {name} whenever you need me. The card has what I keep and send, and where to find more.", "happy")
         try:
             if self.confirm("Want to see what I can do"):
                 tutorial.write_catalog(); zoomer._send({"cmd": "help", "op": "open"})

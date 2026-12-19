@@ -12,7 +12,7 @@ import re
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QButtonGroup, QRadioButton
 from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtGui import QPainter, QColor, QPen, QFont
-from mag.base import ff_load, ff_save, PANEL_QSS
+from mag.base import ff_load, ff_save, PANEL_QSS, recent_audio_dir
 
 RATE, FRAME = 16000, 480
 # The same rule as the listener (freefall/voice.py start_level): the room's noise floor times a margin, never below a
@@ -49,6 +49,21 @@ def device_index(name):
         return next((i for i, d in enumerate(sd.query_devices()) if d["name"] == name and d.get("max_input_channels", 0) > 0 and d.get("hostapi") == api), None)
     except Exception:
         return None
+
+
+def clear_recent():
+    """Delete the last hour of audio and words kept on this PC (the recent folder)."""
+    d = recent_audio_dir()
+    for n in os.listdir(d) if os.path.isdir(d) else []:
+        try: os.remove(os.path.join(d, n))
+        except OSError: pass
+
+
+def awake_minutes(cfg=None):
+    cfg = cfg if cfg is not None else ff_load()
+    if "awake_minutes" not in cfg: return 5 if cfg.get("stay_open", True) else 0
+    try: return max(0, min(60, int(cfg.get("awake_minutes"))))
+    except (TypeError, ValueError): return 5
 
 
 def windows_mic_level():
@@ -158,18 +173,33 @@ class MicPanel(QWidget):
         for i, (key, label) in enumerate(SENS_LABELS):
             rb = QRadioButton(label); self.g.addButton(rb, i); rb.clicked.connect(lambda _, k=key: ff_save({"mic_sensitivity": k})); row.addWidget(rb)
         row.addStretch(); v.addLayout(row)
+        h4 = QLabel("Stay awake after \"Hey Bubbl\""); h4.setObjectName("head"); v.addWidget(h4)
+        from PyQt6.QtWidgets import QSlider
+        arow = QHBoxLayout(); self.s_awake = QSlider(Qt.Orientation.Horizontal); self.s_awake.setRange(0, 60); self.s_awake.setSingleStep(1); self.s_awake.setPageStep(5)
+        self.l_awake = QLabel(""); self.l_awake.setMinimumWidth(190)
+        self.s_awake.valueChanged.connect(self._awake_label); self.s_awake.sliderReleased.connect(lambda: ff_save({"awake_minutes": self.s_awake.value()}))
+        self.s_awake.valueChanged.connect(lambda v: None if self.s_awake.isSliderDown() else ff_save({"awake_minutes": v}))
+        arow.addWidget(self.s_awake, 1); arow.addWidget(self.l_awake); v.addLayout(arow)
         h3 = QLabel("Test"); h3.setObjectName("head"); v.addWidget(h3)
         trow = QHBoxLayout(); self.b_test = QPushButton("Test my mic"); self.b_test.clicked.connect(self._test); trow.addWidget(self.b_test)
         self.l_test = QLabel("Press it, then say \"Hey Bubbl\" as you normally would."); self.l_test.setWordWrap(True); trow.addWidget(self.l_test, 1); v.addLayout(trow)
         self.l_win = QLabel(""); self.l_win.setObjectName("hint"); self.l_win.setWordWrap(True); v.addWidget(self.l_win)
+        crow = QHBoxLayout(); self.b_clear = QPushButton("Clear recent audio now"); self.b_clear.clicked.connect(lambda: (clear_recent(), self.b_clear.setText("Cleared")))
+        cl = QLabel("Room audio stays on this PC for 1 hour, then it's deleted."); cl.setObjectName("hint"); cl.setWordWrap(True)
+        crow.addWidget(self.b_clear); crow.addWidget(cl, 1); v.addLayout(crow)
         self._asked = 0.0; self.poll = QTimer(self); self.poll.timeout.connect(self._result)
-        self.resize(560, 330)
+        self.resize(560, 420)
+
+    def _awake_label(self, v):
+        self.l_awake.setText("Off: say Hey Bubbl every time" if v == 0 else f"{v} minute{'s' if v != 1 else ''}, then it sleeps")
 
     def refresh(self):
         cfg = ff_load(); now = cfg.get("mic") or ""
         self.combo.clear(); self.combo.addItem("Windows default", "")
         for n in input_devices(): self.combo.addItem(n, n)
         i = self.combo.findData(now); self.combo.setCurrentIndex(max(0, i))
+        self.s_awake.blockSignals(True); self.s_awake.setValue(awake_minutes(cfg)); self.s_awake.blockSignals(False); self._awake_label(self.s_awake.value())
+        self.b_clear.setText("Clear recent audio now")
         sens = cfg.get("mic_sensitivity", "normal"); keys = [k for k, _ in SENS_LABELS]
         self.g.button(keys.index(sens) if sens in keys else 1).setChecked(True)
         lvl = windows_mic_level()

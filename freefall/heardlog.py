@@ -82,6 +82,60 @@ class Filmstrip:
             return None
 
 
+# ------------------------------------------------------------------ the last hour, on this PC only
+# Everything the microphone turned into words is kept here for one hour (sound and words), so "type what I said a
+# minute ago" works, then deleted. It is the only place speech not said to Bubbl is kept, it never leaves the PC, and
+# none of it is sent anywhere unless the person asks for it. Settings > Microphone > "Clear recent audio now".
+RECENT_FOR = 3600.0
+
+
+def recent_dir():
+    return os.path.join(os.path.dirname(ff.SETTINGS_FILE), "recent")
+
+
+def keep_recent(text, audio, woke=False, now=None):
+    try:
+        import wave
+        import numpy as np
+        now = time.time() if now is None else now; d = recent_dir(); os.makedirs(d, exist_ok=True)
+        stem = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}"
+        if audio is not None and len(audio):
+            with wave.open(os.path.join(d, stem + ".wav"), "wb") as f:
+                f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000)
+                f.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+        with open(os.path.join(d, "recent.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": now, "text": text, "woke": bool(woke), "audio": stem + ".wav" if audio is not None and len(audio) else None}) + "\n")
+    except Exception:
+        pass
+
+
+def prune_recent(now=None, keep=RECENT_FOR):
+    """Delete everything in the recent folder older than an hour. Returns how many entries went."""
+    now = time.time() if now is None else now; d = recent_dir(); gone = 0
+    try:
+        path = os.path.join(d, "recent.jsonl")
+        rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()] if os.path.exists(path) else []
+        keep_rows = [r for r in rows if now - float(r.get("t", 0)) < keep]; gone = len(rows) - len(keep_rows)
+        if gone:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(r) + "\n" for r in keep_rows))
+        wanted = {r.get("audio") for r in keep_rows}
+        for n in os.listdir(d) if os.path.isdir(d) else []:
+            if n.endswith(".wav") and n not in wanted:
+                os.remove(os.path.join(d, n))
+    except Exception:
+        pass
+    return gone
+
+
+def clear_recent():
+    """Settings > Microphone > Clear recent audio now: everything in the recent folder, gone."""
+    d = recent_dir()
+    for n in os.listdir(d) if os.path.isdir(d) else []:
+        try: os.remove(os.path.join(d, n))
+        except OSError: pass
+
+
 def log_utterance(text, audio, detail, keep_audio=True):
     """Everything the microphone picked up and how it was understood, word by word. The sound itself is kept too
     (dev mode only), so a mishearing can be re-examined later."""
@@ -173,11 +227,17 @@ def heard_unused(seconds=240):
     return out
 
 
+ASKS_FOR_SAID = re.compile(r"\b(?:what i (?:just )?(?:said|was saying|told you)|i (?:just )?said|my (?:ideas|notes|words|thoughts)|you missed|the ideas i had|type (?:that|it) (?:out|up)|what we (?:were )?(?:talking|talked) about|a minute ago|earlier)\b", re.I)
+
+
 def heard_block(limit=2600):
-    """The last few minutes of speech, for a model: what they said is the one thing the screen cannot show it."""
+    """What they said to Bubbl lately, for a model. Speech in the room that was not said to Bubbl is never sent on its
+    own: only when this request asks for it ("type what I said a minute ago", "you missed some") (2026-12-19)."""
     now = time.time(); lines = []
+    asked_for = bool(HEARD) and bool(ASKS_FOR_SAID.search(HEARD[-1][1]))
     for when, text, fate in HEARD:
         if now - when > KEEP_HEARD: continue
+        if fate == "ignored" and not asked_for: continue
         ago = int(now - when)
         lines.append(f"  [{ago // 60}:{ago % 60:02d} ago, {'not acted on' if fate == 'ignored' else 'already typed' if fate == 'typed' else 'a request, handled'}] {text}")
     body = "\n".join(lines)[-limit:]

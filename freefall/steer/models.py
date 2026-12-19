@@ -574,7 +574,7 @@ class ModelMixin:
                 return
         if self.unsure and not (p_for_me is not None and p_for_me >= 0.65) and not (ff.COMMANDISH.match(plain) or ff._ASK.match(command) or ff.voice_commandish(command) or re.search(r"\b(?:free ?fall|bubbl|bubble)\b", plain, re.I) or time.monotonic() < getattr(self, "asked_until", 0)):
             ff.mark_heard(command, "ignored")
-            print(f"   (not for me: {plain[:60]!r})"); ff.log_note(f"left alone (did not sound like a request): {plain[:80]}")
+            print(f"   (not for me: {len(plain.split())} words)"); ff.log_note(f"left alone (did not sound like a request, {len(plain.split())} words)")
             zoomer.bubble("", "listening", ttl=15)             # talk in the room, not a request: no model is asked, nothing is spent
             return
         if ff.FRAGMENT.match(plain):

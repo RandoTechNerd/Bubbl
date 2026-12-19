@@ -219,6 +219,21 @@ def force_foreground(hwnd):
     except Exception as e: log_msg(f"FOREGROUND ERROR: {e}"); return False
 
 
+# The end of setup, and Settings > Privacy: what Bubbl listens for, what it keeps, what it sends, where to find more.
+READY_LINES = (
+    "You're set up. I listen for \"Hey Bubbl\", then stay awake for a few minutes.",
+    "Room audio stays on this PC for 1 hour, then it's deleted.",
+    "In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI.",
+    "Right-click the bubble for Settings and more.",
+)
+SITE_URL = "https://bubbl.my"
+CONTACT_URL = "https://github.com/RandoTechNerd/Bubbl/issues"      # the contact route the FAQ already gives
+
+
+def recent_audio_dir():
+    return os.path.join(ff_dir(), "recent")
+
+
 PANEL_QSS = """
 QWidget { color:#EEF3F9; background:transparent; font-family:'Segoe UI'; font-size:10.5pt; }
 QPushButton { background:rgba(255,255,255,20); border:1px solid rgba(125,211,252,95); border-radius:15px; padding:6px 16px; }

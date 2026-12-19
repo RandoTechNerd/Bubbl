@@ -13,6 +13,8 @@ COFFEE = "https://buymeacoffee.com/randotechnerd"
 CATALOG = [
     ("Practice", "Bubbl's own Test Pad: a safe window to try clicking, typing, dragging and the lens on.",
      ["open the test pad", "click Save As", "close the test pad"], "nothing to remember: say the button's name"),
+    ("Awake and asleep", "After Hey Bubbl it stays awake a few minutes (a ring round the bubble) and takes requests without its name, then sleeps.",
+     ["stay awake for 20 minutes", "go to sleep", "what do you keep and send"], "right-click the bubble: Stay awake after Hey Bubbl"),
     ("Windows and apps", "Open, close, size and move windows; switch apps and desktops.",
      ["open Notepad", "close this window", "put this on the other monitor"], "Alt+F4, Win+Left/Right, Win+D, Alt+Tab, Win+Ctrl+Left/Right"),
     ("Mouse", "Click, double-click, right-click or hover on a named thing; scroll; drag; park the pointer.",
