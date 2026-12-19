@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication
 from mag.base import (
-    APP_NAME, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, FF_MODELS, OKZ_REPO, REMOTE_PORT,
+    APP_NAME, APP_DIR, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, FF_MODELS, OKZ_REPO, REMOTE_PORT,
     SHAPE_CIRCLE, SHAPE_RECTANGLE, SHAPE_SQUARE, STYLE_CROSSHAIR, STYLE_HIDDEN, STYLE_LASER, STYLE_NORMAL,
     VERSION, VK_ALT, VK_MBUTTON, VK_SHIFT, ff_load, ff_save)
 from mag.paint import get_bubbl_icon
@@ -204,7 +204,7 @@ class SettingsWindow(QWidget):
         spec = t if re.match(r"^(?:svg|text|star|polygon):", t) else ("svg:" + t if re.match(r"^\s*[Mm][\s\d.,-]", t) else "")
         if not spec:
             try:
-                ff = os.path.join(os.path.dirname(os.path.abspath(__file__)), "freefall")
+                ff = os.path.join(APP_DIR, "freefall")
                 if os.path.isdir(ff) and ff not in sys.path: sys.path.append(ff)
                 import lensshape; spec = lensshape.resolve(t) or ("text:" + t[:24])
             except Exception: spec = "text:" + t[:24]

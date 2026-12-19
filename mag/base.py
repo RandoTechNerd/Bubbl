@@ -29,6 +29,12 @@ LOG_FILE = "OK_ZOOMER_LOG.txt" if not INSTANCE else f"OK_ZOOMER_LOG_{INSTANCE}.t
 SETTINGS_SCOPE = ("RTN", "OK_Zoomer_Supreme_V3" + (f"_{INSTANCE}" if INSTANCE else ""))
 
 
+# The folder Bubbl lives in: magnifier.py's own (one up from mag/), or the installed exe's. Everything mag/ looks up
+# beside it (freefall/icons, freefall/images.py, bubble.ico) is found from here: the split into mag/ moved the code a
+# folder down, and the icons (the crossed-out microphone among them) went missing in the source copy (2026-12-18).
+APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 VERSION = "v4.0"
 
 

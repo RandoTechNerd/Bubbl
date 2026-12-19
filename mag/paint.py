@@ -8,7 +8,7 @@ from PyQt6.QtGui import (
     QPainterPath, QIcon)
 try: from PyQt6.QtSvg import QSvgRenderer
 except Exception: QSvgRenderer = None      # no icons then; everything else works
-from mag.base import INK, INK_TEXT, ff_load, log_msg
+from mag.base import INK, INK_TEXT, APP_DIR, ff_load, log_msg
 
 
 _BUBBL_ICON = None
@@ -18,7 +18,7 @@ def get_bubbl_icon():
     """Bubbl's bubble, the same picture as Bubbl-Setup.exe and Bubbl.exe: bubble.ico when it ships alongside, else drawn."""
     global _BUBBL_ICON
     if _BUBBL_ICON is None:
-        here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+        here = APP_DIR
         for folder in (getattr(sys, "_MEIPASS", here), here, os.path.join(here, "freefall")):
             f = os.path.join(folder, "bubble.ico")
             if os.path.exists(f):
@@ -327,7 +327,7 @@ def topic_icon(name, size=96):
     if name in _ICONS: return _ICONS[name]
     img = None
     if QSvgRenderer is not None and name:
-        here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+        here = APP_DIR
         for folder in (os.path.join(here, "freefall", "icons"), os.path.join(here, "icons"), os.path.join(getattr(sys, "_MEIPASS", here), "icons")):
             path = os.path.join(folder, name + ".svg")
             if not os.path.exists(path): continue

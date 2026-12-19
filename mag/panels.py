@@ -10,7 +10,7 @@ from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRect, QRectF, QUrl
 from PyQt6.QtGui import (
     QPainter, QPen, QColor, QPixmap, QImage, QFont, QFontMetrics, QPainterPath, QCursor, QGuiApplication,
     QDesktopServices)
-from mag.base import PANEL_QSS, INK, INK_TEXT, ff_dir, ff_save, log_msg
+from mag.base import PANEL_QSS, INK, INK_TEXT, APP_DIR, ff_dir, ff_save, log_msg
 from mag.paint import card_shadow, card_style, glass_card, grab_frost, paint_oil, shadow_text, wrap_words
 
 
@@ -51,7 +51,7 @@ class HotSpot(QWidget):
 
 def ff_images():
     """Bubbl's picture module (freefall/images.py): bundled in the installed exe, beside this file in the source copy."""
-    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "freefall")
+    here = os.path.join(APP_DIR, "freefall")
     if os.path.isdir(here) and here not in sys.path: sys.path.append(here)
     import images
     return images
