@@ -1,11 +1,12 @@
-"""Paused and muted, as the bubble shows them (off screen, no lens needed): one short word ("Paused", "Muted") in a small
-pill that turns into the small bubble with its sign within 1.2 s: two amber pause bars, or the microphone crossed out in
-red. Carrying on shows a short "Listening" pill. Checked dark and clear, at 60, 100 and 200 percent, plus a frame strip
-of the morph. (2026-12-18: "just say Pause and quickly have the pause text transform into the ||".)
+"""Paused and muted, as the bubble shows them (off screen, no lens needed): straight to the small bubble with its sign
+(two amber pause bars, or the microphone crossed out in red), shown within 0.2 s. While it still hears ("come back") the
+sign breathes slowly, and sound coming in shows as a ring that moves with it; with the microphone truly off, the sign is
+still. Carrying on shows a short "Listening". Dark and clear, 60/100/200 percent, plus a frame strip.
+(2026-12-18: "instantly change to ||" ... "a paused listening animation so it is clear it is still paused but also hearing".)
 
 Run: python tests\\bubble_marks_check.py [OUTDIR]       pictures of each go to OUTDIR (a temp folder if none)
 """
-import os, sys, tempfile, time
+import math, os, sys, tempfile, time
 OUT = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else tempfile.mkdtemp(prefix="bubbl_marks_")
 os.makedirs(os.path.join(OUT, "appdata", "Bubbl"), exist_ok=True)
 os.environ["APPDATA"] = os.path.join(OUT, "appdata"); os.environ["QT_QPA_PLATFORM"] = "offscreen"; os.environ.setdefault("FREEFALL_PORT", "47921")
@@ -48,54 +49,95 @@ def colour_count(img, test):
     return n
 
 
-amber = lambda c: c.alpha() > 150 and c.red() > 220 and 150 < c.green() < 215 and c.blue() < 150
-red = lambda c: c.alpha() > 150 and c.red() > 220 and c.green() < 140 and c.blue() < 150
+# by hue, not brightness: the sign breathes (dims a little) while it still hears
+amber = lambda c: c.alpha() > 150 and c.red() > 150 and c.red() - c.green() > 30 and c.green() - c.blue() > 30
+red = lambda c: c.alpha() > 150 and c.red() > 150 and c.red() - c.green() > 70 and c.red() - c.blue() > 60
 from PyQt6.QtGui import QImage, QPainter, QColor
-STRIP_T = (0.1, 0.4, 0.65, 0.8, 0.9, 1.0, 1.2)
 
 
-def run(text, state, mark, keep=None):
-    """Show one short word and follow it for 1.6 s: (widest it got, was it a pill early on, frames at STRIP_T)."""
-    hb.set(text, state, 20.0, mark=mark); t0 = time.time(); widest = 0.0; pill = False; frames = []; want = list(STRIP_T)
-    while time.time() - t0 < 1.6:
-        hb._tick(); app.processEvents(); time.sleep(0.012); el = time.time() - t0
-        widest = max(widest, hb._w)
-        if 0.25 < el < 0.6 and hb._text and hb._w > hb.R * 2 + 10: pill = True
-        if keep is not None and want and el >= want[0]:
-            want.pop(0); hb.repaint(); frames.append(hb.grab().toImage())
-    return widest, pill, frames
+def follow(sec, every=None, feed=None):
+    """Run the bubble for sec seconds; frames every `every` seconds; feed(t) gives a microphone level to send."""
+    t0 = time.time(); frames = []; nxt = 0.0
+    while time.time() - t0 < sec:
+        el = time.time() - t0
+        if feed is not None: hb.level(feed(el))
+        hb._tick(); app.processEvents(); time.sleep(0.012)
+        if every is not None and el >= nxt:
+            nxt += every; hb.repaint(); frames.append(hb.grab().toImage())
+    return frames
 
 
 def strip(rows, path):
-    """The morph, frame by frame: one row per change, left to right in time."""
-    fw = max(f.width() for r in rows for f in r); fh = max(f.height() for r in rows for f in r)
-    out = QImage(fw * len(STRIP_T), fh * len(rows), QImage.Format.Format_ARGB32); out.fill(QColor(40, 44, 52))
+    """Frame by frame: one row per stage, left to right in time."""
+    n = max(len(r) for r in rows); fw = max(f.width() for r in rows for f in r); fh = max(f.height() for r in rows for f in r)
+    out = QImage(fw * n, fh * len(rows), QImage.Format.Format_ARGB32); out.fill(QColor(40, 44, 52))
     p = QPainter(out)
     for i, r in enumerate(rows):
         for j, f in enumerate(r): p.drawImage(j * fw, i * fh, f)
     p.end(); out.save(path)
 
 
+def sign_px(look):
+    hb.repaint(); return colour_count(hb.grab().toImage(), look)
+
+
 rows = []
 for theme in ("dark", "clear"):
     for pct in (60, 100, 200):
-        ff_save({"bubble": theme, "bubble_size": pct}); film = theme == "dark" and pct == 100
+        ff_save({"bubble": theme, "bubble_size": pct, "mute_off": False}); film = theme == "dark" and pct == 100
+        hb.set("Listening", "happy", 6.0); follow(1.2)
         for mark, word, look in (("paused", "Paused", amber), ("muted", "Muted", red)):
-            widest, pill, frames = run(word, "muted", mark, keep=film)
-            small = hb._w <= hb.R * 2 + 6 and not hb._text
-            hb.repaint(); img = hb.grab().toImage(); found = colour_count(img, look)
-            if film: rows.append(frames)
-            if theme == "dark" and pct in (100, 200):
-                hb.grab().save(os.path.join(OUT, f"small_{mark}_{pct}.png"))
-            short = widest < hb.R * 2 + 170 * hb.k                     # a short pill, never the wide card with a sentence
-            check(f"{theme} {pct}%: {mark}: a short \"{word}\" pill, then by 1.2 s the small bubble with its sign", pill and short and small and found > 3 and hb._mark == mark,
-                  f"pill={pill} short={short} (widest {widest:.0f}) small={small} sign pixels={found} tip={hb.toolTip()[:24]!r}")
-            check(f"{theme} {pct}%: {mark}: how to undo it is on hover", ("unpause" in hb.toolTip()) if mark == "paused" else ("unmute" in hb.toolTip() or "turn me back on" in hb.toolTip()))
-        widest, pill, frames = run("Listening", "happy", None, keep=film)
-        if film: rows.append(frames)
-        check(f"{theme} {pct}%: carrying on: the sign goes, a short \"Listening\" pill, then the plain small bubble",
-              hb._mark is None and hb.toolTip() == "" and pill and not hb._text and hb._w <= hb.R * 2 + 6, f"pill={pill} w={hb._w:.0f}")
-strip(rows, os.path.join(OUT, "morph_strip.png")); print("frame strip:", os.path.join(OUT, "morph_strip.png"), "(rows: paused, muted, listening; at", ", ".join(f"{t}s" for t in STRIP_T) + ")")
+            hb.set(word, "muted", 20.0, mark=mark); fr = follow(0.2, every=0.04 if (film and mark == "paused") else None)
+            small = hb._w <= hb.R * 2 + 6 and not hb._text; found = sign_px(look)
+            if fr: rows.append(fr[:6])
+            check(f"{theme} {pct}%: {mark}: straight to the small bubble with its sign, shown by 0.2 s (no word first)", small and found > 3 and hb._mark == mark,
+                  f"small={small} w={hb._w:.0f} sign pixels={found}")
+            check(f"{theme} {pct}%: {mark}: how to undo it is on hover", ("unpause" in hb.toolTip()) if mark == "paused" else ("unmute" in hb.toolTip()))
+            # breathing at idle: the sign changes slowly over time, and nothing hears
+            hb._lv = hb._lvs = 0.0; idle = follow(2.8, every=0.7 if (film and mark == "paused") else 0.35)
+            a = [colour_count(f, look) for f in idle]
+            if film and mark == "paused": rows.append(idle[:4])
+            check(f"{theme} {pct}%: {mark}: the sign breathes slowly at idle, with no hearing reaction", max(a) > min(a) and not hb.hearing_paused(), f"sign pixels {min(a)}..{max(a)}")
+            # voice coming in: the ring reacts; it stops when the sound does
+            talk = follow(1.2, every=0.2 if (film and mark == "paused") else None, feed=lambda t: 0.25 + 0.6 * abs(math.sin(t * 5)))
+            heard = hb.hearing_paused()
+            if talk: rows.append(talk[:6])
+            follow(1.0, feed=lambda t: 0.0)
+            check(f"{theme} {pct}%: {mark}: sound coming in shows (a ring with the voice), and goes when it stops", heard and not hb.hearing_paused())
+        # muted with the microphone truly off: still, and no hearing reaction even if a level arrives
+        ff_save({"mute_off": True}); hb.set("Muted", "muted", 20.0, mark="muted"); follow(0.3)
+        still = [colour_count(f, red) for f in follow(2.8, every=0.35)]
+        follow(0.5, feed=lambda t: 0.8); off_heard = hb.hearing_paused(); ff_save({"mute_off": False})
+        check(f"{theme} {pct}%: muted with the microphone off: a still sign, never a hearing reaction", max(still) - min(still) <= 2 and not off_heard and "turn me back on" in hb.toolTip(),
+              f"sign pixels {min(still)}..{max(still)} heard={off_heard}")
+        # carrying on: the sign goes, a short "Listening", then the plain small bubble
+        hb.set("Paused", "muted", 20.0, mark="paused"); follow(0.3)
+        hb.set("Listening", "happy", 6.0); un = follow(1.4, every=0.2 if film else None)
+        if un: rows.append(un[:7])
+        check(f"{theme} {pct}%: carrying on: the sign goes, a short \"Listening\", then the plain small bubble", hb._mark is None and hb.toolTip() == "" and not hb._text and hb._w <= hb.R * 2 + 6)
+        if theme == "dark" and pct in (100, 200):
+            hb.set("Paused", "muted", 20.0, mark="paused"); follow(0.4); hb.grab().save(os.path.join(OUT, f"small_paused_{pct}.png"))
+# Clicks on the bubble (the defaults: double-click mutes, a third click pauses): the sign is drawn by the lens itself, on
+# that click, with nothing shown first; Bubbl confirming it a moment later does not redraw or fade it again.
+ff_save({"bubble": "dark", "bubble_size": 100, "paused": False, "muted": False, "mute_off": False, "click_double": "mute", "click_triple": "pause"})
+hb.set("Listening", "happy", 6.0); follow(1.2)
+widest = []
+hb.mouseDoubleClickEvent(None); t0 = time.time()
+while time.time() - t0 < 0.2: hb._tick(); app.processEvents(); widest.append(hb._w); time.sleep(0.012)
+check("double-click: the crossed-out microphone is up within 0.2 s, nothing shown first", hb._mark == "muted" and not hb._text and max(widest) <= hb.R * 2 + 6 and sign_px(red) > 3,
+      f"widest {max(widest):.0f} sign pixels {sign_px(red)}")
+hb.triple_click(); hb._dbl_at = 0.0; widest = []; t0 = time.time()
+while time.time() - t0 < 0.2: hb._tick(); app.processEvents(); widest.append(hb._w); time.sleep(0.012)
+check("third click: the pause bars are up within 0.2 s, nothing shown first", hb._mark == "paused" and not hb._text and max(widest) <= hb.R * 2 + 6 and sign_px(amber) > 3 and M.ff_load().get("paused") is True,
+      f"widest {max(widest):.0f} sign pixels {sign_px(amber)}")
+t_sign = hb._mark_t0; hb.set("Paused", "muted", 15.0, mark="paused"); follow(0.1)       # what Bubbl sends when it sees the change
+check("Bubbl confirming the pause changes nothing on screen (no second fade, no word)", hb._mark_t0 == t_sign and not hb._text and hb._w <= hb.R * 2 + 6)
+for mark, look in (("paused", amber), ("muted", red)):             # a reply still up with its heard line: pausing still goes straight to the sign
+    hb.set("It is 6:58 PM.", "happy", 20.0, heard="what time is it"); follow(0.6)
+    hb.set(mark.title(), "muted", 20.0, mark=mark); follow(0.2)
+    check(f"{mark} with a reply and heard line up: straight to the small sign, the heard line goes", hb._w <= hb.R * 2 + 6 and not hb._text and not hb._heard_on() and sign_px(look) > 3, f"w={hb._w:.0f}")
+strip(rows, os.path.join(OUT, "pause_strip.png"))
+print("frame strip:", os.path.join(OUT, "pause_strip.png"), "(rows: pause to bars every 40 ms; idle breathing every 0.7 s; voice coming in every 0.2 s; unpause every 0.2 s)")
 print("pictures:", OUT)
 print("ALL PASS" if not fails else "FAILED: " + "; ".join(fails))
 os._exit(1 if fails else 0)

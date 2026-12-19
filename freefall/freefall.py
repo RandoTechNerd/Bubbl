@@ -119,7 +119,8 @@ OUR_BUBBLE = re.compile(r"^(?:make|turn|change|set|switch) (?:the |your |my )?bu
 # "reset bubble size", "put the bubble back".
 OUR_BUBBLE_SIZE = re.compile(r"^(?:(?:make|set|turn|change) )?(?:the |your |my )?bubble(?: size)? (?P<much>a (?:lot|bit|little|tad) )?(?P<dir>bigger|larger|smaller|tinier|less big)$"
                              r"|^(?P<much2>a (?:lot|bit|little) )?(?P<dir2>bigger|larger|smaller) bubble(?: please)?$"
-                             r"|^(?:(?:make|set|change) )?(?:the |your |my )?bubble(?:'s)? size (?:to |at )?(?P<pct>\d{2,3})(?: ?%| percent)?$"
+                             r"|^(?:(?:make|set|change) )?(?:the |your |my )?bubble(?:'s)?(?: size)? (?:to |at )?(?P<pct>\d{2,3})(?: ?%| percent)(?: size| big)?$"   # "make the bubble 150 percent"
+                             r"|^(?:(?:make|set|change) )?(?:the |your |my )?bubble(?:'s)? size (?:to |at )?(?P<pct3>\d{2,3})$"
                              r"|^(?P<reset>reset (?:the |your )?bubble(?:'s)? size|(?:make )?(?:the |your )?bubble (?:back to )?(?:normal|regular|default) size|normal size bubble)$", re.I)
 OUR_BUBBLE_HOME = re.compile(r"^(?:put|move|bring|send) (?:the |your |my )?bubble back(?: home| where it (?:was|goes|belongs)| to (?:its|the|your) (?:usual |normal )?(?:spot|place))?$"
                              r"|^reset (?:the |your )?bubble(?:'s)? (?:position|place|spot)$|^(?:the )?bubble,? (?:go )?(?:back )?home$|^where(?:'s| is) (?:the |my )?bubble$", re.I)
@@ -133,8 +134,8 @@ def bubble_size_wanted(plain, now):
         return None
     if m.group("reset"):
         return 100
-    if m.group("pct"):
-        return max(60, min(200, int(m.group("pct"))))
+    if m.group("pct") or m.group("pct3"):
+        return max(60, min(200, int(m.group("pct") or m.group("pct3"))))
     up = (m.group("dir") or m.group("dir2") or "").lower() in ("bigger", "larger")
     hops = 2 if "lot" in (m.group("much") or m.group("much2") or "") else 1
     steps = list(_SIZE_STEPS); i = min(range(len(steps)), key=lambda j: abs(steps[j] - now))
@@ -1632,8 +1633,9 @@ def main():
     timers.say = s.say; timers.SIZE_SAVE = lambda size: save_settings({"timer_size": size}); timers.CURRENT["size"] = saved.get("timer_size", "big")
 
     def on_voice(started):
-        if load_settings().get("muted"):
-            return
+        cfg_v = load_settings()
+        if cfg_v.get("muted") or cfg_v.get("paused"):
+            return                                   # paused or muted: the small bubble keeps its sign (the level shows it hears)
         if started and s.dictating is None and not listener.busy.is_set() and not screen.VISION:
             try:
                 screen.warm()                        # read the window now, while they are still talking: the request finds it done
@@ -1735,7 +1737,8 @@ def main():
                 print("Quit from the bubble menu. Bye.")
                 os._exit(0)
     threading.Thread(target=quit_watch, daemon=True).start()
-    listener.on_level = lambda v: None if (listener.busy.is_set() or (s.answer is not None and s.setup_card is None) or muted[0]) else zoomer.level(v)
+    # Paused or muted it still sends the level: the small bubble shows it hears (for "come back") while it stays paused.
+    listener.on_level = lambda v: None if (listener.busy.is_set() or (s.answer is not None and s.setup_card is None)) else zoomer.level(v)
 
     muted = [bool(saved.get("muted"))]      # muted: it hears nothing but "Hey Bubbl, unmute"
 

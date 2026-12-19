@@ -210,6 +210,7 @@ class HomeBubble(QWidget):
         if state == "muted": icon = "mic"            # muted always shows the microphone, crossed out
         # Paused or muted: a sign on the small bubble that stays until it is over (pause bars, or the crossed-out microphone).
         # Words said then (why, how to undo it) show for a moment and the bubble goes small again.
+        mark_was = getattr(self, "_mark", None) if self._state == "muted" else None
         self._mark = (mark if mark in ("paused", "muted") else (getattr(self, "_mark", None) or "muted")) if state == "muted" else None
         self.setToolTip({"paused": "Paused. Click me the same way to carry on, or say Hey Bubbl, unpause.",
                          "muted": ("Muted, microphone off. Double-click me to turn me back on." if cfg.get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.")}.get(self._mark, ""))
@@ -217,6 +218,12 @@ class HomeBubble(QWidget):
         # sign fades in as it shrinks (2026-12-18: "just say Pause and quickly have the pause text transform into the ||").
         # A longer sentence said while paused or muted (why, how to undo it) stays a little longer.
         quick = text.strip().rstrip(".") in self.SHORT_WORDS if text else False
+        # Paused or muted: straight to the small bubble with its sign, no word first (2026-12-18: "instantly"). The bubble
+        # snaps small; the sign fades in over about 150 ms. It still hears ("come back"), unless the microphone is truly off.
+        self._mark_live = bool(self._mark) and not (self._mark == "muted" and cfg.get("mute_off"))
+        if self._mark and (quick or not text):
+            if self._mark != mark_was: self._mark_t0 = now      # a new sign fades in; Bubbl confirming the same one changes nothing
+            text = ""; heard = None; self._heard = ""; self._w = self._h = self.R * 2; self._all = []; self._lines = [""]; self._shown_text = ""   # the last heard line goes too
         self._text_until = (now + (0.7 if quick else 2.6)) if (text and (self._mark or quick)) else 0.0
         icon = icon if (icon and topic_icon(icon) is not None) else None
         if icon != self._icon:
@@ -538,9 +545,27 @@ class HomeBubble(QWidget):
 
     SHORT_WORDS = ("Paused", "Muted", "Listening")
 
-    def _paint_mark(self, p, x, y, R):
-        """The sign on the small bubble: two pause bars (paused), or a microphone crossed out in red (muted)."""
+    def hearing_paused(self):
+        """Paused or muted, still listening for "come back", and sound is coming in right now."""
+        return bool(getattr(self, "_mark", None)) and getattr(self, "_mark_live", False) and self._lvs > 0.04
+
+    def _paint_mark(self, p, x, y, R, now=None):
+        """The sign on the small bubble: two pause bars (paused), or a microphone crossed out in red (muted). While it still
+        hears (for "come back"), the sign breathes slowly, and sound coming in shows as a thin ring that moves with the
+        voice and a soft ripple. With the microphone truly off, the sign is still: nothing is heard."""
+        now = time.monotonic() if now is None else now; live = getattr(self, "_mark_live", False)
         p.save(); s = R * 0.95
+        tone = QColor(255, 190, 110) if self._mark == "paused" else QColor(232, 238, 246)
+        hear = self.hearing_paused()
+        if hear:
+            lv = min(1.0, self._lvs * 1.8); rr = R * (0.78 + 0.16 * lv)
+            ring = QColor(tone); ring.setAlpha(int(70 + 150 * lv)); p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(ring, max(1.4, R * 0.07))); p.drawEllipse(QPointF(x, y), rr, rr)
+            u = (now % 1.1) / 1.1; rip = QColor(tone); rip.setAlpha(int(110 * (1 - u) * lv))      # a soft ripple going out
+            p.setPen(QPen(rip, max(1.0, R * 0.045))); p.drawEllipse(QPointF(x, y), R * (0.8 + 0.3 * u), R * (0.8 + 0.3 * u))
+        if live:
+            b = 0.5 + 0.5 * math.sin(now * 2 * math.pi / 2.8)                  # a slow breath, about every 3 s: still here, still paused
+            p.setOpacity(p.opacity() * (0.72 + 0.28 * b)); p.translate(x, y); k = 0.96 + 0.06 * b; p.scale(k, k); p.translate(-x, -y)
         if self._mark == "paused":
             bw, bh, gap = s * 0.2, s * 0.62, s * 0.16; p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 190, 110, 240))
             for dx in (-gap / 2 - bw, gap / 2):
@@ -716,9 +741,9 @@ class HomeBubble(QWidget):
                 p.setOpacity(1.0)
                 pane_glint(p, gx - R * 0.52, gy - R * 0.58, R * 0.2, 130)
             else: oil_glare(p, gx, gy, R, R, lens=0.0, strength=0.8 + 0.2 * self._dark, crescent=(w <= R * 2 + 3))
-            if getattr(self, "_mark", None) and not self._text and w <= R * 3.2 and self._dark > 0.3:
-                fade = max(0.0, min(1.0, 1.0 - (w - R * 2 - 3) / (R * 1.2)))    # the bars fade in as the pill shrinks into the bubble
-                p.setOpacity(fade); self._paint_mark(p, c.x(), c.y(), R); p.setOpacity(1.0)
+            if getattr(self, "_mark", None) and not self._text and w <= R * 3.2:
+                fade = max(0.0, min(1.0, 1.0 - (w - R * 2 - 3) / (R * 1.2))) * min(1.0, (now - getattr(self, "_mark_t0", 0.0)) / 0.15)
+                p.setOpacity(fade); self._paint_mark(p, c.x(), c.y(), R, now); p.setOpacity(1.0)
             if self.bridging and self._trav is not None:
                 tp = QPointF(self._trav[0].x() - self.x(), self._trav[0].y() - self.y()); oil_glare(p, tp.x(), tp.y(), 14.0, 14.0, lens=0.0, strength=0.7)
             round_now = w <= R * 2 + 3

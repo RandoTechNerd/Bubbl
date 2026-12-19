@@ -1,0 +1,17 @@
+# Ready check: routing of the everyday basics, through the real router (practice mode, nothing done)
+open the test pad => test pad:
+can you open your test pad => test pad:
+close the test pad => test pad
+take a note buy milk => note
+read my notes => note
+add eggs to my shopping list => list
+make the bubble bigger => bubble size
+make the bubble 150 percent => bubble size
+reset the bubble position => bubble
+what's the weather in Seattle => weather
+what time is it in Tokyo => time
+scroll down => scroll
+open notepad => notepad
+click save => !needs AI
+set the bubble to 80% => bubble size 80
+bubble size 150 => bubble size 150
