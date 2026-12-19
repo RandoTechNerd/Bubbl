@@ -464,7 +464,7 @@ def unit():
     real_appdata, os.environ["APPDATA"] = os.environ.get("APPDATA"), tempfile.mkdtemp()      # the bubble's clicks, against a throwaway settings file
     try:
         said = []
-        bub = types.SimpleNamespace(_ring=0.0, _drag=None, set=lambda text, state, ttl: said.append((text, state)))
+        bub = types.SimpleNamespace(_ring=0.0, _drag=None, set=lambda text, state, ttl, **k: said.append((text, state)))
         bub.triple_click = lambda: magnifier.HomeBubble.triple_click(bub)
         bub.click_do = lambda what: magnifier.HomeBubble.click_do(bub, what)      # what a click does is chosen in Settings > Bubble clicks
         press = types.SimpleNamespace(button=lambda: magnifier.Qt.MouseButton.LeftButton)

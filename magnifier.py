@@ -239,7 +239,7 @@ class Magnifier(QWidget):
                 scr = self._screen_for_phys(float(at[0]), float(at[1])); g = scr.geometry(); d = scr.devicePixelRatio()
                 self.home.pin(QPoint(int(g.x() + (float(at[0]) - g.x()) / d), int(g.y() + (float(at[1]) - g.y()) / d)))
             hd = msg.get("heard"); hd = str(hd)[:300] if hd is not None else None    # what the person said: its own grey line, with a microphone
-            self.home.set(str(msg.get("text", ""))[:4000], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))), msg.get("icon"), msg.get("tint"), heard=hd)
+            self.home.set(str(msg.get("text", ""))[:4000], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))), msg.get("icon"), msg.get("tint"), heard=hd, mark=msg.get("mark"))
             return {"ok": True}
         if cmd == "level": self.home.level(msg.get("v", 0)); self.spot.level(msg.get("v", 0)); return {"ok": True}      # microphone level, many times a second
         if cmd == "wrap":

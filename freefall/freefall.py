@@ -1852,7 +1852,9 @@ def main():
                 listener.off.clear()
         if muted[0] and (not was or now - last_beat > 5):
             last_beat = now
-            zoomer.topic = None; zoomer.bubble("Paused. Click me the same way to carry on." if paused else "", "muted", ttl=15)   # a crossed-out microphone (and why, when paused)
+            # The sentence once, when it starts (the bubble shrinks back after a moment); after that only the small bubble with its sign:
+            # pause bars, or the crossed-out microphone. (Sent every 5 s, the sentence kept the card open for good.)
+            zoomer.topic = None; zoomer.bubble(("Paused. Click me the same way to carry on." if paused else "") if not was else "", "muted", ttl=15, mark="paused" if paused else "muted")
             follow[0] = open_until[0] = 0.0
         elif was and not muted[0]:
             last_beat = 0.0

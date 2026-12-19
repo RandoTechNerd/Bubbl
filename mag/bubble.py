@@ -200,7 +200,7 @@ class HomeBubble(QWidget):
         if not self.isVisible(): self._pop = 0.0; self._last = time.monotonic(); self._place(); self.show()
         self.raise_(); self._run(12)
 
-    def set(self, text, state, ttl, icon=None, tint=None, heard=None):
+    def set(self, text, state, ttl, icon=None, tint=None, heard=None, mark=None):
         cfg = ff_load(); self._rescale(cfg)
         own = str(cfg.get("name") or "").strip()
         if text and own and own.lower() not in ("bubbl", "bubble"):
@@ -208,6 +208,11 @@ class HomeBubble(QWidget):
         now = time.monotonic(); state = state if state in MOODS else "idle"
         self._tint_over = tuple(tint[:3]) if (isinstance(tint, (list, tuple)) and len(tint) >= 3 and state in ("thinking", "linked")) else None   # the brain's own colour
         if state == "muted": icon = "mic"            # muted always shows the microphone, crossed out
+        # Paused or muted: a sign on the small bubble that stays until it is over (pause bars, or the crossed-out microphone).
+        # Words said then (why, how to undo it) show for a moment and the bubble goes small again.
+        self._mark = (mark if mark in ("paused", "muted") else (getattr(self, "_mark", None) or "muted")) if state == "muted" else None
+        self.setToolTip({"paused": "Paused. Click me the same way to carry on.", "muted": "Muted. Double-click me, or say Hey Bubbl, unmute."}.get(self._mark, ""))
+        self._text_until = (now + 2.6) if (self._mark and text) else 0.0
         icon = icon if (icon and topic_icon(icon) is not None) else None
         if icon != self._icon:
             if icon: self._icon_t0 = now              # a new topic: cloud over, go dark, show it
@@ -526,6 +531,20 @@ class HomeBubble(QWidget):
             p.setPen(QColor(139, 224, 164) if good else QColor(141, 155, 176)); p.drawText(QRectF(x0, y + 2, w - 50, hs), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fs.elidedText(r["note"], Qt.TextElideMode.ElideRight, int(w - 50)))
         p.setOpacity(1.0)
 
+    def _paint_mark(self, p, x, y, R):
+        """The sign on the small bubble: two pause bars (paused), or a microphone crossed out in red (muted)."""
+        p.save(); s = R * 0.95
+        if self._mark == "paused":
+            bw, bh, gap = s * 0.2, s * 0.62, s * 0.16; p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 190, 110, 240))
+            for dx in (-gap / 2 - bw, gap / 2):
+                p.drawRoundedRect(QRectF(x + dx, y - bh / 2, bw, bh), bw * 0.35, bw * 0.35)
+        else:
+            mic_glyph(p, x - s / 2, y - s / 2, s, QColor(232, 238, 246, 235))
+            k2 = s * 0.46; pen = QPen(QColor(*INK, 255), max(4.0, s * 0.2), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            p.drawLine(QPointF(x - k2, y - k2), QPointF(x + k2, y + k2))          # thick enough to read on the smallest bubble too
+            p.setPen(QPen(QColor(255, 110, 120, 255), max(2.4, s * 0.1), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)); p.drawLine(QPointF(x - k2, y - k2), QPointF(x + k2, y + k2))
+        p.restore()
+
     def show_tag(self, text, ttl=7.0):
         """A small quiet tag under the bubble: what the last AI request used ("1,240 tokens, about 0.4 cents")."""
         self._tag = (str(text)[:80], time.monotonic() + max(2.0, min(30.0, float(ttl)))) if text else None
@@ -564,6 +583,8 @@ class HomeBubble(QWidget):
     def _tick(self):
         now = time.monotonic(); steps = max(0.25, min(6.0, (now - self._last) * 60.0)); self._last = now; ease = lambda r: 1 - (1 - r) ** steps
         if self._until and now > self._until: self.dismiss(); return     # the steerer went away
+        if getattr(self, "_text_until", 0.0) and now > self._text_until:
+            self._text_until = 0.0; self._text = ""; self._shown_text = ""; self._all = []; self._lines = [""]     # paused or muted: back to the small bubble with its sign
         if self.docked: return
         if self._rest_taskbar and self._idle_since is not None and self._trav is None and now - self._idle_since > 4.0: self._want_pop = 0.0   # sink into the taskbar
         talking = self._state in ("voice", "hearing"); since = now - self._icon_t0
@@ -661,11 +682,13 @@ class HomeBubble(QWidget):
                 p.save(); p.setClipPath(body); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(wash)); p.drawPath(body); p.restore()
             # Stretched round words, the dark glass lets a little more of the screen through (the words carry a shadow instead).
             stretch = max(0.0, min(1.0, (w - R * 2 - 3) / 60.0)) if self._dark > 0.01 else 0.0
-            paint_oil(p, body, c, R, phase, dark=self._dark * (1.0 - 0.17 * stretch), strength=0.85 + 0.15 * self._dark, smoke=1.0, tint=tint, lobes=tuple(lobes))
+            paint_oil(p, body, c, R, phase, dark=self._dark, strength=0.85 + 0.15 * self._dark, smoke=1.0, tint=tint, lobes=tuple(lobes))
+            if stretch > 0.02:      # words on a busy page: a solid backing under the glass, so the page does not show through them
+                p.save(); p.setClipPath(body); p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(12, 16, 24, int(150 * stretch * self._dark))); p.drawRect(QRectF(left, top, w, h)); p.restore()
             if stretch > 0.02:
                 p.save(); p.setClipPath(body); p.setPen(Qt.PenStyle.NoPen); sh = QLinearGradient(QPointF(0, top), QPointF(0, top + min(h * 0.5, 34.0)))
                 sh.setColorAt(0, QColor(255, 255, 255, int(34 * stretch * self._dark))); sh.setColorAt(1, QColor(255, 255, 255, 0)); p.setBrush(QBrush(sh)); p.drawRect(QRectF(left, top, w, h)); p.restore()
-            ic = topic_icon(self._icon) if (self._icon and self._vb < 0.3) else None; since = now - self._icon_t0; gx, gy = ((left + R), (top + R)) if w > R * 2 + 3 else (c.x(), c.y())
+            ic = topic_icon(self._icon) if (self._icon and self._vb < 0.3 and not getattr(self, "_mark", None)) else None; since = now - self._icon_t0; gx, gy = ((left + R), (top + R)) if w > R * 2 + 3 else (c.x(), c.y())
             if ic is not None and 0.0 < since < 0.34:
                 # Milk let into water: for a moment pale clouds curl in from the rim, then the dark takes them and the icon lands.
                 milk = math.sin(min(1.0, since / 0.34) * math.pi) ** 0.8
@@ -686,6 +709,8 @@ class HomeBubble(QWidget):
                 p.setOpacity(1.0)
                 pane_glint(p, gx - R * 0.52, gy - R * 0.58, R * 0.2, 130)
             else: oil_glare(p, gx, gy, R, R, lens=0.0, strength=0.8 + 0.2 * self._dark, crescent=(w <= R * 2 + 3))
+            if getattr(self, "_mark", None) and w <= R * 2 + 3 and self._dark > 0.3:
+                self._paint_mark(p, c.x(), c.y(), R)
             if self.bridging and self._trav is not None:
                 tp = QPointF(self._trav[0].x() - self.x(), self._trav[0].y() - self.y()); oil_glare(p, tp.x(), tp.y(), 14.0, 14.0, lens=0.0, strength=0.7)
             round_now = w <= R * 2 + 3
@@ -858,14 +883,14 @@ class HomeBubble(QWidget):
         self._ring = max(self._ring, 0.6)
         if what == "mute":
             now_muted = not bool(ff_load().get("muted")); ff_save({"muted": now_muted})
-            self.set(("Muted, microphone off. Double-click me to bring me back." if ff_load().get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.") if now_muted else "Listening again.", "muted" if now_muted else "happy", 20.0)
+            self.set(("Muted, microphone off. Double-click me to bring me back." if ff_load().get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.") if now_muted else "Listening again.", "muted" if now_muted else "happy", 20.0, mark="muted" if now_muted else None)
         elif what == "pause":
             pausing = not bool(ff_load().get("paused"))
             if pausing:
                 if getattr(self, "_media", None): self._media_clear()          # a picture in the bubble steps aside, so "Paused" can be seen
                 if getattr(self, "_read", None): self._read = None; self._skip_pill(False)
             ff_save({"paused": pausing, **({} if pausing else {"muted": False})}); self._ring = max(self._ring, 0.9)
-            self.set("Paused. Everything is stopped and the microphone is off. Click me the same way to carry on." if pausing else "Listening again.", "muted" if pausing else "happy", 20.0)
+            self.set("Paused. Everything is stopped and the microphone is off. Click me the same way to carry on." if pausing else "Listening again.", "muted" if pausing else "happy", 20.0, mark="paused" if pausing else None)
         elif what == "menu": self.quick_menu(QCursor.pos())
         elif what == "settings": self.owner.panel.open("settings")
         elif what == "clips": self.owner.shelf.toggle()                          # the clip shelf is drawn here: no need to ask Bubbl

@@ -52,7 +52,7 @@ def splash(label="Bubbl"):
     return _send({"cmd": "splash", "label": label})
 
 
-def bubble(text="", state="idle", ttl=15, at=None, avoid=None, heard=None):
+def bubble(text="", state="idle", ttl=15, at=None, avoid=None, heard=None, mark=None):
     """Bubbl's home bubble. No text: a small clear bubble. Text: it stretches and tints dark to show it.
     ttl is seconds until it hides on its own, so a crashed steerer never leaves it on screen.
     heard: what the person said, shown on its own grey line with a microphone above the reply ("" clears it;
@@ -72,6 +72,8 @@ def bubble(text="", state="idle", ttl=15, at=None, avoid=None, heard=None):
         msg["at"] = [int(at[0]), int(at[1])]       # park the bubble at this spot on screen until bubble_home()
     if heard is not None:
         msg["heard"] = str(heard)[:300]
+    if mark:
+        msg["mark"] = str(mark)                    # "paused" or "muted": the small bubble keeps that sign until it is over
     return _send(msg)
 
 

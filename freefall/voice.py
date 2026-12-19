@@ -515,6 +515,11 @@ class Mouth:
         except Exception:
             pass
         self._ready.set()
+        try:                                                       # the natural voice, if chosen, loaded now (not on the first reply)
+            natural = chosen_voice() in VOICES and natural_ready() and bool(self._natural())
+        except Exception:
+            natural = False
+        print(f"   speech: voice ready ({'natural' if natural else 'Windows'})")
         while True:
             text, done = self._q.get()
             while not self._q.empty():                           # several queued: only the newest is worth saying
