@@ -1,6 +1,7 @@
 """Steerer: windows, apps, sites and folders. Opening, moving, closing and finding things to work in."""
 import math
 import os
+import sys
 import re
 import subprocess
 import threading
@@ -108,6 +109,41 @@ class WindowsMixin:
         title = screen.window_title(hwnd).lower()
         if "brepcode" in title and not screen.is_browser(hwnd) and not was_front:
             self.stage_brepcode(hwnd)
+
+    def test_pad(self, want_open=True):
+        """Bubbl's own Test Pad: opened (or brought to the front if it is open), or closed. Only that window, ever."""
+        title = "Bubbl Test Pad"; h = screen.find_window(title)
+        if not want_open:
+            if not h:
+                self.say("The test pad isn't open.", "heard"); return
+            print("   (closing the test pad)")
+            if not self.args.dry_run:
+                ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0); self.acted = True        # WM_CLOSE to the pad itself
+            self.say("Closed the test pad.", "happy"); return
+        if h:
+            print("   (test pad: already open, brought to the front)")
+            if not self.args.dry_run:
+                screen.activate(h); self.forced = h; self.acted = True
+            self.say("Here's the test pad.", "happy"); return
+        log = os.path.join(os.path.dirname(ff.SETTINGS_FILE), "test_pad.log")
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable, "--testpad", log]                                    # the installed exe carries the pad
+        else:
+            py = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+            cmd = [py if os.path.exists(py) else sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "test_pad.py"), log]
+        print(f"   (test pad: starting it)")
+        if self.args.dry_run:
+            return
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        subprocess.Popen(cmd, creationflags=0x08000000 | 0x00000008)                  # no console window; not tied to Bubbl
+        for _ in range(60):
+            time.sleep(0.1); h = screen.find_window(title)
+            if h: break
+        if h:
+            screen.activate(h); self.forced = h; self.acted = True
+            self.say("Here's the test pad. Try: click Save As, type hello, or drag Sketch to Settings.", "happy")
+        else:
+            self.say("The test pad didn't open.", "sad")
 
     def close_menu(self):
         """"Close the menu": Bubbl's own menu if it is open, otherwise the menu open in the app in front (Escape closes it)."""

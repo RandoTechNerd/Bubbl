@@ -93,3 +93,10 @@ change your name back to Bubbl => (my name: Bubbl again)
 what's your name => (my name)
 call Gerald => !(my name
 call yourself stop => !(my name
+# Bubbl's own Test Pad by voice (2026-12-18)
+open the test pad => test pad && !couldn't match
+open your test pad => test pad && !couldn't match
+bring up the test pad => test pad && !couldn't match
+show me the practice pad => test pad && !couldn't match
+launch bubbl's test pad => test pad && !couldn't match
+close the test pad => test pad && !couldn't match

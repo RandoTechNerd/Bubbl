@@ -1,13 +1,20 @@
 """Entry point for the installed app. One exe plays both parts:
     Bubbl.exe            the voice steerer (starts the lens itself)
     Bubbl.exe --zoomer   OK Zoomer, the lens and bubble display
+    Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
 """
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # magnifier.py lives one folder up in the repo
 
-if "--zoomer" in sys.argv:
+if "--testpad" in sys.argv:
+    import runpy
+    sys.argv.remove("--testpad")
+    pad = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "tests", "test_pad.py")
+    sys.argv = [pad] + sys.argv[1:]                                        # the log file it writes to, if one was given
+    runpy.run_path(pad, run_name="__main__")
+elif "--zoomer" in sys.argv:
     sys.argv.remove("--zoomer")
     import magnifier
     magnifier.main()

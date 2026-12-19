@@ -698,6 +698,10 @@ READISH = re.compile(r"\b(?:read (?:me |out |this|that|the)|summar\w*|what does 
 QUESTION = re.compile(r"^(?:what|which|who|how many|how much|is there|are there|do i|did i|list|read|tell me|show me what)\b", re.I)
 VERB = r"(?:click|press|hit|tap|type|write|scroll|open|close|select|choose|find|read|list|tell|what|which|how|is|are|do)"
 OUR_CLOSE = re.compile(r"^close (?:the |that )?(?:menu|bubble|settings|faq|help)$", re.I)
+# Bubbl's own practice window (tests/test_pad.py): a safe place to try clicking, typing and the lens.
+_PAD = r"(?:the |your |my |bubbl'?s |bubble'?s |a )?(?:test|practi[cs]e) ?pad(?: window)?"
+OUR_TESTPAD_OPEN = re.compile(r"^(?:open|bring up|show(?: me)?|launch|start|pull up|get|give me|put up)(?: up)? " + _PAD + r"$", re.I)
+OUR_TESTPAD_CLOSE = re.compile(r"^(?:close|hide|shut|get rid of|put away|dismiss) " + _PAD + r"$", re.I)
 
 # Said when you grab the mouse mid-task and Bubbl backs off.
 YIELD_LINES = ["Do your thang.", "All yours, captain.", "You drive, I'll float.", "Hands off. Got it.", "Your mouse, your rules.",
@@ -1227,7 +1231,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             zoomer.bubble("", "working", ttl=30, heard=plain[:240])      # it heard you and is on it: your words on the grey microphone line, the working dots, at once
         if not keep_app:
             self.forced = None      # each new command starts from whatever window is in front...
-        for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, self.close_menu)):
+        for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, self.close_menu),
+                             (OUR_TESTPAD_OPEN, lambda: self.test_pad(True)), (OUR_TESTPAD_CLOSE, lambda: self.test_pad(False))):
             if pattern.match(plain):
                 print(f"\n> {command}")
                 act()

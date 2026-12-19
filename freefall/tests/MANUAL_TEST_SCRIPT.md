@@ -1,8 +1,11 @@
 # Bubbl 0.4.1 hand test
 
 Work down the list and tick each box. If a step fails, write what you saw next to it and carry on.
-Use the Bubbl Test Pad for the clicking steps: run `python tests\test_pad.py` from the `freefall` folder, or say
-"Hey Bubbl, open the test pad" if you have it pinned.
+Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad".
+
+## Getting ready
+
+0. [ ] Say "Hey Bubbl, open the test pad". The Bubbl Test Pad opens in front (say it again and the same one comes forward; "Hey Bubbl, close the test pad" closes it).
 
 ## Hearing and the wake phrase
 

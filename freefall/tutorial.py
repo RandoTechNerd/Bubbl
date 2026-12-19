@@ -11,6 +11,8 @@ COFFEE = "https://buymeacoffee.com/randotechnerd"
 
 # ---------------------------------------------------------------- the catalog: (category, what it covers, example phrases, keys)
 CATALOG = [
+    ("Practice", "Bubbl's own Test Pad: a safe window to try clicking, typing, dragging and the lens on.",
+     ["open the test pad", "click Save As", "close the test pad"], "nothing to remember: say the button's name"),
     ("Windows and apps", "Open, close, size and move windows; switch apps and desktops.",
      ["open Notepad", "close this window", "put this on the other monitor"], "Alt+F4, Win+Left/Right, Win+D, Alt+Tab, Win+Ctrl+Left/Right"),
     ("Mouse", "Click, double-click, right-click or hover on a named thing; scroll; drag; park the pointer.",
@@ -94,7 +96,7 @@ SUPPORT = re.compile(r"^(?:how (?:can|do) i (?:help|support|donate to|contribute
 MODES_ANSWER = ("Hardcoded mode (basic mode) runs on rules on this PC: keys, windows, typing and editing, email fields, notes, marks, "
                 "volume and more. It's free, fast and needs no key. AI mode adds a model for anything the rules don't cover: questions, "
                 "writing, explaining what's on screen, and remembering what you ask it to. Your key goes in Settings, AI services. Say AI mode or basic mode to switch.")
-WHAT_ANSWER = ("I work your PC by voice: windows and apps, the mouse, your browser, typing and editing text, email, notes and to-dos, "
+WHAT_ANSWER = ("I work your PC by voice (say open the test pad to practise safely): windows and apps, the mouse, your browser, typing and editing text, email, notes and to-dos, "
                "files, volume and media, marks and diagrams on the screen, and, with keys, pictures, video and questions. "
                "The What I can do window lists every group with things to say. Say try it for a two minute tour.")
 SUPPORT_ANSWER = (f"Thank you! Bubbl is free. You can buy RandoTechNerd a coffee at {COFFEE}, star the project at {REPO}, "
@@ -153,6 +155,7 @@ def key_answer(m):
 
 # ---------------------------------------------------------------- the Try it tour
 TRY_STEPS = [
+    {"id": "testpad", "say": "open the test pad", "tell": "A safe place to practise. Say: open the test pad"},
     {"id": "notepad", "say": "open a new notepad", "tell": "Say: open a new notepad"},
     {"id": "type", "say": "type hello world", "tell": "Now say: type hello world"},
     {"id": "edit", "say": "replace world with Bubbl", "tell": "Change a word. Say: replace world with Bubbl"},
