@@ -38,7 +38,7 @@ hb = M.HomeBubble(o); o.home = hb
 def dbl():
     hb.mouseDoubleClickEvent(None); hb._dbl_at = 0.0          # each double-click on its own (no third click straight after)
 dbl(); check(f"double-click pauses ({hb._text!r})", M.ff_load().get("paused") is True and hb._text.startswith("Paused"))
-dbl(); check("double-click again carries on", M.ff_load().get("paused") is False and hb._text.startswith("Listening again"))
+dbl(); check("double-click again carries on", M.ff_load().get("paused") is False and hb._text.startswith("Listening"))
 pic = os.path.join(os.environ["APPDATA"], "p.png"); Image.new("RGB", (400, 300), (200, 120, 40)).save(pic)
 hb.show_media("picture", pic, "a cactus planter", "Made in 9 s")
 for _ in range(40): hb._tick(); app.processEvents(); time.sleep(0.01)

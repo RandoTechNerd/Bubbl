@@ -28,6 +28,22 @@ FIXTURE = {"setup_done": True, "welcomed": True, "gmail_account": "sam.tester@ex
 env["GEMINI_API_KEY"] = "stub-not-a-real-key"        # "can you make pictures" sees a key; nothing here ever calls Google (the leak check traps it)
 
 
+def leftover_test_copies():
+    """Any lens, Bubbl or Test Pad still running from this repo (the test copy), not the person's own Bubbl: closed, and
+    named. A second bubble left on their screen is a failure (2026-12-18: "two are open??")."""
+    me = os.path.normcase(os.path.dirname(ROOT))
+    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'magnifier\\.py|freefall\\.py|test_pad\\.py' } | "
+          "ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    left = []
+    for line in out.splitlines():
+        pid, _, cmdline = line.partition("|")
+        if pid.strip().isdigit() and me in os.path.normcase(cmdline) and int(pid) != os.getpid() and "run_all.py" not in cmdline:
+            left.append(f"{pid.strip()} {cmdline.strip()[-70:]}")
+            subprocess.run(["taskkill", "/T", "/F", "/PID", pid.strip()], capture_output=True)
+    return left
+
+
 def main():
     import json
     json.dump(FIXTURE, open(os.path.join(OUT, "appdata", "Bubbl", "settings.json"), "w", encoding="utf-8"))
@@ -51,6 +67,9 @@ def main():
         r = subprocess.run([sys.executable, os.path.join(HERE, "system_state.py"), "check", state], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
         print(r.stdout.strip())
         if r.returncode: failed.append("SYSTEM SETTINGS CHANGED")
+        left = leftover_test_copies()
+        if left:
+            print("!!! test copies still running after the run (closed now):", "; ".join(left)); failed.append("TEST COPY LEFT RUNNING")
     print("\nfailed:", ", ".join(failed) if failed else "nothing")
     sys.exit(1 if failed else 0)
 

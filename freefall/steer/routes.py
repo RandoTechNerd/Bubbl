@@ -515,7 +515,7 @@ class RoutesMixin:
             print(f"\n> {command}   (muted)")
             ff.save_settings({"muted": True})
             zoomer.topic = None
-            zoomer.bubble("Muted, microphone off. Double-click me to bring me back." if ff.load_settings().get("mute_off") else "Muted. Say Hey Bubbl, unmute. Or double-click me.", "muted", ttl=20)
+            zoomer.bubble("Muted", "muted", ttl=20, mark="muted")             # the word, then the crossed-out microphone; how to undo it is on hover
             self.text_until = time.monotonic() + 5
             return
         if command == ff.SETUP or ff.OUR_SETUP.match(plain):

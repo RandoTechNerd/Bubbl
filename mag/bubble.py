@@ -211,8 +211,13 @@ class HomeBubble(QWidget):
         # Paused or muted: a sign on the small bubble that stays until it is over (pause bars, or the crossed-out microphone).
         # Words said then (why, how to undo it) show for a moment and the bubble goes small again.
         self._mark = (mark if mark in ("paused", "muted") else (getattr(self, "_mark", None) or "muted")) if state == "muted" else None
-        self.setToolTip({"paused": "Paused. Click me the same way to carry on.", "muted": "Muted. Double-click me, or say Hey Bubbl, unmute."}.get(self._mark, ""))
-        self._text_until = (now + 2.6) if (self._mark and text) else 0.0
+        self.setToolTip({"paused": "Paused. Click me the same way to carry on, or say Hey Bubbl, unpause.",
+                         "muted": ("Muted, microphone off. Double-click me to turn me back on." if cfg.get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.")}.get(self._mark, ""))
+        # One short word ("Paused", "Muted", "Listening") in a small pill that turns into the small bubble after 0.7 s, and the
+        # sign fades in as it shrinks (2026-12-18: "just say Pause and quickly have the pause text transform into the ||").
+        # A longer sentence said while paused or muted (why, how to undo it) stays a little longer.
+        quick = text.strip().rstrip(".") in self.SHORT_WORDS if text else False
+        self._text_until = (now + (0.7 if quick else 2.6)) if (text and (self._mark or quick)) else 0.0
         icon = icon if (icon and topic_icon(icon) is not None) else None
         if icon != self._icon:
             if icon: self._icon_t0 = now              # a new topic: cloud over, go dark, show it
@@ -531,6 +536,8 @@ class HomeBubble(QWidget):
             p.setPen(QColor(139, 224, 164) if good else QColor(141, 155, 176)); p.drawText(QRectF(x0, y + 2, w - 50, hs), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fs.elidedText(r["note"], Qt.TextElideMode.ElideRight, int(w - 50)))
         p.setOpacity(1.0)
 
+    SHORT_WORDS = ("Paused", "Muted", "Listening")
+
     def _paint_mark(self, p, x, y, R):
         """The sign on the small bubble: two pause bars (paused), or a microphone crossed out in red (muted)."""
         p.save(); s = R * 0.95
@@ -709,8 +716,9 @@ class HomeBubble(QWidget):
                 p.setOpacity(1.0)
                 pane_glint(p, gx - R * 0.52, gy - R * 0.58, R * 0.2, 130)
             else: oil_glare(p, gx, gy, R, R, lens=0.0, strength=0.8 + 0.2 * self._dark, crescent=(w <= R * 2 + 3))
-            if getattr(self, "_mark", None) and w <= R * 2 + 3 and self._dark > 0.3:
-                self._paint_mark(p, c.x(), c.y(), R)
+            if getattr(self, "_mark", None) and not self._text and w <= R * 3.2 and self._dark > 0.3:
+                fade = max(0.0, min(1.0, 1.0 - (w - R * 2 - 3) / (R * 1.2)))    # the bars fade in as the pill shrinks into the bubble
+                p.setOpacity(fade); self._paint_mark(p, c.x(), c.y(), R); p.setOpacity(1.0)
             if self.bridging and self._trav is not None:
                 tp = QPointF(self._trav[0].x() - self.x(), self._trav[0].y() - self.y()); oil_glare(p, tp.x(), tp.y(), 14.0, 14.0, lens=0.0, strength=0.7)
             round_now = w <= R * 2 + 3
@@ -870,27 +878,27 @@ class HomeBubble(QWidget):
         if getattr(self, "_dbl_did", "") in ("mute", "pause"):
             ff_save({"muted": getattr(self, "_was_muted", False), "paused": getattr(self, "_was_paused", False)})
         if getattr(self, "_was_paused", False):                               # paused: any click brings it back
-            ff_save({"paused": False, "muted": False}); self._ring = max(self._ring, 0.6); self.set("Listening again.", "happy", 20.0); return
+            ff_save({"paused": False, "muted": False}); self._ring = max(self._ring, 0.6); self.set("Listening", "happy", 20.0); return
         self.click_do(cfg.get("click_triple", FF_CLICK_DEFAULTS["click_triple"]))
     def mouseDoubleClickEvent(self, e):
         # Double-click: by default mute, or unmute. (The menu is on the right-click.) Bubbl itself sees the change within a second.
         self._dbl_at = time.monotonic(); self._was_muted = bool(ff_load().get("muted")); self._was_paused = bool(ff_load().get("paused")); self._drag = None
         if self._was_paused:                                                  # paused: a double-click brings it back as well
-            self._dbl_did = "pause"; ff_save({"paused": False, "muted": False}); self._ring = max(self._ring, 0.6); self.set("Listening again.", "happy", 20.0); return
+            self._dbl_did = "pause"; ff_save({"paused": False, "muted": False}); self._ring = max(self._ring, 0.6); self.set("Listening", "happy", 20.0); return
         self._dbl_did = ff_load().get("click_double", FF_CLICK_DEFAULTS["click_double"]); self.click_do(self._dbl_did)
     def click_do(self, what):
         """One bubble click's job, as chosen in Settings > Bubble clicks."""
         self._ring = max(self._ring, 0.6)
         if what == "mute":
             now_muted = not bool(ff_load().get("muted")); ff_save({"muted": now_muted})
-            self.set(("Muted, microphone off. Double-click me to bring me back." if ff_load().get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.") if now_muted else "Listening again.", "muted" if now_muted else "happy", 20.0, mark="muted" if now_muted else None)
+            self.set("Muted" if now_muted else "Listening", "muted" if now_muted else "happy", 20.0, mark="muted" if now_muted else None)
         elif what == "pause":
             pausing = not bool(ff_load().get("paused"))
             if pausing:
                 if getattr(self, "_media", None): self._media_clear()          # a picture in the bubble steps aside, so "Paused" can be seen
                 if getattr(self, "_read", None): self._read = None; self._skip_pill(False)
             ff_save({"paused": pausing, **({} if pausing else {"muted": False})}); self._ring = max(self._ring, 0.9)
-            self.set("Paused. Everything is stopped and the microphone is off. Click me the same way to carry on." if pausing else "Listening again.", "muted" if pausing else "happy", 20.0, mark="paused" if pausing else None)
+            self.set("Paused" if pausing else "Listening", "muted" if pausing else "happy", 20.0, mark="paused" if pausing else None)
         elif what == "menu": self.quick_menu(QCursor.pos())
         elif what == "settings": self.owner.panel.open("settings")
         elif what == "clips": self.owner.shelf.toggle()                          # the clip shelf is drawn here: no need to ask Bubbl

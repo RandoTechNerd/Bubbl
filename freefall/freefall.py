@@ -589,6 +589,35 @@ def known_whole(text):
                 or OUR_BUBBLE_SIZE.match(plain) or OUR_BUBBLE_HOME.match(plain))
 
 
+# Paused or muted, the one thing it listens for: come back. Said with the name, or on its own (it is specific enough).
+_BACK = re.compile(r"^(?:please )?(?:(?:un|on|and|a|i'?m|im)[ -]?(?:mute[ds]?|pause[ds]?)|resume|carry on|keep going|go on|continue|wake up|start (?:again|listening)|"
+                   r"listen(?: again| up)?|you can (?:go|listen|go again|listen again|start again)|i'?m back|come back|(?:turn|switch|put) (?:the |your )?(?:mic|microphone)(?: back)? on|"
+                   r"(?:turn|switch) (?:the |your )?(?:mic|microphone) on again|(?:un|on)[ -]?mute (?:the )?(?:mic|microphone))"
+                   r"(?: (?:yourself|now|please|bubbl|bubble|bubbles|free ?fall))*$", re.I)
+_NAME_ONLY = re.compile(r"^\W*(?:(?:hey|he|hi|a|ok|okay|o\.k\.)[,.!]?\s+)?(?:bubbl|bubble|bubbles|bubba|free ?fall)\b[,.!?]*\s*", re.I)
+
+
+def wake_back(heard):
+    """While paused or muted: is this "come back" ("Hey Bubbl, unmute", "He bubbles. Unpause.", "resume", "turn the mic
+    back on")? Returns "back" or None. Everything else stays unheard (2026-12-18: paused could not be undone by voice)."""
+    import voice
+    t = (heard or "").strip()
+    said, woke = voice.strip_wake(t)
+    if not woke:
+        m = _NAME_ONLY.match(t)
+        said = t[m.end():] if m else t
+    said = said.strip().rstrip(".!?, ").lower()                   # not normalize(): it turns "you can go" into "go"
+    said = re.sub(r"\s+", " ", re.sub(r"[,.!?]", " ", said)).strip()
+    return "back" if said and _BACK.match(said) else None
+
+
+def mine_unnamed(heard):
+    """Said without the name, but plainly about Bubbl's own things ("open your test pad", "open the settings"): worth a
+    quiet "Did you mean me? Say yes." It is never done without the yes (2026-12-18: "Open your test pad." went unheard)."""
+    t = normalize(tidy_heard(heard or "")).strip().rstrip(".!?").strip()
+    return t if t and len(t.split()) <= 8 and any(rx.match(t) for rx in (OUR_TESTPAD_OPEN, OUR_TESTPAD_CLOSE, OUR_SETTINGS, OUR_FAQ, OUR_BUBBLE_SIZE, OUR_BUBBLE_HOME)) else ""
+
+
 def heard_as_request(heard):
     """Said without the name while the conversation is open: is it a real request Bubbl does by itself (a command, a
     built-in question, a note, an edit)? Room chatter is not (2026-12-18 hand test: "Yeah.", "how's that shower going?")."""
@@ -1878,7 +1907,9 @@ def main():
         # Muted, it still listens, but only for "Hey Bubbl, unmute". With "stop listening completely"
         # chosen, the microphone itself is closed while muted, and only a double-click on the bubble brings it back.
         if hasattr(listener, "off"):
-            if paused or (muted[0] and load_settings().get("mute_off")):
+            # Paused still listens, for "Hey Bubbl, unpause" only (2026-12-18: with the microphone off it could only be clicked back).
+            # "Stop listening completely" while muted is the one state that is truly off.
+            if muted[0] and load_settings().get("mute_off") and not paused:
                 listener.off.set()
             else:
                 listener.off.clear()
@@ -1886,11 +1917,11 @@ def main():
             last_beat = now
             # The sentence once, when it starts (the bubble shrinks back after a moment); after that only the small bubble with its sign:
             # pause bars, or the crossed-out microphone. (Sent every 5 s, the sentence kept the card open for good.)
-            zoomer.topic = None; zoomer.bubble(("Paused. Click me the same way to carry on." if paused else "") if not was else "", "muted", ttl=15, mark="paused" if paused else "muted")
+            zoomer.topic = None; zoomer.bubble(("Paused" if paused else "Muted") if not was else "", "muted", ttl=15, mark="paused" if paused else "muted")
             follow[0] = open_until[0] = 0.0
         elif was and not muted[0]:
             last_beat = 0.0
-            zoomer.bubble("Listening again.", "happy", ttl=6); s.text_until = now + 2.5
+            zoomer.bubble("Listening", "happy", ttl=6); s.text_until = now + 0.8
         if want_setup[0] and not busy and s.dictating is None:
             want_setup[0] = False
             listener.busy.set(); jobs.put((SETUP, None))
@@ -1946,10 +1977,11 @@ def main():
             last_beat = 0.0                          # just a noise: let the bubble relax again
             continue
         if muted[0]:
-            said, woke = voice.strip_wake(heard)
-            if woke and OUR_UNMUTE.match(normalize(said)):
-                print("\n> unmute"); save_settings({"muted": False})
-            continue                                 # muted: everything else goes unheard
+            if wake_back(heard):
+                print(f"\n> {heard.strip()[:60]}   (back: {'unpause' if paused else 'unmute'})"); save_settings({"muted": False, "paused": False})
+            elif args.record:
+                log_note(f"{'paused' if paused else 'muted'}, left alone: \"{heard[:80]}\"")
+            continue                                 # paused or muted: everything else goes unheard
         note_heard(heard)
         if s.answer is not None:
             # what it finally heard, shown even when it is wrong: the read-along's result, or the words themselves
@@ -1996,8 +2028,20 @@ def main():
                     cmd, woke, unsure = heard, True, False       # presenting: "next slide" is all anyone should have to say
             except Exception:
                 pass
+        meant = getattr(s, "_meant_me", None)
+        if not woke and meant and now - meant[1] < 10 and voice.YES.match(heard.strip()):
+            cmd, woke, unsure = meant[0], True, False          # "Did you mean me?" "Yes": the request said a moment ago, now taken
+        if meant and (woke or now - meant[1] >= 10):
+            s._meant_me = None
         if not woke:
             last_beat = 0.0                          # not for us: stop showing "hearing"
+            mine = mine_unnamed(heard)
+            if mine and now - getattr(s, "_hinted", 0.0) > 20:
+                s._hinted = now; s._meant_me = (mine, now)
+                if args.record:
+                    log_note(f"heard, but no wake phrase: \"{heard[:120]}\" (asked: did you mean me?)")
+                zoomer.bubble("Did you mean me? Say yes.", "heard", ttl=8, heard=heard.strip()[:200]); previewed[0] = False
+                continue
             if args.record:
                 log_note(f"heard, but no wake phrase: \"{heard[:120]}\"")
             if voice.sounds_like_a_command(heard) and now - getattr(s, "_hinted", 0.0) > 20:

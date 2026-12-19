@@ -476,7 +476,7 @@ def unit():
         dbl(); third(); d = state()
         dbl(); third(); dbl(); e = state()
         check("bubble: double-click mutes and unmutes; triple-click pauses and carries on, and leaves mute as it was", (a, b, c, d, e) == ((True, False), (False, False), (False, True), (False, False), (False, False))
-              and paused_text[0].startswith("Paused.") and paused_text[1] == "muted" and said[-1][0] == "Listening again.", str((a, b, c, d, e)))
+              and paused_text[0].startswith("Paused") and paused_text[1] == "muted" and said[-1][0] == "Listening", str((a, b, c, d, e)))
     finally:
         os.environ["APPDATA"] = real_appdata
     check("safety: 'print it' is a key that waits for a yes", __import__("freefall").local_key("print it")[0] in __import__("freefall").RISKY_KEYS and __import__("freefall").local_key("scroll down") is None

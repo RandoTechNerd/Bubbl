@@ -347,7 +347,7 @@ class Listener(threading.Thread):
                     if not talking:
                         floor = floor * 0.97 + rms * 0.03; self.floor = floor
                 if not talking:
-                    pre = (pre + [frame])[-10:]
+                    pre = (pre + [frame])[-20:]          # 0.6 s from before the start counts: a soft "Hey" before the gate opened (2026-12-18)
                     voiced = voiced + 1 if (loud or (self.ptt_vk is None and rms > thr * 0.8)) else 0     # a voice just under the gate still starts, after three frames in a row
                     if voiced >= (1 if self.ptt_vk is not None else 3):
                         talking, buf, quiet = True, list(pre), 0
