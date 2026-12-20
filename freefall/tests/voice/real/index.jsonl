@@ -27,3 +27,6 @@
 {"audio": "1218_175204.wav", "said": "Hey bubble, close the notepad app.", "expect": "woke"}
 {"audio": "1218_175308.wav", "said": "Hey bubble, open notepad.", "expect": "woke"}
 {"audio": "1218_175324.wav", "said": "Hey Bubble, can you open your test pad?", "expect": "test pad:"}
+{"audio": "1220_145536.wav", "said": "What's three plus three? (no name: the awake window had closed)", "expect": "no wake"}
+{"audio": "1220_145548.wav", "said": "What's three plus three?", "expect": "no wake"}
+{"audio": "1220_145603.wav", "said": "What's three plus three?", "expect": "no wake"}

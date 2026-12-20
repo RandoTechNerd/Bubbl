@@ -683,6 +683,35 @@ def mine_unnamed(heard):
     return t if t and len(t.split()) <= 8 and any(rx.match(t) for rx in (OUR_TESTPAD_OPEN, OUR_TESTPAD_CLOSE, OUR_SETTINGS, OUR_FAQ, OUR_BUBBLE_SIZE, OUR_BUBBLE_HOME)) else ""
 
 
+# Everyday questions it answers on this PC: worth the same quiet hint when said without the name (2026-12-20: "what's three
+# plus three", asked three times after the awake window had closed, got nothing at all).
+QUICK_RULES = {"time", "time-in", "date", "month", "year", "tomorrow", "days-until", "day-of-date", "weather", "weather-city", "tip",
+               "percent", "convert", "square-root", "calc"}
+_QUICK_Q = re.compile(r"^(?:what(?:'s| is| are)|who(?:'s| is| was)|how (?:tall|far|old|big|many|much|long)|when (?:is|was|did)|where is)\b", re.I)
+
+
+def quick_unnamed(heard):
+    """Said without the name: a short everyday question Bubbl answers by itself (a sum, the time, the weather, a quick
+    look-up). Returns the request, or ''. Only ever a hint; nothing is done without a yes."""
+    t = tidy_heard(heard or "").strip().rstrip(".!?").strip()
+    if not t or not (2 <= len(t.split()) <= 10):
+        return ""
+    # "So it's three plus three": "what's" said quickly comes out as "so it's" or "let's" (the 2026-12-20 recording). Only for the
+    # hint, which then offers the request as "what's ..."; nothing is done without the yes.
+    alt = re.sub(r"^(?:(?:so|and|okay|ok|um|uh|well)[,\s]+)*(?:it'?s|it is|let'?s)\s+", "what's ", t, flags=re.I)
+    try:
+        for c in ((t, alt) if alt != t else (t,)):
+            m = common.match(c)
+            if m and m[0] in QUICK_RULES:
+                return c
+        import lookup
+        if len(t.split()) <= 8 and _QUICK_Q.match(t) and lookup.wants(t):
+            return t
+    except Exception:
+        pass
+    return ""
+
+
 def heard_as_request(heard):
     """Said without the name while the conversation is open: is it a real request Bubbl does by itself (a command, a
     built-in question, a note, an edit)? Room chatter is not (2026-12-18 hand test)."""
@@ -2275,7 +2304,10 @@ def main():
             s._meant_me = None
         if not woke:
             last_beat = 0.0                          # not for us: stop showing "hearing"
-            mine = mine_unnamed(heard)
+            chatter = [t for t in getattr(s, "_chatter", []) if now - t < 20]       # others talking: unnamed, not requests, just now
+            mine = mine_unnamed(heard) or (quick_unnamed(heard) if len(chatter) <= 1 else "")
+            if not mine:
+                s._chatter = chatter + [now]
             if mine and now - getattr(s, "_hinted", 0.0) > 20:
                 s._hinted = now; s._meant_me = (mine, now)
                 if args.record:
