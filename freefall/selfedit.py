@@ -20,6 +20,7 @@ the source. The source version then offers to work on what was saved.
 import hashlib
 import os
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
@@ -86,19 +87,52 @@ def python312():
         return False
 
 
-def build_prompt(request, history=(), app=""):
+_SECRET = re.compile(r"sk-ant-[\w-]{8,}|sk-[A-Za-z0-9_-]{16,}|AIza[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[abposr]-[\w-]{8,}|"
+                     r"(?:key|token|secret|password|passwd)\s*[:=]\s*\S{6,}", re.I)
+
+
+def _clean(text):
+    """No keys or passwords in anything handed on, whatever was printed."""
+    return _SECRET.sub("[removed]", str(text))
+
+
+def context_lines(ctx):
+    """The request just before "auto improve", as the agent needs it: heard, run, the route it took, what it did and said,
+    how long each stage took, the window, and the pictures (none when they were greyed for privacy). Never room audio."""
+    if not ctx:
+        return []
+    did = [_clean(l) for l in ctx.get("did") or []]
+    route = [l for l in did if l.startswith(">") or l.startswith("(")][:6]
+    said = [l for l in did if not (l.startswith(">") or l.startswith("("))][:14]
+    slow = [l for l in did if "slow" in l.lower() or "stall" in l.lower()]
+    lines = ["The request this feedback is about (the one just before it):", "",
+             f"- Heard: \"{_clean(ctx.get('heard', ''))[:300]}\"", f"- Ran as: \"{_clean(ctx.get('command', ''))[:300]}\""]
+    if route: lines.append("- Route: " + " / ".join(route)[:400])
+    if said: lines += ["- What it did and said:"] + [f"    {l[:200]}" for l in said]
+    lines.append(f"- Took {ctx.get('seconds', '?')} s in all" + (f", error: {_clean(ctx['error'])[:200]}" if ctx.get("error") else ""))
+    if ctx.get("timing"): lines.append(f"- Time by stage: {_clean(ctx['timing'])[:400]}")
+    for l in slow: lines.append(f"- Stall: {l[:300]}")
+    if ctx.get("window"): lines.append(f"- Window in front: {_clean(ctx['window'])[:160]}")
+    pics = [p for p in ctx.get("pictures") or [] if p]
+    if pics: lines.append("- Screen pictures (before, after, filmstrip): " + ", ".join(pics))
+    lines += ["", "If the feedback is that it was slow, start from the stage that took longest above.", ""]
+    return lines
+
+
+def build_prompt(request, history=(), app="", context=None):
     """The spoken feedback written out as a prompt a coding agent can act on: the request in the person's own
     words, what they were doing, and what Bubbl did with the last few things they said. "That was wrong,
     fix it" means nothing without the last part."""
-    lines = ["Spoken request (through speech recognition, so read it generously):", "", f"    {request.strip()}", ""]
+    lines = ["Spoken request (through speech recognition, so read it generously):", "", f"    {_clean(request).strip()}", ""]
+    lines += context_lines(context)
     if app:
-        lines += [f"The app in front when they said it: {app}", ""]
+        lines += [f"The app in front when they said it: {_clean(app)}", ""]
     recent = [(said, replies) for said, replies in history if said and said.strip()][-5:]
     if recent:
         lines += ["What happened just before, oldest first (what they said -> what Bubbl answered):", ""]
         for said, replies in recent:
             answer = " / ".join(r.strip() for r in replies if r and r.strip())[:240] or "(it acted without saying anything)"
-            lines.append(f"- \"{said.strip()[:200]}\" -> {answer}")
+            lines.append(_clean(f"- \"{said.strip()[:200]}\" -> {answer}"))
         lines.append("")
     earlier = recall()
     if earlier:

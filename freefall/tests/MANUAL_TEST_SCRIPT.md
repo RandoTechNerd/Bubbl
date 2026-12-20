@@ -126,3 +126,8 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 67. [ ] Open the Claude app (or claude.ai). Say "Hey Bubbl, type in the chat", then "what is the tallest cactus send message". The bubble shows the whole message, then it's sent. "send message" isn't typed.
 68. [ ] Dictate "I want to send message templates to Bob" and stop. It isn't sent; the words stay as typed.
 69. [ ] In a Gmail draft, dictate a line ending in "send message". Nothing is sent; the bubble says mail needs a yes.
+
+## Auto improve
+
+70. [ ] Say "Hey Bubbl, what time is it", then "Bubbl auto improve, that took too long". The bubble says "Working on it: that took too long" (source version) or "Saved your feedback". In the saved file (%APPDATA%\Bubbl\feedback), the request about the time is there, with how long each stage took.
+71. [ ] Say "Hey Bubbl, fix the font size". It's an ordinary request, not a self-edit.

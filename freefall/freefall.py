@@ -69,6 +69,9 @@ from brainlink import (
 SETTINGS_FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json")
 OUR_SETTINGS = re.compile(r"^(?:open |show |go to )?(?:the )?(?:free ?fall|bubbl|bubble) (?:settings|menu)$|^settings$", re.I)
 OUR_FAQ = re.compile(r"^(?:open |show )?(?:the )?(?:(?:free ?fall|bubbl|bubble) )?(?:faq|faqs|f a q|help)$|^what can (?:you|i) (?:do|say)$", re.I)
+# "Bubbl auto improve: that took too long" / "...: you should have clicked Save, not Save As" (2026-12-20). Everything after it is
+# feedback on the request just before, which goes with it to the coding agent. Its own words, so "Bubbl fix the font" stays a request.
+OUR_AUTOIMPROVE = re.compile(r"^(?:(?:hey|ok|okay)[,\s]+)?(?:bubb?(?:le|l)[,.]?\s+)?auto[\s-]?improve(?:ment|ments)?(?:\s+yourself)?\b[\s,:;.!-]*(?P<fb>.*?)[.!?]*$", re.I | re.S)
 OUR_SELF = re.compile(r"^(?:please )?(?:improve|update|change|teach|upgrade|fix|modify) yourself\b[\s,:]*(?:to |so (?:that )?)?(.*)$", re.I)
 # Feedback and feature requests said the way people say them ("I wish you could...", "you should be able to...") are requests to improve too.
 OUR_WISH = re.compile(r"^(?:i wish (?:you|it) (?:could|would|did)|you should (?:be able to|learn (?:how )?to)|(?:can|could) you learn (?:how )?to|learn (?:how )?to|"
@@ -1406,6 +1409,15 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
                 act()
                 return
         self.turn = None
+        m = OUR_AUTOIMPROVE.match(plain)
+        if m:
+            print(f"\n> {command}   (auto improve)")
+            fb = m.group("fb").strip(" ,:;-")
+            if not fb:
+                self.say("Tell me what to improve, after auto improve. For example: Bubbl auto improve, that took too long.", "heard")
+                return
+            self.improve(fb, context=getattr(self, "last_req", None))
+            return
         m = OUR_SELF.match(plain) or OUR_WISH.match(plain)
         if m:
             print(f"\n> {command}")

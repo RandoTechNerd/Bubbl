@@ -511,13 +511,33 @@ class ModelMixin:
         except Exception as e:
             print(f"   (could not hand the screen back: {type(e).__name__})")
 
+    def _remember_request(self, heard, command, lines, seconds, timing_line="", error=None, pictures=()):
+        """What the last request was and what it did, for "auto improve" feedback about it. Not the feedback itself."""
+        if ff.OUR_AUTOIMPROVE.match(command.strip(" .!?")):
+            return
+        try:
+            win = screen.window_title(screen.foreground_window()) or ""
+        except Exception:
+            win = ""
+        self.last_req = {"heard": heard if heard is not None else command, "command": command, "seconds": round(seconds, 2),
+                         "did": [l.strip() for l in "".join(lines).splitlines() if l.strip()][:40], "timing": timing_line or "",
+                         "error": error, "window": win, "pictures": list(pictures), "at": time.strftime("%H:%M:%S")}
+
     def _run(self, command, heard=None):
         """Carry out one request. When recording is on, also keep a picture of the screen before and after,
         what was heard, what it did and how long it took, so a request can be looked at afterwards."""
         self.raw_heard = heard
-        if not self.args.record or command.startswith(ff.DICT):
+        if command.startswith(ff.DICT):
             return self.handle(command)
         import contextlib
+        if not self.args.record:
+            # Not recording: still remember what this request did, so "Bubbl auto improve: that took too long" has it (2026-12-20).
+            tee, t0 = ff.Tee(sys.stdout), time.perf_counter()
+            try:
+                with contextlib.redirect_stdout(tee):
+                    return self.handle(command)
+            finally:
+                self._remember_request(heard, command, tee.lines, time.perf_counter() - t0)
         day = os.path.join(ff.SESSIONS, time.strftime("%Y-%m-%d"))
         os.makedirs(day, exist_ok=True)
         stem = time.strftime("%H%M%S")
@@ -543,6 +563,9 @@ class ModelMixin:
                      "error": error, "before": before, "after": after}
             with open(os.path.join(day, "requests.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
+            private = bool(heardlog.secret_on_screen())                  # grey pictures: not offered to anyone
+            self._remember_request(heard, command, tee.lines, entry["seconds"], timing.line(spent), error,
+                                   [] if private else [os.path.join(day, n) for n in (before, after, strip) if n])
             with open(os.path.join(day, "log.md"), "a", encoding="utf-8-sig") as f:      # the same thing, for people to read
                 f.write(f"## {entry['time'][11:]}  {command}\n\n")
                 if heard is not None and heard != command:

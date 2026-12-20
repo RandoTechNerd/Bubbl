@@ -37,7 +37,7 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
   <p class="intro">Work down the list and tick each box. If a step fails, write what you saw next to it and carry on. Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad".</p>
   <div class="bar">
     <div class="track"><div class="fill" id="fill"></div></div>
-    <span class="count" id="count">0 of 70 done</span>
+    <span class="count" id="count">0 of 72 done</span>
     <button id="copy">Copy results</button>
     <button id="reset">Start over</button>
     <span class="copied" id="copied"></span>
@@ -150,9 +150,13 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
 <div class="step" data-n="68"><label><input type="checkbox" data-n="68"><span class="num">68</span><span class="txt">Dictate "I want to send message templates to Bob" and stop. It isn't sent; the words stay as typed.</span></label><div class="row"><button class="fail" data-n="68">Failed</button><input class="note" data-n="68" placeholder="What you saw, if it went wrong"></div></div>
 <div class="step" data-n="69"><label><input type="checkbox" data-n="69"><span class="num">69</span><span class="txt">In a Gmail draft, dictate a line ending in "send message". Nothing is sent; the bubble says mail needs a yes.</span></label><div class="row"><button class="fail" data-n="69">Failed</button><input class="note" data-n="69" placeholder="What you saw, if it went wrong"></div></div>
 </section>
+<section><h2>Auto improve</h2>
+<div class="step" data-n="70"><label><input type="checkbox" data-n="70"><span class="num">70</span><span class="txt">Say "Hey Bubbl, what time is it", then "Bubbl auto improve, that took too long". The bubble says "Working on it: that took too long" (source version) or "Saved your feedback". In the saved file (%APPDATA%\Bubbl\feedback), the request about the time is there, with how long each stage took.</span></label><div class="row"><button class="fail" data-n="70">Failed</button><input class="note" data-n="70" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="71"><label><input type="checkbox" data-n="71"><span class="num">71</span><span class="txt">Say "Hey Bubbl, fix the font size". It's an ordinary request, not a self-edit.</span></label><div class="row"><button class="fail" data-n="71">Failed</button><input class="note" data-n="71" placeholder="What you saw, if it went wrong"></div></div>
+</section>
 </div></main>
 <script>
-const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 70;
+const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 72;
 let state = {};
 try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { state = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { } };

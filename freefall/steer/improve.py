@@ -12,7 +12,7 @@ import freefall as ff
 class ImproveMixin:
     """Steerer: "improve yourself". Handing a wish to the coding agent, walking someone to the source, and undoing a change."""
 
-    def improve(self, request, saved=False):
+    def improve(self, request, saved=False, context=None):
         """Change Bubbl's own source at the person's request, check it, and keep it only on a yes.
         The request goes to the coding agent as a prompt with what led up to it. Where the change cannot
         be made (no source here, or no coding agent), the prompt is saved and the way there is offered."""
@@ -25,8 +25,14 @@ class ImproveMixin:
                 return
             request = waiting
         hwnd = self.window()
-        prompt = selfedit.build_prompt(request, list(self.history), screen.window_title(hwnd) if hwnd else "")
+        prompt = selfedit.build_prompt(request, list(self.history), screen.window_title(hwnd) if hwnd else "", context=context)
+        auto = context is not None or saved == "auto"          # "Bubbl auto improve: ...": brief, and nothing asked when it can only be saved
         cfg = ff.load_settings()
+        if self.args.dry_run and not getattr(self, "practice_selfedit", False):
+            # Practice (tests, the request batteries): never a snapshot, never the coding agent (2026-12-20: a dry run reached it).
+            print(f"   (practice: would work on: {request[:80]})")
+            self.say(f"Working on it: {request}" if auto else "I'd work on that now.", "heard")
+            return
         why_not = selfedit.available()
         if why_not or not selfedit.agent(cfg):
             if self.args.dry_run:
@@ -36,6 +42,9 @@ class ImproveMixin:
             selfedit.log(f"SAVED {request!r}: {path}")
             selfedit.remember("saved for later", request, "no source here" if why_not else "no coding agent")
             print(f"   saved as a prompt: {path}")
+            if auto:
+                self.say("Saved your feedback.", "happy")
+                return
             try:
                 hands._clip_set(13, prompt)                      # CF_UNICODETEXT: ready to paste into a coding agent or an issue
             except Exception:
@@ -48,7 +57,7 @@ class ImproveMixin:
             return
         print(f"   self-improvement: {request}")
         backup = selfedit.snapshot()
-        zoomer.bubble(f"Working on myself: {request}", "working", ttl=120)
+        zoomer.bubble(f"Working on it: {request}" if auto else f"Working on myself: {request}", "working", ttl=120)
         beat = [time.monotonic()]
         def tick():
             if time.monotonic() - beat[0] > 20:

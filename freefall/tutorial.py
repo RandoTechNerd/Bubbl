@@ -17,6 +17,8 @@ CATALOG = [
      ["stay awake for 20 minutes", "go to sleep", "what do you keep and send"], "right-click the bubble: Stay awake after Hey Bubbl"),
     ("Pause and mute", "Pause stops everything until you bring it back; mute hears only Hey Bubbl, unmute. From the keyboard too, without interrupting the app you're in.",
      ["pause", "mute", "unmute"], "Ctrl twice = pause, Ctrl three times = mute; double-click the bubble"),
+    ("Auto improve", "Feedback on what it just did, worked on (source version with a coding agent) or saved. Say auto improve, then what was wrong.",
+     ["Bubbl auto improve, that took too long", "Bubbl auto improve, you should have clicked Save"], ""),
     ("Modes", "AI or basic mode, and how it listens: wake phrase or push to talk. Changed at once, by voice or the right-click menu.",
      ["AI mode", "are you in AI mode", "push to talk mode", "switch to wake phrase"], "right-click the bubble: the first two lines"),
     ("Browser tabs", "Close, switch to and list the tabs in Chrome or Edge, by name or by number. No AI needed.",

@@ -430,6 +430,14 @@ Say what you want changed, the way you would say it to a person:
 Bubbl writes that out as a prompt for a coding agent: your words, the app that was in front, and what it
 did with the last few things you said, so "that was wrong, fix it" arrives with what "that" was.
 
+**About the thing it just did, say "Bubbl auto improve"** and then your feedback: "Bubbl auto improve, that took too
+long", "Bubbl auto improve, you should have clicked Save, not Save As". It works without "Hey" while Bubbl is awake.
+Everything after "auto improve" is the feedback, and the request just before goes with it: what was heard, what it ran
+and which rule it took, what it did and said, how long each stage took (so "too slow" points at the slow part), the
+window in front, and, in the source version, the before and after pictures (left out if they were greyed for
+privacy). Never room audio, and never keys or passwords. The bubble says "Working on it", or "Saved your feedback"
+when there's no coding agent. "Bubbl fix ..." on its own is still an ordinary request.
+
 - **Running from source with a coding agent connected** (Claude Code by default): the prompt goes straight to
   the agent, and the change is made, checked and offered to you, as described below.
 - **Running the installed app, or with no coding agent:** nothing can be edited yet, so the prompt is saved in

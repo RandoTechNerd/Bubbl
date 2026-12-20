@@ -1,0 +1,6 @@
+# 'Bubbl auto improve: <feedback>' starts a self-edit about the request just before (2026-12-20)
+auto improve that took too long => (auto improve)
+Bubbl auto improve: you should have clicked Save not Save As => (auto improve)
+auto-improve the bubble is too big => (auto improve)
+bubble fix the font size => !(auto improve)
+improve yourself so the bubble is bigger => !(auto improve)
