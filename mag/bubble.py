@@ -93,6 +93,9 @@ class HomeBubble(QWidget):
         self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
         self._heard = ""; self._heard_at = 0.0                                        # what the person said: a grey line with a microphone, above the reply
         self.k = 0.0; self.H0 = HomeBubble.H; self.TALL = HomeBubble.TALL; self._rescale()
+        import threading
+        from mag import coin as _coin_frames
+        threading.Thread(target=_coin_frames.load_assets, daemon=True).start()     # the coin's frames, read now: no disk read when a coin is asked for
         # Auto-sense: a screen plugged in or out, a new resolution, the taskbar moved, Windows' display scale changed. Each
         # of those puts the bubble back on the screen at the right size (a moment later, once Windows has finished).
         self._sense = QTimer(self); self._sense.setSingleShot(True); self._sense.timeout.connect(self._screens_changed)
@@ -556,6 +559,46 @@ class HomeBubble(QWidget):
         p.setOpacity(1.0)
 
     SHORT_WORDS = ("Paused", "Muted", "Listening", "Sleeping")
+    # The coin, inside the bubble: clouds in (0.4 s), the toss (1.43 s), the face held (0.6 s), clouds out (0.4 s), the word.
+    COIN_TOSS_AT = 0.3
+    COIN_END = 0.3 + 1.43 + 0.6 + 0.4
+
+    def _paint_coin(self, p, body, cn, c, R, now):
+        """The coin inside the glass, its rim a few pixels in from the skin; the milk clouds over it going in and out."""
+        seq = now - self._coin_seq[0]
+        p.save(); p.setClipPath(body); p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if seq >= self.COIN_TOSS_AT - 0.1:
+            d = R * 2 - max(4.0, R * 0.16)                                 # the coin's rim just inside the skin
+            img = cn.frame_at(max(cn.t0, now)) if now >= cn.t0 else cn.frame_at(cn.t0)
+            if img is not None and not img.isNull():
+                box = d / cn.clip[3]; p.drawImage(QRectF(c.x() - box / 2, c.y() - box / 2, box, box), img)
+            else:                                                           # no frames: the drawn coin
+                cn.size = d; cn.paint(p, QPointF(c.x(), c.y() + cn.at(now)[3]), max(now, cn.t0), start_d=None, shadow=False)
+        milk = 0.0                                                          # the clouds: in over the words, out over the face
+        if seq < 0.42: milk = math.sin(min(1.0, seq / 0.42) * math.pi) ** 0.8
+        elif seq > self.COIN_END - 0.42: milk = math.sin(min(1.0, (seq - (self.COIN_END - 0.42)) / 0.42) * math.pi) ** 0.8
+        if milk > 0.01:
+            p.setPen(Qt.PenStyle.NoPen)
+            veil = QRadialGradient(QPointF(c.x(), c.y()), R * 1.05); veil.setColorAt(0, QColor(205, 214, 232, int(80 * milk))); veil.setColorAt(0.7, QColor(190, 200, 222, int(160 * milk))); veil.setColorAt(1, QColor(150, 162, 190, int(200 * milk)))
+            p.setBrush(QBrush(veil)); p.drawPath(body)
+            for k in range(6):
+                ang = k * 1.047 + now * (5.0 if k % 2 else -4.0) + milk * 2.4; rr = R * (0.62 - 0.34 * milk); bx, by = c.x() + rr * math.cos(ang), c.y() + rr * math.sin(ang); br = R * 0.42
+                g = QRadialGradient(bx, by, br); g.setColorAt(0, QColor(240, 244, 252, int(160 * milk))); g.setColorAt(1, QColor(214, 222, 240, 0)); p.setBrush(QBrush(g)); p.drawEllipse(QPointF(bx, by), br, br)
+        p.restore()
+
+    def coin(self, result, finish="silver", sound=False):
+        """Toss the coin (mag/coin.py) in the bubble's spot. The result is Bubbl's, decided before; the reply comes from it
+        as the coin lands. Paused, muted or the microphone off: nothing happens."""
+        self._hold_state(time.monotonic())
+        if self.resolved() in ("mic_off", "muted", "paused"):
+            return False
+        from mag import coin as _coin
+        self._text = ""; self._shown_text = ""; self._all = []; self._lines = [""]; self._heard = ""
+        now = time.monotonic()
+        self._coin_seq = (now, "Heads." if str(result).lower().startswith("h") else "Tails.")
+        self._coin = _coin.Toss(result, finish, self.R * 2 * 1.45, sound_dir=os.path.join(ff_dir(), "sounds") if sound else None, now=now + self.COIN_TOSS_AT)
+        self._icon = None; self._grow(True); self.wake(); self._run(16)
+        return True
 
     def awake(self, left, total=300.0):
         """Awake for `left` seconds more (a thin ring that empties), or asleep (0): "Sleeping", then a dim bubble with a z.
@@ -676,7 +719,7 @@ class HomeBubble(QWidget):
         st = self.resolved(now)
         if st in ("mic_off", "muted", "paused"):
             want = "paused" if st == "paused" else "muted"
-            if self._mark != want or self._state != "muted":
+            if getattr(self, "_mark", None) != want or self._state != "muted":
                 self._mark = want; self._state = "muted"; self._heard = ""; self._mark_t0 = getattr(self, "_mark_t0", now)
                 if not getattr(self, "_text_until", 0.0): self._text = ""; self._shown_text = ""; self._all = []; self._lines = [""]
             self._mark_live = st != "mic_off"; self._until = 0.0                # never hidden while it holds
@@ -696,6 +739,14 @@ class HomeBubble(QWidget):
         talking = self._state in ("voice", "hearing"); since = now - self._icon_t0
         showing = self._icon is not None and since > 0.14 and not talking        # the first moment is the milky cloud; then it goes dark
         media = getattr(self, "_media", None) or getattr(self, "_read", None)
+        cn = getattr(self, "_coin", None)
+        if cn is not None and now - self._coin_seq[0] >= self.COIN_END:
+            word = self._coin_seq[1]; self._coin = None; cn = None
+            self.set(word, "happy", 8.0)                                  # the clouds part on the word: always shown, frames or not
+        if cn is not None:
+            self._text = ""; self._heard = ""; self._dark += (1.0 - self._dark) * ease(0.3)          # inside the glass, dark like an icon
+            self._w += (self.R * 2 - self._w) * ease(0.3); self._h += (self.R * 2 - self._h) * ease(0.3)
+            self.timer.setInterval(33 if getattr(self, "_lean", False) else 16); self.update(); return  # an effect: fewer frames when busy
         if not media and self.H != self.H0 and self._h < self.R * 2 + 6 and self._w < self.R * 2 + 6: self._grow(False)    # back to its small window once it has shrunk
         words = bool(self._text) or self._heard_on()
         tw = self._target_w(); th = self._target_h(); td = 1.0 if (words or talking or showing or media) else (0.9 if self._theme == "dark" else 0.0)
@@ -746,6 +797,12 @@ class HomeBubble(QWidget):
         try:
             p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
             now = time.monotonic(); mood = MOODS[self._state]; c = QPointF(self._c)
+            cn = getattr(self, "_coin", None); coin_k = 0.0; coin_h = 0.0
+            if cn is not None:
+                seq = now - self._coin_seq[0]
+                coin_k = min(1.0, seq / 0.3) if seq < self.COIN_END - 0.4 else max(0.0, (self.COIN_END - seq) / 0.4)
+                coin_h = cn.at(now)[3] if seq >= self.COIN_TOSS_AT else 0.0
+                c.setY(c.y() - coin_h)                                      # the skin follows the coin up and down
             phase = now * (0.22 if self._state in ("thinking", "working") else 0.05 * mood["speed"])       # at work, the rainbow runs round the edge; the edge itself stays still
             if self._kick is not None:
                 u = (now - self._kick[0]) / 0.7
@@ -755,7 +812,7 @@ class HomeBubble(QWidget):
                 else: c.setY(c.y() + 7 * math.sin(u * math.pi))                                                     # a small bow as it backs off
             pop = self._pop * (1 + 0.22 * math.sin(min(1.0, self._pop) * math.pi)) if self._want_pop else self._pop   # overshoot on the way out
             lv = self._lvs; R0 = self.R * max(0.05, pop)
-            sag = 1.0 - (0.10 if self._state == "sad" else 0.0); R = R0 * (1.0 + max(0.24 * self._vb, 0.20 * self._ib) + (0.07 * lv if self._state == "sound" else 0.0)); w = max(self._w * pop, R * 2)
+            sag = 1.0 - (0.10 if self._state == "sad" else 0.0); R = R0 * (1.0 + max(0.24 * self._vb, 0.20 * self._ib, 0.45 * coin_k) + (0.07 * lv if self._state == "sound" else 0.0)); w = max(self._w * pop, R * 2)
             c.setY(c.y() + (1 - min(1.0, self._pop)) * 70)   # it rises out of the taskbar and sinks back into it
             h = max(self._h * pop, R * 2); left, top = self._box(w, h, R, c)      # grows upward and inward, never off the screen
             self._card = QRectF(self.x() + left, self.y() + top, w, h)            # where it is drawn, on screen (the tests ask)
@@ -802,6 +859,8 @@ class HomeBubble(QWidget):
                 p.save(); p.setClipPath(body); p.setPen(Qt.PenStyle.NoPen); sh = QLinearGradient(QPointF(0, top), QPointF(0, top + min(h * 0.5, 34.0)))
                 sh.setColorAt(0, QColor(255, 255, 255, int(34 * stretch * self._dark))); sh.setColorAt(1, QColor(255, 255, 255, 0)); p.setBrush(QBrush(sh)); p.drawRect(QRectF(left, top, w, h)); p.restore()
             ic = topic_icon(self._icon) if (self._icon and self._vb < 0.3 and not getattr(self, "_mark", None)) else None; since = now - self._icon_t0; gx, gy = ((left + R), (top + R)) if w > R * 2 + 3 else (c.x(), c.y())
+            if cn is not None:
+                self._paint_coin(p, body, cn, c, R, now)
             if ic is not None and 0.0 < since < 0.34:
                 # Milk let into water: for a moment pale clouds curl in from the rim, then the dark takes them and the icon lands.
                 milk = math.sin(min(1.0, since / 0.34) * math.pi) ** 0.8
@@ -939,6 +998,10 @@ class HomeBubble(QWidget):
             from mag import mic as _mic; _mic.add_to_menu(m, qss, pick)          # which microphone, a live meter, sensitivity, test
         except Exception as e:
             log(f"mic menu: {type(e).__name__}: {e}") if "log" in globals() else None
+        cf = m.addMenu("Coin for coin flips"); cf.setStyleSheet(qss); now_cf = cfg.get("coin_finish", "silver")
+        for name in ("silver", "gold", "copper"):
+            a = cf.addAction(name.capitalize() + ("  (normal)" if name == "silver" else "")); a.setCheckable(True); a.setChecked(name == now_cf)
+            a.triggered.connect(lambda _, n=name: pick({"coin_finish": n}))
         m.addAction("Reset bubble position").triggered.connect(lambda: (self.reset_home(), self.set("Back in my usual spot.", "happy", 4.0)))
         clk = m.addMenu("Bubble clicks"); clk.setStyleSheet(qss)
         for key, name in (("click_double", "Double-click"), ("click_triple", "Triple-click"), ("click_middle", "Middle-click")):

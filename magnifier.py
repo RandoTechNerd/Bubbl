@@ -241,6 +241,7 @@ class Magnifier(QWidget):
             hd = msg.get("heard"); hd = str(hd)[:300] if hd is not None else None    # what the person said: its own grey line, with a microphone
             self.home.set(str(msg.get("text", ""))[:4000], str(msg.get("state", "idle")), max(0.0, min(120.0, float(msg.get("ttl", 0)))), msg.get("icon"), msg.get("tint"), heard=hd, mark=msg.get("mark"))
             return {"ok": True}
+        if cmd == "coin": return {"ok": bool(self.home.coin(str(msg.get("result", "heads")), str(msg.get("finish", "silver")), bool(msg.get("sound"))))}
         if cmd == "awake": self.home.awake(float(msg.get("left", 0)), float(msg.get("total", 300))); return {"ok": True}
         if cmd == "setup_end":
             from mag import ready; ready.show_card(self); return {"ok": True}

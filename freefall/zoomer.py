@@ -191,6 +191,11 @@ def awake(left, total=300.0):
     return _send({"cmd": "awake", "left": max(0.0, float(left)), "total": max(1.0, float(total))})
 
 
+def coin(result, finish="silver", sound=False):
+    """The bubble turns into the coin and tosses it; it lands on `result` ("heads" or "tails")."""
+    return _send({"cmd": "coin", "result": result, "finish": finish, "sound": bool(sound)})
+
+
 def setup_end():
     """The short card at the end of setup: what it listens for, what it keeps and sends, where to find more."""
     return _send({"cmd": "setup_end"})

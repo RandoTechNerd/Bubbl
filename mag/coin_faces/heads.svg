@@ -1,0 +1,54 @@
+<!-- From the user's coin design (BubblSite/design/coin-flip-reference.html); {EMBOSS_*} are filled per finish. -->
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <radialGradient id="medallionBgH" cx="50%" cy="45%" r="55%">
+                  <stop offset="0%" stop-color="#1e293b" stop-opacity="0.88" />
+                  <stop offset="78%" stop-color="#0f172a" stop-opacity="0.94" />
+                  <stop offset="100%" stop-color="#020617" stop-opacity="0.98" />
+                </radialGradient>
+                <radialGradient id="bubbleBodyH" cx="38%" cy="35%" r="62%">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+                  <stop offset="42%" stop-color="#e9edf2" stop-opacity="0.88" />
+                  <stop offset="76%" stop-color="#cbd5e1" stop-opacity="0.82" />
+                  <stop offset="92%" stop-color="#d8b4fe" stop-opacity="0.72" />
+                  <stop offset="100%" stop-color="#a5f3fc" stop-opacity="0.65" />
+                </radialGradient>
+                <linearGradient id="iridRim1H" x1="15%" y1="10%" x2="85%" y2="90%">
+                  <stop offset="0%" stop-color="#a855f7" /><stop offset="28%" stop-color="#ec4899" /><stop offset="55%" stop-color="#84cc16" /><stop offset="78%" stop-color="#38bdf8" /><stop offset="100%" stop-color="#c084fc" />
+                </linearGradient>
+                <linearGradient id="iridRim2H" x1="85%" y1="15%" x2="15%" y2="85%">
+                  <stop offset="0%" stop-color="#f59e0b" /><stop offset="35%" stop-color="#4ade80" /><stop offset="68%" stop-color="#22d3ee" /><stop offset="100%" stop-color="#d946ef" />
+                </linearGradient>
+                <linearGradient id="crownGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fef08a" /><stop offset="40%" stop-color="#facc15" /><stop offset="75%" stop-color="#d97706" /><stop offset="100%" stop-color="#92400e" />
+                </linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r="90" fill="none" stroke="{EMBOSS_STROKE}" stroke-width="2" stroke-dasharray="3 5" opacity="0.85" />
+              <circle cx="100" cy="100" r="82" fill="url(#medallionBgH)" stroke="{EMBOSS_STROKE}" stroke-width="2" />
+              <g transform="translate(0, 5)">
+                <path d="M 96 42 A 54 54 0 1 0 104 150" fill="none" stroke="#e0f2fe" stroke-width="3.2" stroke-linecap="round" opacity="0.72" />
+                <path d="M 96 42 A 54 54 0 0 1 104 150" fill="none" stroke="#6ecbff" stroke-width="3.6" stroke-linecap="round" opacity="0.95" />
+                <path d="M 96 47 C 126 47, 148 73, 147 101 C 146 128, 123 147, 97 146 C 68 145, 50 123, 51 96 C 52 67, 68 47, 96 47 Z" fill="url(#bubbleBodyH)" />
+                <path d="M 96 47 C 126 47, 148 73, 147 101 C 146 128, 123 147, 97 146 C 68 145, 50 123, 51 96 C 52 67, 68 47, 96 47 Z" fill="none" stroke="url(#iridRim1H)" stroke-width="4.2" opacity="0.78" />
+                <path d="M 96 49.5 C 124 49.5, 145 74, 144 100.5 C 143 125.5, 121.5 144, 97 143 C 70 142, 53 121.5, 54 96 C 55 69, 70 49.5, 96 49.5 Z" fill="none" stroke="url(#iridRim2H)" stroke-width="2.4" opacity="0.65" />
+                <path d="M 96 52.5 C 121 52.5, 141 75, 140 100 C 139 123, 119 140, 97 139 C 72 138, 57 119, 58 96 C 59 71, 72 52.5, 96 52.5 Z" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.4" />
+                <g opacity="0.82">
+                  <path d="M 72 67 L 82 65 L 78 88 L 67 90 Z" fill="#ffffff" rx="2" />
+                  <path d="M 85 64.5 L 95 63.5 L 91 86.5 L 81 87.5 Z" fill="#ffffff" rx="2" />
+                </g>
+                <path d="M 134 114 C 130 126, 118 135, 105 137" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38" />
+              </g>
+              <g transform="translate(95, 47) rotate(-10)">
+                <path d="M -23 5 L -28 -14 L -13 -3 L -11 -18 L 0 -5 L 11 -18 L 13 -3 L 28 -14 L 23 5 Z" fill="url(#crownGold)" stroke="#78350f" stroke-width="1.8" stroke-linejoin="round" />
+                <rect x="-23" y="4" width="46" height="6.5" rx="3" fill="url(#crownGold)" stroke="#78350f" stroke-width="1.6" />
+                <circle cx="-28" cy="-16" r="2.8" fill="#fef08a" stroke="#78350f" stroke-width="1.2" />
+                <circle cx="-11" cy="-20.5" r="3" fill="#fef08a" stroke="#78350f" stroke-width="1.2" />
+                <circle cx="0" cy="-8" r="2.2" fill="#fef9c3" stroke="#78350f" stroke-width="1" />
+                <circle cx="11" cy="-20.5" r="3" fill="#fef08a" stroke="#78350f" stroke-width="1.2" />
+                <circle cx="28" cy="-16" r="2.8" fill="#fef08a" stroke="#78350f" stroke-width="1.2" />
+                <circle cx="0" cy="7.2" r="2.1" fill="#ec4899" stroke="#831843" stroke-width="0.7" />
+                <circle cx="-11" cy="7.2" r="1.7" fill="#38bdf8" stroke="#0c4a6e" stroke-width="0.7" />
+                <circle cx="11" cy="7.2" r="1.7" fill="#38bdf8" stroke="#0c4a6e" stroke-width="0.7" />
+              </g>
+              <text x="100" y="174" text-anchor="middle" font-family="Segoe UI, Inter, sans-serif" font-size="13.5" font-weight="800" letter-spacing="4.5" fill="{EMBOSS_FILL}" stroke="{EMBOSS_STROKE}" stroke-width="0.7">HEADS</text>
+            </svg>

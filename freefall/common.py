@@ -711,8 +711,23 @@ def _calc(m, s, st):
 
 
 # ---- chance and games
-@rule("coin", r"(?:flip|toss) (?:a |the )?coin|heads or tails|coin (?:flip|toss)", useful=False)
+_METAL = r"(?:gold|golden|silver|copper)"
+
+
+@rule("coin-finish", r"(?:make|set|change|switch|turn) (?:the |my )?coin (?:to |into )?(?:a |an )?(" + _METAL + r")(?: one| coin)?|(?:use|switch to|i want) (?:a |the )?(" + _METAL + r") coin", useful=False)
+def _coin_finish(m, s, st):
+    word = (m.group(1) or m.group(2)).lower().replace("golden", "gold")
+    if hasattr(st, "set_coin_finish"):
+        st.set_coin_finish(word)
+    return {"say": f"Your coin is {word} now."}
+
+
+@rule("coin", r"(?:flip|toss) (?:me )?(?:a |the |an )?(?:" + _METAL + r" )?coin|(?:flip|toss) (?:a |the )?" + _METAL + r" one|heads or tails|coin (?:flip|toss)", useful=False)
 def _coin(m, s, st):
+    """The result is decided here, before any animation; the bubble's coin lands on it and the reply says it."""
+    fin = re.search(r"\b(gold|golden|silver|copper)\b", s, re.I)
+    if hasattr(st, "coin_toss"):
+        return st.coin_toss(fin.group(1).lower().replace("golden", "gold") if fin else None)
     return {"say": random.choice(["Heads.", "Tails."])}
 
 

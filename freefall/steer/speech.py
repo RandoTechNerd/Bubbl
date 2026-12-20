@@ -51,6 +51,29 @@ class SpeechMixin:
         if self.mouth and not self.args.quiet and (cfg.get("speak", True) or cfg.get("headphones")):
             self.mouth.say(text)
 
+    def set_coin_finish(self, word):
+        if word in ("gold", "silver", "copper"):
+            ff.save_settings({"coin_finish": word})
+
+    def coin_toss(self, finish_word=None):
+        """Heads or tails, decided now. The bubble turns into the coin and lands on it; the reply comes as it lands (a
+        timer, so nothing waits). Without the bubble (practice mode, or it is paused), just the answer."""
+        import random, threading
+        result = random.choice(("heads", "tails")); reply = "Heads." if result == "heads" else "Tails."
+        if finish_word:
+            self.set_coin_finish(finish_word)
+        cfg = ff.load_settings(); finish = cfg.get("coin_finish", "silver") if cfg.get("coin_finish") in ("gold", "silver", "copper") else "silver"
+        self.last_coin = (result, finish)
+        if self.args.dry_run:
+            return {"say": reply}
+        sound = bool(cfg.get("speak", True)) and not self.args.quiet
+        got = zoomer.coin(result, finish, sound)
+        if not (got and got.get("ok")):
+            return {"say": reply}
+        print(f"   (coin: {finish}, lands {result})")
+        threading.Timer(2.75, lambda: self.say(reply, "happy")).start()      # clouds in, the toss, the face held, clouds out: then the word
+        return True
+
     def headphones(self):
         return bool(ff.load_settings().get("headphones"))
 
