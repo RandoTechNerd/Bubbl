@@ -2,13 +2,17 @@
     Bubbl.exe            the voice steerer (starts the lens itself)
     Bubbl.exe --zoomer   OK Zoomer, the lens and bubble display
     Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
+    Bubbl.exe --version  prints the version (0.4.1)
 """
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # magnifier.py lives one folder up in the repo
 
-if "--testpad" in sys.argv:
+if "--version" in sys.argv:
+    from mag.base import BUBBL_VERSION
+    print(f"Bubbl {BUBBL_VERSION}")
+elif "--testpad" in sys.argv:
     import runpy
     sys.argv.remove("--testpad")
     pad = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "tests", "test_pad.py")

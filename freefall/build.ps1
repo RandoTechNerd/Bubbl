@@ -2,6 +2,11 @@
 # Needs: the .venv from requirements.txt plus  pip install pyinstaller pillow , and NSIS (makensis) on PATH or in $env:MAKENSIS.
 $ErrorActionPreference = "Stop"
 $py = ".venv\Scripts\python.exe"
+# The version in the app (mag\base.py BUBBL_VERSION) and in the installer (installer.nsi) must agree.
+$appVer = (& $py -c "import sys; sys.path.insert(0, '..'); from mag.base import BUBBL_VERSION; print(BUBBL_VERSION)").Trim()
+$nsiVer = ((Select-String -Path installer.nsi -Pattern '!define VERSION\s+"([^"]+)"').Matches[0].Groups[1].Value)
+if ($appVer -ne $nsiVer) { throw "Version mismatch: app $appVer, installer $nsiVer" }
+Write-Host "Building Bubbl $appVer"
 New-Item -ItemType Directory -Force build | Out-Null
 & $py ..\magnifier.py --make-icon build\bubble.png
 & $py -c "from PIL import Image; im=Image.open('build/bubble.png').convert('RGBA'); im.save('bubble.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)]); im.resize((256,256), Image.LANCZOS).save('bubble.png')"

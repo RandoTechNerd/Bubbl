@@ -17,7 +17,7 @@ import urllib.parse
 
 import brain
 
-UA = {"User-Agent": "Bubbl/0.4 (voice assistant; https://bubbl.my)", "Accept": "application/json"}
+UA = {"User-Agent": "Bubbl/0.4.1 (voice assistant; https://bubbl.my)", "Accept": "application/json"}
 CACHE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "cache", "lookup")
 
 # What a question about the world sounds like. Anything about this screen, this page or the person stays with the
