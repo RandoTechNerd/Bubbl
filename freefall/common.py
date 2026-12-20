@@ -409,7 +409,7 @@ FAQ = [
     (r"(?:is this|is it|am i using) (?:the real|a demo|real)(?: thing| one| app)?|is this a demo",
      "This is the real Bubbl, running on your own PC.", "faq-demo"),
     (r"what do(?:es)? (?:you|bubbl|bubble) (?:keep|save|store|send|record)|(?:do|are) you (?:record(?:ing)?|listening to) (?:me|everything|us)|what happens to (?:my|the) (?:audio|voice|recordings)|is (?:my|the) audio (?:kept|saved|sent)|privacy",
-     "I listen for Hey Bubbl, then stay awake for a few minutes. Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI. Clear it any time in Settings, Microphone.", "faq-keep"),
+     "I listen for Hey Bubbl, or you can hold Ctrl and talk, then I stay awake for a few minutes. Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI. Clear it any time in Settings, Microphone.", "faq-keep"),
     (r"(?:can you|how do i|how can i) (?:close|switch|manage|control) (?:my |browser |chrome )?tabs|(?:do|does|can) (?:you|bubbl|bubble) (?:do|handle|control) (?:browser )?tabs",
      "Yes, with no AI: say close the YouTube tab, close tab 3, go to the Gmail tab, close the other tabs, or which tabs do I have. If two tabs match, I number them and ask which. Closing several always asks first.", "faq-tabs"),
     (r"(?:how do i|how can i) (?:report a (?:bug|problem)|give feedback|contact you|suggest a feature)|where do i (?:report|send) (?:bugs|feedback)",

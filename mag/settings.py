@@ -107,7 +107,7 @@ class SettingsWindow(QWidget):
                           "Double-click its bubble, or say <b>Bubbl settings</b>, to come back here.")
             note.setWordWrap(True); note.setStyleSheet("color:#555;"); ff.addWidget(note)
             ff.addWidget(self._hdr("How it listens")); self.ff_mode = QButtonGroup(self)
-            for label, key in (("Wake phrase (always listening, on this PC only)", 0), ("Push to talk (hold Right Ctrl)", 1)):
+            for label, key in (("Hey Bubbl, or hold Ctrl and talk", 2), ("Wake phrase only (always listening, on this PC only)", 0), ("Push to talk only (hold Ctrl)", 1)):
                 rb = QRadioButton(label); self.ff_mode.addButton(rb, key); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
             ff.addWidget(self._hdr("Claude model for harder commands")); self.ff_model = QButtonGroup(self)
             for i, (label, mid) in enumerate(FF_MODELS):
@@ -147,12 +147,13 @@ class SettingsWindow(QWidget):
 
     def load_freefall(self):
         cfg = ff_load()
-        self.ff_mode.button(1 if cfg.get("mode") == "ptt" else 0).setChecked(True)
+        from mag.ctrltap import listen_mode
+        self.ff_mode.button({"wake": 0, "ptt": 1, "both": 2}[listen_mode(cfg)]).setChecked(True)
         ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0]); self.ff_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
         self.ff_speak.setChecked(bool(cfg.get("speak", True))); self._ff_shown = self._ff_form()
 
     def _ff_form(self):
-        return {"mode": "ptt" if self.ff_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.ff_model.checkedId())][1], "speak": self.ff_speak.isChecked()}
+        return {"mode": {0: "wake", 1: "ptt", 2: "both"}.get(self.ff_mode.checkedId(), "both"), "model": FF_MODELS[max(0, self.ff_model.checkedId())][1], "speak": self.ff_speak.isChecked()}
 
     def save_freefall(self):
         # Only what was changed here since it was shown: never an out-of-date listening mode over a newer one (2026-12-20).

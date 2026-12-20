@@ -312,9 +312,14 @@ on your PC, Settings says so and suggests another key. It never changes your cho
 "turn on AI", "basic mode" or "turn off AI". With no AI key saved, it opens Settings at AI services instead of switching to
 a mode that can't work. Ask "are you in AI mode?" any time. After "that one needs AI", saying "AI mode" offers to try it again.
 
-**How it listens.** Wake phrase (say Hey Bubbl) or push to talk (hold a key while you speak). Switch in Settings, from the
-right-click menu (the Listening line), or by voice: "push to talk mode", "switch to wake phrase". It changes at once, no
-restart. Push to talk is either Ctrl by default (some keyboards have no Right Ctrl), chosen in Settings next to the pause
+**How it listens.** Three ways, chosen in Settings, from the right-click menu (the Listening line), or by voice. It changes
+at once, no restart.
+
+- **Hey Bubbl, or hold Ctrl and talk** (the default): say the wake phrase as always, or hold Ctrl while you speak and skip
+  it. Say "both mode".
+- **Wake phrase only:** "switch to wake phrase".
+- **Push to talk only:** it listens only while the key is held. "push to talk mode".
+ Push to talk is either Ctrl by default (some keyboards have no Right Ctrl), chosen in Settings next to the pause
 and mute key. One key does both jobs: hold Ctrl to talk, tap it twice to pause, three times to mute. The hold counts after
 0.3 s with Ctrl on its own; Ctrl+C, Ctrl+click or Ctrl+scroll during a hold stops it, and what was heard is dropped.
 In push to talk, saying "Hey Bubbl" without the key gets a short reminder to hold it (at most every few minutes). Bubbl

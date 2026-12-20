@@ -248,6 +248,11 @@ class Whisper:
         return " ".join(seg.text.strip() for seg in segments).strip()
 
 
+class Heard(str):
+    """What was heard, with keyed=True when it was said while the push to talk key was held."""
+    keyed = False
+
+
 class HoldGate:
     """Push to talk, read from which keys are down: talking once the key has been held 0.3 s by itself. Any other key, a mouse
     button or the wheel during the hold (Ctrl+C, Ctrl+click, Ctrl+scroll) stops it for that hold, and what was heard is dropped
@@ -426,8 +431,9 @@ class Listener(threading.Thread):
                 if not talking: self._keyed = held
                 elif held: self._keyed = True
                 keyedm = self.ptt_vk is not None and self._keyed
-                spot = self.ptt_vk is not None and not self._keyed and getattr(self, "ptt_spot", None) is not None
-                if self.ptt_vk is not None and not spot:
+                both = self.ptt_vk is not None and getattr(self, "both", False)      # "Hey Bubbl or hold Ctrl": without the key, as wake phrase
+                spot = self.ptt_vk is not None and not both and not self._keyed and getattr(self, "ptt_spot", None) is not None
+                if keyedm or (self.ptt_vk is not None and not spot and not both):
                     loud, end_after = held, 1
                 else:
                     thr = start_level(floor, getattr(self, "sensitivity", "normal")); self.thr = thr
@@ -447,7 +453,7 @@ class Listener(threading.Thread):
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
                 if loud: spoke = time.monotonic(); checked = 0
-                if (self.ptt_vk is None and not spot and self.complete is not None and quiet in (12, 20) and quiet < end_after and checked < (1 if quiet == 12 else 2)
+                if (not keyedm and not spot and self.complete is not None and quiet in (12, 20) and quiet < end_after and checked < (1 if quiet == 12 else 2)
                         and hasattr(self.whisper, "quick") and len(buf) >= 20):
                     checked += 1                                         # at the first short pause, and once more a quarter second on: a quick listen to everything said so far
                     try:
@@ -515,6 +521,8 @@ class Listener(threading.Thread):
                     if not text:
                         self.heard.put("")      # a cough or a door: lets the app settle the bubble again
                         continue
+                    if self._keyed and self.ptt_vk is not None:
+                        text = Heard(text); text.keyed = True        # said with the key held: addressed to Bubbl, no name needed
                     self.sounds[text] = audio; self.marks[text] = (began, spoke)
                     for old in list(self.sounds)[:-6]:
                         del self.sounds[old]; self.marks.pop(old, None)

@@ -61,6 +61,8 @@ out = run("push to talk mode")
 check("'push to talk mode' (says which key)", cfg().get("mode") == "ptt" and any("hold Ctrl " in s for s in said), out[-120:])
 put({"setup_done": True, "mode": "wake", "ptt_key": "rshift"}); out = run("use push to talk")
 check("push to talk names the key chosen", any("hold Right Shift" in s for s in said), out[-120:])
+put({"setup_done": True, "mode": "wake"}); out = run("both mode")
+check("'both mode': Hey Bubbl or hold Ctrl", cfg().get("mode") == "both" and any("Hey Bubbl or hold Ctrl" in s for s in said), out[-120:])
 for q in ["wake phrase mode", "go back to the wake word", "hands free mode", "switch to push to talk", "walkie talkie mode"]:
     m = freefall.OUR_WAKEMODE.match(q) or freefall.OUR_PTTMODE.match(q); check(f"'{q}' is a listening switch", bool(m))
 for q in ["push the button", "talk to me", "wake me up at 7"]:

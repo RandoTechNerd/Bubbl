@@ -428,7 +428,7 @@ def switch_to(s, m):
     import freefall as _modes
     name = m.group("app").strip()
     whole = m.group(0).strip(" .!?")
-    if any(rx.match(whole) for rx in (_modes.OUR_BASIC, _modes.OUR_AI, _modes.OUR_WAKEMODE, _modes.OUR_PTTMODE)):
+    if any(rx.match(whole) for rx in (_modes.OUR_BASIC, _modes.OUR_AI, _modes.OUR_WAKEMODE, _modes.OUR_PTTMODE, _modes.OUR_BOTHMODE)):
         return False          # "switch to basic mode" is the mode, not a window that happens to say "basic mode" (2026-12-20)
     if re.search(r"\.[a-z]{2,4}\b|\b(?:website|web ?site|site|web ?page)\b", name, re.I):
         return False                                        # "go to claude.ai" is a website, not a window

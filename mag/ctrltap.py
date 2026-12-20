@@ -65,11 +65,17 @@ def ptt_key(cfg):
     return PTT_KEYS.get(k, PTT_KEYS["either"])
 
 
+def listen_mode(cfg):
+    """"wake", "ptt" or "both" (Hey Bubbl, or hold the key and talk), as in freefall.py. "both" unless chosen."""
+    m = (cfg or {}).get("mode")
+    return m if m in ("wake", "ptt", "both") else "both"
+
+
 def watched(cfg):
     """(the keys tapped, a note). One key can do both jobs in push to talk: held 0.3 s by itself it talks, tapped quickly it
     pauses or mutes, so nothing is taken away (2026-12-20: "I don't have the right CTRL")."""
     vks = tap_vks(cfg.get("ctrl_taps") or "both")
-    if vks and cfg.get("mode") == "ptt":
+    if vks and listen_mode(cfg) in ("ptt", "both"):
         pv, pname = ptt_key(cfg)
         if set(pv) & set(vks):
             return vks, f"Hold {pname} to talk. Tap it twice to pause, three times to mute."

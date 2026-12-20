@@ -36,8 +36,8 @@ def check(name, ok, extra=""):
     print(("PASS " if ok else "FAIL ") + name + (f"  [{extra}]" if extra else "")); ok or fails.append(name)
 
 
-def listen(held, spot=True):
-    ear = voice.Listener(Ears(), ptt_vk=0xA3, patience=0.6)
+def listen(held, spot=True, both=False):
+    ear = voice.Listener(Ears(), ptt_vk=0xA3, patience=0.6); ear.both = both
     ear._held = (lambda: time.monotonic() - t0 > 0.9 and time.monotonic() - t0 < 2.4) if held else (lambda: False)
     spotted, shown = [], []
     ear.ptt_spot = spotted.append if spot else None
@@ -60,5 +60,10 @@ s, sh, h = listen(held=True)
 check("key held: a request, as before", h == ["Hey Bubbl, what time is it?"] and not s, f"{h} {s}")
 s, sh, h = listen(held=False, spot=False)
 check("no reminder wired: without the key nothing at all, as before", not s and not sh and not h, f"{s} {sh} {h}")
+# "Hey Bubbl or hold Ctrl": without the key it listens as with the wake phrase (handed on, not keyed); with it, keyed
+s, sh, h = listen(held=False, both=True)
+check("both: no key held, handed on as ordinary speech (the wake phrase decides)", h == ["Hey Bubbl, what time is it?"] and not getattr(h[0], "keyed", False) and not s, f"{h} {s}")
+s, sh, h = listen(held=True, both=True)
+check("both: key held, handed on marked as said to Bubbl", h == ["Hey Bubbl, what time is it?"] and getattr(h[0], "keyed", False), f"{h}")
 print("ALL PASS" if not fails else "FAILED: " + "; ".join(fails))
 os._exit(1 if fails else 0)

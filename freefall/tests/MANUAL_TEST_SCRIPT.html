@@ -37,7 +37,7 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
   <p class="intro">Work down the list and tick each box. If a step fails, write what you saw next to it and carry on. Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad".</p>
   <div class="bar">
     <div class="track"><div class="fill" id="fill"></div></div>
-    <span class="count" id="count">0 of 72 done</span>
+    <span class="count" id="count">0 of 75 done</span>
     <button id="copy">Copy results</button>
     <button id="reset">Start over</button>
     <span class="copied" id="copied"></span>
@@ -154,9 +154,14 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
 <div class="step" data-n="70"><label><input type="checkbox" data-n="70"><span class="num">70</span><span class="txt">Say "Hey Bubbl, what time is it", then "Bubbl auto improve, that took too long". The bubble says "Working on it: that took too long" (source version) or "Saved your feedback". In the saved file (%APPDATA%\Bubbl\feedback), the request about the time is there, with how long each stage took.</span></label><div class="row"><button class="fail" data-n="70">Failed</button><input class="note" data-n="70" placeholder="What you saw, if it went wrong"></div></div>
 <div class="step" data-n="71"><label><input type="checkbox" data-n="71"><span class="num">71</span><span class="txt">Say "Hey Bubbl, fix the font size". It's an ordinary request, not a self-edit.</span></label><div class="row"><button class="fail" data-n="71">Failed</button><input class="note" data-n="71" placeholder="What you saw, if it went wrong"></div></div>
 </section>
+<section><h2>Hey Bubbl, or hold Ctrl</h2>
+<div class="step" data-n="72"><label><input type="checkbox" data-n="72"><span class="num">72</span><span class="txt">Right-click &gt; Listening says "Hey Bubbl or hold Ctrl". Hold Ctrl and say "what's three plus three" (no name). The hearing ring shows at once, and it answers 6.</span></label><div class="row"><button class="fail" data-n="72">Failed</button><input class="note" data-n="72" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="73"><label><input type="checkbox" data-n="73"><span class="num">73</span><span class="txt">Without holding anything, say "what's three plus three". It doesn't answer; at most "Did you mean me? Say yes." Say "yes": it answers.</span></label><div class="row"><button class="fail" data-n="73">Failed</button><input class="note" data-n="73" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="74"><label><input type="checkbox" data-n="74"><span class="num">74</span><span class="txt">Say "Hey Bubbl, what time is it" without the key: it answers, as always. Tap Ctrl twice: paused; twice again: back.</span></label><div class="row"><button class="fail" data-n="74">Failed</button><input class="note" data-n="74" placeholder="What you saw, if it went wrong"></div></div>
+</section>
 </div></main>
 <script>
-const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 72;
+const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 75;
 let state = {};
 try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { state = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { } };

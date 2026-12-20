@@ -1004,11 +1004,13 @@ class HomeBubble(QWidget):
             hold = _pk(cfg)[1]
         except Exception:
             hold = "Right Ctrl"
-        ptt = cfg.get("mode") == "ptt"
-        lm = m.addMenu(f"Listening: Push to talk (hold {hold})" if ptt else "Listening: Wake phrase"); lm.setStyleSheet(qss)
-        for label, val in (("Wake phrase (say Hey Bubbl)", "wake"), (f"Push to talk (hold {hold})", "ptt")):
-            a = lm.addAction(label); a.setCheckable(True); a.setChecked((val == "ptt") == ptt)
-            a.triggered.connect(lambda _, v=val: (pick({"mode": v}), self.set("Push to talk: hold " + hold + " while you speak." if v == "ptt" else "Wake phrase: say Hey Bubbl.", "happy", 5.0)))
+        from mag.ctrltap import listen_mode as _lm
+        mode = _lm(cfg)
+        names = {"both": f"Hey Bubbl or hold {hold}", "wake": "Wake phrase (say Hey Bubbl)", "ptt": f"Push to talk (hold {hold})"}
+        lm = m.addMenu("Listening: " + names[mode]); lm.setStyleSheet(qss)
+        for val in ("both", "wake", "ptt"):
+            a = lm.addAction(names[val]); a.setCheckable(True); a.setChecked(val == mode)
+            a.triggered.connect(lambda _, v=val: (pick({"mode": v}), self.set("Listening: " + names[v], "happy", 5.0)))
         m.addSeparator()
         now = str(cfg.get("bubble", "clear")).lower()
         a = m.addAction("Dark bubble"); a.setCheckable(True); a.setChecked(now == "dark"); a.triggered.connect(lambda checked: pick({"bubble": "dark" if checked else "clear"}))
@@ -1063,7 +1065,15 @@ class HomeBubble(QWidget):
         m.popup(pos); m.raise_(); m.activateWindow()
     def _mode_tip(self, cfg):
         """The hover hint at rest: how it is listening, and the mode it's in."""
-        if cfg.get("mode") == "ptt":
+        from mag.ctrltap import listen_mode as _lm
+        if _lm(cfg) == "both":
+            try:
+                from mag.ctrltap import ptt_key as _pk
+                hold = _pk(cfg)[1]
+            except Exception:
+                hold = "Ctrl"
+            how = f"Listening for Hey Bubbl, or hold {hold} and talk."
+        elif _lm(cfg) == "ptt":
             try:
                 from mag.ctrltap import ptt_key as _pk
                 hold = _pk(cfg)[1]

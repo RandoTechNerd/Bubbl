@@ -131,3 +131,9 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 
 70. [ ] Say "Hey Bubbl, what time is it", then "Bubbl auto improve, that took too long". The bubble says "Working on it: that took too long" (source version) or "Saved your feedback". In the saved file (%APPDATA%\Bubbl\feedback), the request about the time is there, with how long each stage took.
 71. [ ] Say "Hey Bubbl, fix the font size". It's an ordinary request, not a self-edit.
+
+## Hey Bubbl, or hold Ctrl
+
+72. [ ] Right-click > Listening says "Hey Bubbl or hold Ctrl". Hold Ctrl and say "what's three plus three" (no name). The hearing ring shows at once, and it answers 6.
+73. [ ] Without holding anything, say "what's three plus three". It doesn't answer; at most "Did you mean me? Say yes." Say "yes": it answers.
+74. [ ] Say "Hey Bubbl, what time is it" without the key: it answers, as always. Tap Ctrl twice: paused; twice again: back.

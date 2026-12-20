@@ -471,10 +471,24 @@ OUR_AI = re.compile(r"^(?:" + _INTO + r"(?:a ?i|paid|smart|full|pro|claude) mode
 # How it listens, by voice (2026-12-20): "switch to wake phrase", "push to talk mode".
 OUR_WAKEMODE = re.compile(r"^(?:switch (?:back )?to |go (?:back )?to |use (?:the )?|change to |back to )?(?:the )?(?:wake (?:phrase|word)|hands[ -]?free|always listening)(?: mode)?(?: please)?$", re.I)
 OUR_PTTMODE = re.compile(r"^(?:switch (?:back )?to |go (?:back )?to |use |change to |back to )?(?:the )?(?:push[ -]to[ -]talk|walkie[ -]talkie)(?: mode)?(?: please)?$", re.I)
+OUR_BOTHMODE = re.compile(r"^(?:switch (?:back )?to |go (?:back )?to |use |change to |back to )?(?:the )?(?:both(?: modes?)?|(?:hey )?bubb?(?:le|l)? or (?:hold(?:ing)? )?(?:control|ctrl)|"
+                          r"wake (?:phrase|word) (?:or|and) (?:push to talk|(?:hold(?:ing)? )?(?:control|ctrl)))(?: mode)?(?: please)?$", re.I)
 # Keys that can be held to talk: the same list as the lens's (mag/ctrltap.py PTT_KEYS).
 PTT_KEYS = {"either": ((0xA2, 0xA3), "Ctrl"), "lctrl": ((0xA2,), "Left Ctrl"), "rctrl": ((0xA3,), "Right Ctrl"), "rshift": ((0xA1,), "Right Shift"),
             "ralt": ((0xA5,), "Right Alt"), "scroll": ((0x91,), "Scroll Lock"), "xbutton1": ((0x05,), "the mouse back button"),
             "xbutton2": ((0x06,), "the mouse forward button")}
+
+
+def listen_mode(cfg):
+    """How it listens: "wake" (Hey Bubbl only), "ptt" (only while the key is held) or "both" (Hey Bubbl, or hold the key and
+    talk: the default since 2026-12-20, "it can be hey bubble but that can be skipped if holding CTRL")."""
+    m = (cfg or {}).get("mode")
+    return m if m in ("wake", "ptt", "both") else "both"
+
+
+def listen_label(cfg):
+    m = listen_mode(cfg); key = ptt_key(cfg)[1]
+    return {"wake": "Wake phrase", "ptt": f"Push to talk (hold {key})", "both": f"Hey Bubbl or hold {key}"}[m]
 
 
 def ptt_key(cfg):
@@ -688,6 +702,20 @@ def mine_unnamed(heard):
 QUICK_RULES = {"time", "time-in", "date", "month", "year", "tomorrow", "days-until", "day-of-date", "weather", "weather-city", "tip",
                "percent", "convert", "square-root", "calc"}
 _QUICK_Q = re.compile(r"^(?:what(?:'s| is| are)|who(?:'s| is| was)|how (?:tall|far|old|big|many|much|long)|when (?:is|was|did)|where is)\b", re.I)
+
+
+def addressed(heard, ptt=False, name_known=False):
+    """(the request, said to Bubbl?) for something heard. Push to talk: all of it. Otherwise the wake phrase decides, except that
+    with "Hey Bubbl or hold Ctrl" anything said with the key held is for Bubbl too, no name needed (2026-12-20)."""
+    import voice
+    keyed = bool(getattr(heard, "keyed", False))
+    heard = unglue(heard)
+    if ptt:
+        return heard, True
+    cmd, woke = voice.strip_wake(heard, name=name_known)
+    if keyed and not woke:
+        return (voice.strip_wake(heard, name=True)[0] or heard), True
+    return cmd, woke
 
 
 def quick_unnamed(heard):
@@ -1737,7 +1765,7 @@ def main():
     voice.set_name(saved.get("name", ""), saved.get("name_heard", []))      # a name of their own, if they gave it one
     args.model_given = args.model is not None
     args.model = args.model or saved.get("model", brain.DEFAULT_MODEL)
-    args.ptt = args.ptt or saved.get("mode") == "ptt"
+    args.ptt = args.ptt or listen_mode(saved) == "ptt"
     args.record = args.record or args.dev or bool(saved.get("record"))
     screen.VISION = bool(args.vision or saved.get("vision"))
     if os.environ.get("FREEFALL_LOG"):                 # for troubleshooting an installed copy: write the running commentary to this file
@@ -1796,7 +1824,8 @@ def main():
     cached = os.path.isdir(os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub", f"models--Systran--faster-whisper-{args.whisper}"))
     zoomer.bubble("Getting my ears ready..." if cached else "First run: downloading the speech model. About a minute, once.", "working", ttl=600)
     print(f"Loading the speech model ({args.whisper})...")
-    listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=ptt_key(saved)[0] if args.ptt else None, patience=float(saved.get("patience", 1.15)))
+    listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=ptt_key(saved)[0] if (args.ptt or listen_mode(saved) == "both") else None, patience=float(saved.get("patience", 1.15)))
+    listener.both = listen_mode(saved) == "both" and not args.ptt
     listener.complete = sounds_finished
     listener.complete_late = lambda t: sounds_finished(t, late=True)
     listener.device = mic_index(saved.get("mic"))               # the microphone chosen by voice or in the Mic menu; None = the Windows default
@@ -1955,7 +1984,7 @@ def main():
         took, failed = warm_imports()
         print(f"   (ready: every module loaded in {took:.1f} s" + (f"; not here: {', '.join(failed)}" if failed else "") + ")")
     threading.Thread(target=_warm, daemon=True).start()
-    print(f'Listening. Hold {ptt_key(saved)[1]} and speak.' if args.ptt else 'Listening. Say "Hey Bubbl, click Save".')
+    print(f'Listening. Hold {ptt_key(saved)[1]} and speak.' if args.ptt else f'Listening. Say "Hey Bubbl, click Save", or hold {ptt_key(saved)[1]} and talk.' if listener.both else 'Listening. Say "Hey Bubbl, click Save".')
     print('Say "stop" while it is working to cancel, or just move the mouse. Ctrl+C quits.')
 
     want_setup = [False]
@@ -2134,10 +2163,10 @@ def main():
         if now - pruned_at[0] > 180:
             pruned_at[0] = now; heardlog.prune_recent(); heardlog.prune_pictures()     # anything over an hour old goes, every few minutes
         listener.sensitivity = cfg_m.get("mic_sensitivity", "normal")      # Mic sensitivity, changed in the menu: at once
-        want_ptt = cfg_m.get("mode") == "ptt"; want_vk = ptt_key(cfg_m)[0] if want_ptt else None
-        if want_ptt != bool(args.ptt) or getattr(listener, "ptt_vk", None) != want_vk:      # how it listens, changed in Settings or by voice: at once, no restart
-            args.ptt = want_ptt; listener.ptt_vk = want_vk
-            print(f"   (listening: {'push to talk, hold ' + ptt_key(cfg_m)[1] if want_ptt else 'wake phrase'})")
+        mode_now = listen_mode(cfg_m); want_ptt = mode_now == "ptt"; want_vk = ptt_key(cfg_m)[0] if mode_now in ("ptt", "both") else None
+        if want_ptt != bool(args.ptt) or getattr(listener, "ptt_vk", None) != want_vk or bool(getattr(listener, "both", False)) != (mode_now == "both"):
+            args.ptt = want_ptt; listener.ptt_vk = want_vk; listener.both = mode_now == "both"     # how it listens, changed in Settings or by voice: at once
+            print(f"   (listening: {listen_label(cfg_m)})")
         if (cfg_m.get("mic") or None) != mic_now[0]:                       # another microphone picked: switch now, no restart
             mic_now[0] = cfg_m.get("mic") or None; listener.device = mic_index(mic_now[0]); listener.reopen = True
             print(f"   (microphone: {mic_now[0] or 'the Windows default'})")
@@ -2255,8 +2284,7 @@ def main():
             s.dictating["pending"] += 1
             jobs.put((DICT + heard, heard))          # dictating: every phrase goes straight to the box, no wake phrase
             continue
-        heard = unglue(heard)                        # "OpenNotepad" -> "Open Notepad"
-        cmd, woke = (heard, True) if args.ptt else voice.strip_wake(heard, name=known[0])
+        heard, (cmd, woke) = unglue(heard), addressed(heard, args.ptt, known[0])
         if not woke and not args.ptt:
             rest, named = voice.strip_wake(heard, name=True)
             if named and (voice.COMMANDISH.match(rest) or DICT_WISH.match(rest.strip().rstrip(".!?")) or known_whole("hey freefall " + rest)):

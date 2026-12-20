@@ -221,7 +221,7 @@ def force_foreground(hwnd):
 
 # The end of setup, and Settings > Privacy: what Bubbl listens for, what it keeps, what it sends, where to find more.
 READY_LINES = (
-    "You're set up. I listen for \"Hey Bubbl\", then stay awake for a few minutes.",
+    "You're set up. Say \"Hey Bubbl\", or hold Ctrl and talk. Then I stay awake for a few minutes.",
     "Room audio stays on this PC for 1 hour, then it's deleted.",
     "In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI.",
     "Right-click the bubble for Settings and more.",

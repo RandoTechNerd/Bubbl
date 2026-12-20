@@ -499,11 +499,13 @@ class RoutesMixin:
                 hands.press("escape")                          # nothing with a close button: Escape is what a person would try
                 zoomer.bubble("", "happy", ttl=15)
             return
-        if ff.OUR_WAKEMODE.match(plain) or ff.OUR_PTTMODE.match(plain):
-            ptt = bool(ff.OUR_PTTMODE.match(plain)); key = ff.ptt_key(ff.load_settings())[1]
-            print(f"\n> {command}   (listening: {'push to talk' if ptt else 'wake phrase'})")
-            ff.save_settings({"mode": "ptt" if ptt else "wake"})       # the listening loop switches over within a second
-            self.say(f"Push to talk: hold {key} while you speak." if ptt else "Wake phrase: say Hey Bubbl, then what you want.", "happy")
+        if ff.OUR_WAKEMODE.match(plain) or ff.OUR_PTTMODE.match(plain) or ff.OUR_BOTHMODE.match(plain):
+            mode = "ptt" if ff.OUR_PTTMODE.match(plain) else "both" if ff.OUR_BOTHMODE.match(plain) else "wake"
+            key = ff.ptt_key(ff.load_settings())[1]
+            print(f"\n> {command}   (listening: {mode})")
+            ff.save_settings({"mode": mode})                           # the listening loop switches over within a second
+            self.say({"ptt": f"Push to talk: hold {key} while you speak.", "wake": "Wake phrase: say Hey Bubbl, then what you want.",
+                      "both": f"Listening: Hey Bubbl or hold {key}."}[mode], "happy")
             return
         if ff.OUR_BASIC.match(plain) or ff.OUR_AI.match(plain):
             on = bool(ff.OUR_AI.match(plain))

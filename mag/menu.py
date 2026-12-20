@@ -50,7 +50,7 @@ Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what
 <p><b style='color:#7DD3FC'>How do I make it stop listening?</b><br><b>Double-click the bubble</b>, or say <b>mute</b>. It shows a crossed-out microphone and hears nothing but <i>Hey Bubbl, unmute</i>. Double-click again to bring it back.</p>
 <p><b style='color:#7DD3FC'>Is there a keyboard shortcut?</b><br>Tap <b>Ctrl twice</b> to pause or unpause, <b>three times</b> to mute or unmute. Only quick taps of the key on its own count, so Ctrl+C and the like still just work. Pick another key, or turn it off, in Settings, Pause and mute keys.</p>
 <p><b style='color:#7DD3FC'>How do I switch to AI mode?</b><br>Right-click the bubble: the first line switches between AI and basic mode. Or say <b>AI mode</b> or <b>basic mode</b>. AI mode needs a key, in Settings, AI services.</p>
-<p><b style='color:#7DD3FC'>Push to talk or wake phrase?</b><br>Right-click the bubble, Listening, or say <b>push to talk mode</b> or <b>switch to wake phrase</b>. In push to talk, hold Ctrl to talk; tapping it still pauses and mutes. The key is in Settings.</p>
+<p><b style='color:#7DD3FC'>Do I have to say Hey Bubbl?</b><br>No: hold Ctrl while you talk and skip it. That's the normal way it listens (Hey Bubbl, or hold Ctrl). Right-click the bubble, Listening, to choose wake phrase only or push to talk only, or say <b>both mode</b>, <b>switch to wake phrase</b> or <b>push to talk mode</b>. Tapping Ctrl still pauses and mutes. The key is in Settings.</p>
 <p><b style='color:#7DD3FC'>Can I tell it what it did wrong?</b><br>Say <b>Bubbl auto improve</b>, then what went wrong: <i>that took too long</i>, <i>you should have clicked Save</i>. What it just did goes with your words. With the source and a coding agent it works on it, and asks before keeping the change; otherwise it saves your feedback.</p>
 <p><b style='color:#7DD3FC'>How do I send a chat message by voice?</b><br>While dictating into a chat box, say <b>send message</b> at the end (or <b>end of message</b>, <b>prompt now</b>, <b>Bubbl enter</b>). Never in mail: there it asks for a yes.</p>
 <p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
@@ -99,7 +99,7 @@ class BubblePanel(QWidget):
         nl = QLabel("Call it anything: Gerald, Jarvis... You say Hey and the name. After a change it asks you to say it three times, to learn how you say it. Hey Bubbl always works too.")
         nl.setWordWrap(True); nl.setStyleSheet("color:#9aa6b8; font-size:9pt;"); sl.addWidget(nl)
         head("How it listens"); self.g_mode = QButtonGroup(self)
-        for label, key in (("Wake phrase: Hey Bubbl", 0), ("Push to talk: hold Right Ctrl", 1)):
+        for label, key in (("Hey Bubbl, or hold Ctrl and talk", 2), ("Wake phrase only: Hey Bubbl", 0), ("Push to talk only: hold Ctrl", 1)):
             rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
         head("Where it rests"); self.c_rest = QCheckBox("Rest in the taskbar until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
         b_home = QPushButton("Reset bubble position"); b_home.clicked.connect(lambda: self.owner.home.reset_home()); sl.addWidget(b_home)
@@ -343,7 +343,7 @@ class BubblePanel(QWidget):
 
     def _load(self):
         cfg = ff_load(); ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0])
-        self.g_mode.button(1 if cfg.get("mode") == "ptt" else 0).setChecked(True); self.g_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
+        self.g_mode.button({"wake": 0, "ptt": 1, "both": 2}[ctrltap.listen_mode(cfg)]).setChecked(True); self.g_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
         self.c_dark.setChecked(str(cfg.get("bubble", "clear")).lower() == "dark"); self.c_ai.setChecked(bool(cfg.get("ai", True))); self.c_speak.setChecked(bool(cfg.get("speak", True))); self.c_rest.setChecked(cfg.get("rest") == "taskbar")
         try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
         except (TypeError, ValueError): lvl = 2
@@ -533,7 +533,8 @@ class BubblePanel(QWidget):
             else: self.cb_ptt.addItem(plabel, pk); pids.append(pk)
         self.cb_ptt.setCurrentIndex(pids.index(pk) if pk in pids else 0)
         for w in (self.cb_taps, self.cb_ptt): w.blockSignals(False)
-        if self.g_mode.button(1): self.g_mode.button(1).setText(f"Push to talk: hold {ctrltap.ptt_key(cfg)[1]}")
+        if self.g_mode.button(1): self.g_mode.button(1).setText(f"Push to talk only: hold {ctrltap.ptt_key(cfg)[1]}")
+        if self.g_mode.button(2): self.g_mode.button(2).setText(f"Hey Bubbl, or hold {ctrltap.ptt_key(cfg)[1]} and talk")
         notes = [refusal] if refusal else []
         _, why = ctrltap.watched(cfg)
         if why: notes.append(why)
@@ -571,7 +572,7 @@ class BubblePanel(QWidget):
         dlg.exec(); self._keys_load(ff_load())
 
     def _form(self):
-        return {"mode": "ptt" if self.g_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.g_model.checkedId())][1],
+        return {"mode": {0: "wake", 1: "ptt", 2: "both"}.get(self.g_mode.checkedId(), "both"), "model": FF_MODELS[max(0, self.g_model.checkedId())][1],
                 "ai": self.c_ai.isChecked(), "speak": self.c_speak.isChecked(), "dark": self.c_dark.isChecked(),
                 "rest": "taskbar" if self.c_rest.isChecked() else "float", "brain_url": self.e_url.text().strip(), "brain_model": self.e_model.text().strip()}
 
