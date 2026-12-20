@@ -47,6 +47,11 @@ def leftover_test_copies():
 def main():
     import json
     json.dump(FIXTURE, open(os.path.join(OUT, "appdata", "Bubbl", "settings.json"), "w", encoding="utf-8"))
+    # The BREPcode catalogue ("make me a phone stand"), built once now, outside practice mode, from the local BREPcode
+    # source if there is one (a local node read, nothing else). Otherwise whether the checks had it depended on an earlier
+    # step happening to build it, and practice mode then flagged the build as a leak.
+    subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '.'); import brepbubble; print(len(brepbubble.catalog()), 'BREPcode designs')"],
+                   cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
     state = os.path.join(OUT, "system_before.json")
     subprocess.run([sys.executable, os.path.join(HERE, "system_state.py"), "save", state], cwd=ROOT, capture_output=True)
     failed = []
