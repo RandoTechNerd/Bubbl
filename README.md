@@ -137,6 +137,20 @@ It listens the way a person does:
 Settings also has a **Speed or accuracy** slider, five optional **voices** (natural voices fetched once; a tuned Windows voice
 stands in until then) and **Bubble clicks** (what double, triple and middle clicks on the bubble do).
 
+## New in 0.4.2
+
+| Say or do | What happens |
+|---|---|
+| Tap **Ctrl twice** / **three times** | **Pause or mute from the keyboard.** Only quick taps of Ctrl on its own count; Ctrl+C, a held Ctrl or Ctrl+click never do, and the key still reaches your app. Settings > Pause and mute keys picks another key or turns it off |
+| Hold **Ctrl** (push to talk) | **Push to talk on either Ctrl**, for keyboards with no Right Ctrl. Held 0.3 s by itself it talks; tapped it still pauses and mutes. Ctrl+C or a click during the hold cancels it. "push to talk mode", "switch to wake phrase" change it at once |
+| Right-click the bubble, "AI mode", "basic mode", "are you in AI mode?" | **Switch AI or basic mode** from the first line of the menu or by voice, and ask which one it's in. With no key it opens Settings instead. After "that one needs AI", "AI mode" offers to try again |
+| "...send message", "end of message", "prompt now", "Bubbl enter" | **Send a chat message by saying so**, at the end of what you dictate into Claude, ChatGPT and the like. Never in mail |
+| "Bubbl auto improve, that took too long" | **Feedback on what it just did**, with what it heard, did and how long each part took, for the coding agent (or saved) |
+
+Also fixed: your words no longer pop up again in the bubble after the answer goes to a card; "paste the following text"
+and "paste all the text" paste; "hey hey Bubbl" wakes it; Settings no longer writes an old listening or AI mode back over
+a newer one; practice runs never start the coding agent.
+
 ## New in 0.4.1
 
 | Say | What happens |

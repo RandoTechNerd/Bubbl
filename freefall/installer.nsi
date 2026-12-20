@@ -2,7 +2,7 @@
 ; Build:  makensis installer.nsi     (after PyInstaller has filled dist\Bubbl)
 Unicode true
 !define APP       "Bubbl"
-!define VERSION   "0.4.1"
+!define VERSION   "0.4.2"
 !define PUBLISHER "RandoTechNerd"
 !define SRC       "dist\Bubbl"
 !define UNKEY     "Software\Microsoft\Windows\CurrentVersion\Uninstall\Bubbl"

@@ -2,7 +2,7 @@
     Bubbl.exe            the voice steerer (starts the lens itself)
     Bubbl.exe --zoomer   OK Zoomer, the lens and bubble display
     Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
-    Bubbl.exe --version  prints the version (0.4.1)
+    Bubbl.exe --version  prints the version (0.4.2)
 """
 import os
 import sys
