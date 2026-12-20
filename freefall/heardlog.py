@@ -30,10 +30,33 @@ class Tee:
                 pass
 
 
+# A window whose title looks like it holds keys or passwords: while one is on screen, the dev pictures are grey instead
+# (2026-12-20: a Notepad "gemini.env.txt" with an API key in it was in the before, after and filmstrip pictures).
+SECRET_TITLE = re.compile(r"\.env\b|\benv\.txt|\bsecrets?\b|\bpasswords?\b|\bpasswd\b|\bcredentials?\b|\btokens?\b|api[ _-]?keys?\b|\bkeys?\.(?:txt|json|pem)|\.pem\b|\.key\b|\.kdbx\b|\bkeepass|\b1password\b|\bbitwarden\b|\blastpass\b", re.I)
+
+
+def secret_on_screen():
+    """The title of a visible window that looks like it holds secrets, or ''."""
+    try:
+        import screen
+        return next((t for _, t in screen.list_windows() if t and SECRET_TITLE.search(t)), "")
+    except Exception:
+        return ""
+
+
+def _grey(size, note):
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", size, (58, 62, 70)); d = ImageDraw.Draw(im)
+    d.text((16, 16), note, fill=(220, 226, 234)); return im
+
+
 def grab_screen(path):
     """Save a reduced picture of the whole screen. Good enough to see what happened, small enough to keep hundreds."""
     try:
         from PIL import ImageGrab
+        if secret_on_screen():
+            _grey((1700, 956), "Not pictured: a window that looks like it holds keys or passwords was on screen.").save(path, "JPEG", quality=72)
+            return os.path.basename(path)
         im = ImageGrab.grab(all_screens=False).convert("RGB")
         im.thumbnail((1700, 1700))
         im.save(path, "JPEG", quality=72)
@@ -57,7 +80,10 @@ class Filmstrip:
         from PIL import ImageGrab
         while not self.done.is_set() and len(self.frames) < self.limit:
             try:
-                im = ImageGrab.grab(all_screens=False).convert("RGB")
+                if secret_on_screen():
+                    im = _grey((640, 360), "Not pictured: keys or passwords on screen")
+                else:
+                    im = ImageGrab.grab(all_screens=False).convert("RGB")
                 im.thumbnail((640, 640))
                 self.frames.append((time.perf_counter() - self.t0, im))
             except Exception:
@@ -123,6 +149,49 @@ def prune_recent(now=None, keep=RECENT_FOR):
         for n in os.listdir(d) if os.path.isdir(d) else []:
             if n.endswith(".wav") and n not in wanted:
                 os.remove(os.path.join(d, n))
+    except Exception:
+        pass
+    return gone
+
+
+# Dev pictures (before, after, filmstrip) are kept an hour too. Only pictures listed here as written by Bubbl are ever
+# deleted: anything older, or kept on purpose, is left alone.
+PICTURES_FOR = 3600.0
+
+
+def pictures_list():
+    return os.path.join(ff.SESSIONS, "pictures.jsonl")
+
+
+def note_pictures(paths, now=None):
+    now = time.time() if now is None else now
+    try:
+        os.makedirs(ff.SESSIONS, exist_ok=True)
+        with open(pictures_list(), "a", encoding="utf-8") as f:
+            for p in paths:
+                if p: f.write(json.dumps({"t": now, "path": os.path.abspath(p)}) + "\n")
+    except Exception:
+        pass
+
+
+def prune_pictures(now=None, keep=PICTURES_FOR):
+    """Delete the dev pictures Bubbl wrote more than an hour ago. Returns how many went."""
+    now = time.time() if now is None else now; gone = 0
+    try:
+        path = pictures_list()
+        rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()] if os.path.exists(path) else []
+        keep_rows = []
+        for r in rows:
+            if now - float(r.get("t", 0)) >= keep:
+                try:
+                    if os.path.exists(r["path"]): os.remove(r["path"]); gone += 1
+                except OSError:
+                    keep_rows.append(r)
+            else:
+                keep_rows.append(r)
+        if len(keep_rows) != len(rows):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(r) + "\n" for r in keep_rows))
     except Exception:
         pass
     return gone

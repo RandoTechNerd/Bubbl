@@ -6,6 +6,7 @@ import re
 import sys
 import time
 import brain
+import heardlog          # dev pictures: kept an hour, then deleted
 import hands
 import screen
 import source
@@ -174,6 +175,30 @@ class ModelMixin:
         return True
 
     # ---- one action
+    def stale_target(self, combo):
+        """Is it unsafe to press this now? A key that closes something (Alt+F4, Ctrl+W) goes only to the window that was in
+        front when the request was said (or the one this request itself brought forward), never to the desktop, the
+        taskbar or Bubbl, and not when the request is old. (2026-12-20: "close this window" waited 30 s, the windows in
+        front had changed, and Alt+F4 went to others.) Returns what to say, or "" when it is fine."""
+        key = combo.lower().replace(" ", "")
+        if key not in ff.CLOSING_KEYS:
+            return ""
+        try:
+            fg = screen.foreground_window(); cls = screen._class(fg) if fg else ""
+        except Exception:
+            return "I couldn't tell which window is in front, so I left it."
+        if not fg or cls in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") or screen.window_title(fg) in screen.OURS:
+            return "There's no app window in front to close, so I left it."      # Alt+F4 on the desktop is Shut down Windows
+        forced = getattr(self, "forced", None)
+        if forced and fg == forced:
+            return ""                                                            # this request brought that window forward itself
+        tgt = getattr(self, "target_at_heard", None)
+        if tgt and tgt[0] and fg != tgt[0]:
+            return f"That window changed while I was busy, so I didn't close anything. Say it again if you still want {screen.window_title(fg)[:40] or 'it'} closed."
+        if tgt and time.monotonic() - tgt[2] > 8.0:
+            return "That took me too long, so I didn't close anything. Say it again if you still want it closed."
+        return ""
+
     def execute(self, action, elements):
         do = action["do"]
         if self.stopped():
@@ -421,7 +446,12 @@ class ModelMixin:
             return "typed"
         if do == "key":
             combo = str(action["combo"])
-            print(f"   -> press {combo}")
+            stale = self.stale_target(combo)
+            if stale:
+                print(f"   -> not pressing {combo}: {stale}")
+                self.say(stale, "heard")
+                return "cancelled: the window changed"
+            print(f"   -> press {combo}" + (f" in {screen.window_title(screen.foreground_window())[:60]!r}" if combo.lower().replace(" ", "") in ff.CLOSING_KEYS else ""))
             if action.get("risky") and not self.confirm(f"About to press {combo}"):
                 return "cancelled: not confirmed"
             losing = ff.closes_unsent(combo)
@@ -451,9 +481,18 @@ class ModelMixin:
             pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
             back = (int(ctypes.windll.user32.GetForegroundWindow() or 0), (pt.x, pt.y))
         self.spoke = False; self.acted = False
+        # A new request: no yes carries over from the last one (2026-12-20: a yes to closing one window closed two more,
+        # 1 s and 10 s later, "you already said yes"). And the window it was said about, as it was when heard.
+        self.req_id = getattr(self, "req_id", 0) + 1; self.approval = None; self.approved_until = 0.0
+        if not getattr(self, "target_at_heard", None):          # set by the listening loop when it was heard; a typed request sets it here
+            try:
+                h = screen.foreground_window(); self.target_at_heard = (h, screen.window_title(h) if h else "", time.monotonic())
+            except Exception:
+                self.target_at_heard = None
         try:
             return self._run(command, heard)
         finally:
+            self.target_at_heard = None
             if back:
                 self.hand_back(command, back)
 
@@ -496,6 +535,7 @@ class ModelMixin:
             time.sleep(0.9)                                    # let the screen settle so "after" shows the result
             after = ff.grab_screen(os.path.join(day, f"{stem}_2_after.jpg"))
             strip = film.save(os.path.join(day, f"{stem}_3_filmstrip.jpg"))
+            heardlog.note_pictures([os.path.join(day, n) for n in (before, after, strip) if n])     # kept an hour, then deleted
             entry = {"filmstrip": strip, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "heard": heard if heard is not None else command, "command": command,
                      "seconds": round(time.perf_counter() - t0, 2), "what_it_did": [l.strip() for l in "".join(tee.lines).splitlines() if l.strip()],
                      "error": error, "before": before, "after": after}

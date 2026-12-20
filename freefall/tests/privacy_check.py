@@ -110,6 +110,17 @@ def main():
     check("the room buffer lives on this PC, in Bubbl's own folder", d.startswith(appdata) and d.endswith("recent"))
     heardlog.clear_recent()
     check("Clear recent audio now: nothing left", os.listdir(d) == [])
+    # dev pictures: the ones Bubbl wrote go after an hour; anything else in the folder is left alone
+    ff.SESSIONS = os.path.join(appdata, "sessions"); heardlog.ff.SESSIONS = ff.SESSIONS; day = os.path.join(ff.SESSIONS, "2026-12-20"); os.makedirs(day, exist_ok=True)
+    old_mine, new_mine, kept = (os.path.join(day, n) for n in ("040000_1_before.jpg", "050000_1_before.jpg", "043743_1_before.jpg"))
+    for f in (old_mine, new_mine, kept): open(f, "wb").write(b"jpg")
+    heardlog.note_pictures([old_mine], now=t - 4000); heardlog.note_pictures([new_mine], now=t - 100)
+    gone = heardlog.prune_pictures(now=t)
+    check("dev pictures Bubbl wrote over an hour ago are deleted; newer ones stay", gone == 1 and not os.path.exists(old_mine) and os.path.exists(new_mine))
+    check("a picture Bubbl did not list (kept on purpose) is never deleted", os.path.exists(kept))
+    hits = [x for x in ("*gemini.env.txt - Notepad", ".env - Visual Studio Code", "api_keys.json - Notepad", "passwords.txt - Notepad", "Bitwarden") if heardlog.SECRET_TITLE.search(x)]
+    miss = [x for x in ("Claude", "Who's using Chrome?", "Notes.txt - Notepad", "YouTube - Google Chrome") if heardlog.SECRET_TITLE.search(x)]
+    check("a window that looks like it holds keys or passwords is not pictured", len(hits) == 5 and not miss, f"{hits} {miss}")
     print("ALL PASS" if not fails else "FAILED: " + "; ".join(fails))
     sys.exit(1 if fails else 0)
 

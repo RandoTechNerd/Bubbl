@@ -354,6 +354,32 @@ OUR_MIC = re.compile(r"^(?:use|switch to|change to|choose|pick|select|listen (?:
 NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
 
 
+# Everything a request can reach, loaded once at startup in the background, so no request ever reads a module from disk.
+# (2026-12-20: "close this window" sat 30 s inside an import, reading a .py file; by then other windows were in front.)
+WARM_MODULES = ("appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "clips", "common", "edits",
+                "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
+                "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "ocr", "onscreen", "outputs", "quicknotes",
+                "readalong", "screen", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
+                "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
+                "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
+                "steer.models", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows",
+                "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
+                "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
+                "sounddevice", "traceback", "py_compile", "shutil")
+
+
+def warm_imports(names=WARM_MODULES):
+    """Import them all now (missing optional ones are skipped). Returns (seconds, [names that failed])."""
+    import importlib
+    t0 = time.perf_counter(); failed = []
+    for n in names:
+        try:
+            importlib.import_module(n)
+        except Exception:
+            failed.append(n)
+    return time.perf_counter() - t0, failed
+
+
 def mic_index(name):
     """The sound device number for a microphone chosen by name, or None for the Windows default (or if it is gone)."""
     if not name:
@@ -1319,12 +1345,12 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
                 return
         if late and time.monotonic() - late[0] < 30 and re.match(r"^\W*(?:yes|yeah|yep|yup|confirm|do it|go ahead|sure)(?:[\s,.!]+(?:yes|yeah|yep|please|do it|go ahead|send it|send))*\W*$", plain, re.I):
             print(f"\n> {command}   (a late yes: clicking {late[3]})")
-            self.approved_until = time.monotonic() + 10
+            self.approval = {"req": getattr(self, "req_id", 0), "hwnd": screen.foreground_window(), "what": "late yes", "until": time.monotonic() + 10}
             result = self.execute(late[1], late[2])
             self.say("Done." if not result.startswith(("cancelled", "failed")) else "That didn't work.", "happy" if not result.startswith(("cancelled", "failed")) else "sad")
             return
         if not keep_app:
-            self.approved_until = 0.0
+            self.approved_until = 0.0; self.approval = None
         self.said_send = bool(re.search(r"\b(?:send|submit|post)\b|\b(?:ask|tell|have|get|give|pass|paste|put|pull|copy)\b.{0,80}\b(?:claude|chat ?gpt|gemini|copilot|chat|assistant|prompt)\b", plain, re.I))     # "...and hit send" is itself the go-ahead (except mail and buying)
         self.tutor = ("show" if NO_CLICK.search(plain) else "do") if TUTOR.search(plain) else None; self.step = 0; self.pointed = None
         about = topics.topic_for(plain)                    # the bubble goes dark and shows what this is about
@@ -1847,8 +1873,12 @@ def main():
     if args.record:
         listener.whisper.detail = True
     listener.on_utterance = on_utterance
-    heardlog.prune_recent(); pruned_at = [time.monotonic()]
+    heardlog.prune_recent(); heardlog.prune_pictures(); pruned_at = [time.monotonic()]
     listener.start()
+    def _warm():
+        took, failed = warm_imports()
+        print(f"   (ready: every module loaded in {took:.1f} s" + (f"; not here: {', '.join(failed)}" if failed else "") + ")")
+    threading.Thread(target=_warm, daemon=True).start()
     print('Listening. Hold Right Ctrl and speak.' if args.ptt else 'Listening. Say "Hey Bubbl, click Save".')
     print('Say "stop" while it is working to cancel, or just move the mouse. Ctrl+C quits.')
 
@@ -1913,8 +1943,11 @@ def main():
             frame = sys._current_frames().get(ident)
             if frame is None:
                 return
-            here = [f"{os.path.basename(fs.filename)}:{fs.lineno} {fs.name}" for fs in traceback.extract_stack(frame)
-                    if os.path.dirname(os.path.abspath(fs.filename)) in (HERE, os.path.join(HERE, "steer"))][-4:]
+            stack = traceback.extract_stack(frame)
+            here = [f"{os.path.basename(fs.filename)}:{fs.lineno} {fs.name}" for fs in stack if not fs.filename.startswith("<")
+                    and os.path.dirname(os.path.abspath(fs.filename)) in (HERE, os.path.join(HERE, "steer"))][-4:]
+            if any(fs.filename.startswith("<frozen importlib") for fs in stack[-6:]):
+                here.append("(importing a module)")
             line = f"slow: {time.monotonic() - job['t0']:.0f} s and no reply yet, waiting in " + " < ".join(reversed(here))
             print(f"   ({line})")
             if args.record:
@@ -2005,7 +2038,7 @@ def main():
                     restart()
         cfg_m = load_settings()
         if now - pruned_at[0] > 180:
-            pruned_at[0] = now; heardlog.prune_recent()                 # anything over an hour old goes, every few minutes
+            pruned_at[0] = now; heardlog.prune_recent(); heardlog.prune_pictures()     # anything over an hour old goes, every few minutes
         listener.sensitivity = cfg_m.get("mic_sensitivity", "normal")      # Mic sensitivity, changed in the menu: at once
         if (cfg_m.get("mic") or None) != mic_now[0]:                       # another microphone picked: switch now, no restart
             mic_now[0] = cfg_m.get("mic") or None; listener.device = mic_index(mic_now[0]); listener.reopen = True
@@ -2238,6 +2271,10 @@ def main():
             zoomer.bubble_hide()
             return
         cmd = tidy_heard(cmd)
+        try:                                         # the window in front as it was said: keys like Alt+F4 go there or nowhere
+            fg = screen.foreground_window(); s.target_at_heard = (fg, screen.window_title(fg) if fg else "", time.monotonic())
+        except Exception:
+            s.target_at_heard = None
         listener.busy.set()
         mark_heard(cmd, "asked")
         tm = dict(getattr(listener, "timing", None) or {})

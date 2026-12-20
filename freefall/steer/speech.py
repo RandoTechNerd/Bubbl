@@ -235,8 +235,13 @@ class SpeechMixin:
         if self.args.yes:
             return True
         self.timed_out = False
-        if time.monotonic() < getattr(self, "approved_until", 0.0):
-            print("   (you already said yes to this a moment ago)")       # asked once, not once by the model and again for the click
+        try:
+            here = screen.foreground_window()
+        except Exception:
+            here = None
+        ok_before = getattr(self, "approval", None)
+        if ok_before and ok_before["req"] == getattr(self, "req_id", 0) and ok_before["hwnd"] == here and time.monotonic() < ok_before["until"]:
+            print("   (you already said yes to this a moment ago)")       # the same request, the same window: asked once, not again for the click
             return True
         sendish = re.search(r"\b(?:send|submit|post|enter)\b", what, re.I)
         if sendish and getattr(self, "said_send", False):
@@ -259,7 +264,9 @@ class SpeechMixin:
             print(f"   heard: {answer!r}")
             ok = bool(YES.match(answer))
             if ok:
-                self.approved_until = time.monotonic() + 25        # the same yes covers the click that carries it out
+                # The yes covers this request's own next step on this same window, and nothing else: not a later request,
+                # not another window (2026-12-20).
+                self.approval = {"req": getattr(self, "req_id", 0), "hwnd": here, "what": what, "until": time.monotonic() + 25}
             self.timed_out = not answer                            # nothing was said in time: a yes that arrives late still counts
             return ok
         try:
