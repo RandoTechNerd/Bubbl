@@ -67,9 +67,14 @@ def glide_to(x, y, seconds=0.18):
     if DRY[0]:
         return
     sx, sy = cursor()
-    steps = max(1, int(seconds / 0.012))
-    for n in range(1, steps + 1):
-        t = 1 - (1 - n / steps) ** 3
+    # Timed by the clock, not by counting steps: a Windows sleep of 12 ms really lasts about 16, so 15 counted steps took
+    # 0.24 s instead of 0.18. seconds=0 jumps straight there (nobody is watching: presence 0 and 1).
+    t0 = time.perf_counter()
+    while seconds > 0:
+        f = (time.perf_counter() - t0) / seconds
+        if f >= 1:
+            break
+        t = 1 - (1 - f) ** 3
         _user32.SetCursorPos(int(sx + (x - sx) * t), int(sy + (y - sy) * t))
         time.sleep(0.012)
     _user32.SetCursorPos(int(x), int(y))
