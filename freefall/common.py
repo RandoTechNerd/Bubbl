@@ -409,6 +409,8 @@ FAQ = [
      "This is the real Bubbl, running on your own PC.", "faq-demo"),
     (r"what do(?:es)? (?:you|bubbl|bubble) (?:keep|save|store|send|record)|(?:do|are) you (?:record(?:ing)?|listening to) (?:me|everything|us)|what happens to (?:my|the) (?:audio|voice|recordings)|is (?:my|the) audio (?:kept|saved|sent)|privacy",
      "I listen for Hey Bubbl, then stay awake for a few minutes. Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI. Clear it any time in Settings, Microphone.", "faq-keep"),
+    (r"(?:can you|how do i|how can i) (?:close|switch|manage|control) (?:my |browser |chrome )?tabs|(?:do|does|can) (?:you|bubbl|bubble) (?:do|handle|control) (?:browser )?tabs",
+     "Yes, with no AI: say close the YouTube tab, close tab 3, go to the Gmail tab, close the other tabs, or which tabs do I have. If two tabs match, I number them and ask which. Closing several always asks first.", "faq-tabs"),
     (r"(?:how do i|how can i) (?:report a (?:bug|problem)|give feedback|contact you|suggest a feature)|where do i (?:report|send) (?:bugs|feedback)",
      "Say feedback, then what you wish I did. Bugs and ideas can also go to github.com/RandoTechNerd/Bubbl/issues.", "faq-feedback"),
     (r"why (?:is it|are you) called (?:bubbl|bubble)|why (?:bubbl|bubble)|where does (?:the|your) name come from|were you called free ?fall|what was your old name",

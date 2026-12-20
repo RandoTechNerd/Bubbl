@@ -94,3 +94,12 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 47. [ ] Right-click the bubble > Microphone > Mic level and test. The bar moves as you talk and turns green past the white line. Press Test my mic and say "Hey Bubbl": it shows what it heard.
 48. [ ] Settings > Privacy shows the four lines, FAQ, bubbl.my and Contact. Press Clear recent audio now: it says Cleared.
 49. [ ] Say "Hey Bubbl, what do you keep and send?" It answers with the same words as Settings > Privacy.
+
+## Browser tabs (no AI)
+
+50. [ ] Open Chrome with a few tabs, including two with the same name (two Google Docs, say). Say "Hey Bubbl, which tabs do I have". The bubble lists them, numbered.
+51. [ ] Say "Hey Bubbl, close the YouTube tab" (or another one that is open once). That tab closes, and no other.
+52. [ ] Say "Hey Bubbl, close the Docs tab". Both Docs tabs get a number and it asks "Which one, 1 or 2?". Say "two": the second closes.
+53. [ ] Say "Hey Bubbl, go to tab 2", then "Hey Bubbl, go to the Gmail tab". It switches to each.
+54. [ ] Say "Hey Bubbl, close the other tabs". It asks first, naming how many. Say "no": nothing closes.
+55. [ ] Say "Hey Bubbl, close tab 2" and click into Notepad straight away. It closes nothing in Notepad and says the window changed.

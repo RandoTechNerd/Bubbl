@@ -362,7 +362,7 @@ WARM_MODULES = ("appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", 
                 "readalong", "screen", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
-                "steer.models", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows",
+                "steer.models", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "sounddevice", "traceback", "py_compile", "shutil")
@@ -1133,6 +1133,7 @@ from steer.setup import SetupMixin
 from steer.windows import WindowsMixin
 from steer.mail import MailMixin
 from steer.local import LocalMixin
+from steer.tabs import TabsMixin
 from steer.marking import MarksMixin
 from steer.editing import EditingMixin
 from steer.brep import BrepMixin
@@ -1143,7 +1144,7 @@ from steer.improve import ImproveMixin
 from steer.routes import RoutesMixin
 
 
-class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, MarksMixin, EditingMixin, BrepMixin,
+class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, LocalMixin, MarksMixin, EditingMixin, BrepMixin,
               WatchMixin, DictationMixin, ModelMixin, ImproveMixin, RoutesMixin):
     """Bubbl's steerer: hears a request, works out where it goes (handle), and does it. Its parts are in steer/."""
     def __init__(self, args, listener=None, mouth=None):
@@ -1336,6 +1337,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
         wm = re.match(r"^\W*(?:(?:the|number|it'?s|its|click|pick)\s+)*(one|two|three|four|five|first|second|third|fourth|fifth|last|[1-5])(?:\s+one)?\W*$", plain, re.I) if which else None
         if which and wm and time.monotonic() - which[0] < 45:
             idx = brain._ORD.get(wm.group(1).lower()); dups, els = which[1], which[2]
+            if len(which) > 3 and which[3] and screen.foreground_window() != which[3]:
+                self.say("That window changed while I was busy, so I left it. Say it again.", "heard"); return
             if idx and (idx == -1 or idx <= len(dups)):
                 pick = dups[idx - 1] if idx > 0 else dups[-1]
                 print(f"\n> {command}   (number {dups.index(pick) + 1}: {pick['name'][:40]!r})")
@@ -1592,7 +1595,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
                     return
                 print(f"\n> {command}   ({len(dups)} called {dups[0]['name'][:40]!r}: asking which)")
                 if not self.args.dry_run:
-                    zoomer.spot([{"rect": e["rect"], "text": str(i + 1), "n": i + 1} for i, e in enumerate(dups)], ttl=30)
+                    zoomer.spot([{"rect": e["rect"], "text": (e.get("name") or "")[:32], "n": i + 1} for i, e in enumerate(dups)], ttl=30)
                 self.which = (time.monotonic(), dups, elements)
                 self.say(f"Which one, {', '.join(str(i + 1) for i in range(len(dups) - 1))} or {len(dups)}?", "heard")      # a question: the answer needs no name
                 return

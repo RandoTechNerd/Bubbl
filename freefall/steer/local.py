@@ -29,6 +29,9 @@ class LocalMixin:
             where = source.where(hwnd) if hwnd and screen.is_browser(hwnd) else ""
         except Exception:
             where = ""
+        # 0. browser tabs: close, switch, list (no AI; only in the browser window that was in front)
+        if self.tab_intent(p, command, hwnd, title):
+            return True
         # 1. a YouTube channel by name
         m = youtube.CHANNEL.match(p)
         if m:
