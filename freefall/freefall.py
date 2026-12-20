@@ -1180,7 +1180,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             print(f"   (finishing '{cut[1]}' with '{plain}')")          # "Go to the" ... "next slide"
             return self.handle(f"{cut[1]} {plain}", keep_app)
         if re.match(r"^(?:[\w'-]+ ){0,4}(?:the|a|an|to|and|of|my|into|for|with|then)$", plain.strip(" .?!,"), re.I) and len(plain.split()) <= 6 \
-                and COMMANDISH.match(plain) and not common.match(plain) and not keyspeak.spoken_keys(plain):          # "who am I talking to" is a whole question; "press control A" is a key
+                and COMMANDISH.match(plain) and not common.match(plain) and not keyspeak.spoken_keys(plain) \
+                and not self.named_on_screen(plain):          # "who am I talking to" is a whole question; "press control A" is a key; "click A" with a tile called A is whole
             self.cut_off = (time.time(), plain.strip(" .?!,"))          # cut off mid-sentence: ask locally, no model (it took 9 s on 2026-12-16)
             print(f"\n> {command}   (cut off: waiting for the rest)")
             self.say(f"{plain.strip(' .?!,')[:1].upper() + plain.strip(' .?!,')[1:]}... what?", "heard")
@@ -1305,6 +1306,17 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
         self.last_command = command
         late = getattr(self, "pending_click", None)
         self.pending_click = None
+        which = getattr(self, "which", None); self.which = None
+        wm = re.match(r"^\W*(?:(?:the|number|it'?s|its|click|pick)\s+)*(one|two|three|four|five|first|second|third|fourth|fifth|last|[1-5])(?:\s+one)?\W*$", plain, re.I) if which else None
+        if which and wm and time.monotonic() - which[0] < 45:
+            idx = brain._ORD.get(wm.group(1).lower()); dups, els = which[1], which[2]
+            if idx and (idx == -1 or idx <= len(dups)):
+                pick = dups[idx - 1] if idx > 0 else dups[-1]
+                print(f"\n> {command}   (number {dups.index(pick) + 1}: {pick['name'][:40]!r})")
+                zoomer.spot([], ttl=0.1)
+                result = self.execute({"do": "click", "id": pick["id"], "risky": bool(brain.RISKY.search(pick["name"]))}, els)
+                if not result.startswith(("cancelled", "failed")): zoomer.bubble("", "happy", ttl=15)
+                return
         if late and time.monotonic() - late[0] < 30 and re.match(r"^\W*(?:yes|yeah|yep|yup|confirm|do it|go ahead|sure)(?:[\s,.!]+(?:yes|yeah|yep|please|do it|go ahead|send it|send))*\W*$", plain, re.I):
             print(f"\n> {command}   (a late yes: clicking {late[3]})")
             self.approved_until = time.monotonic() + 10
@@ -1536,6 +1548,28 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, LocalMixin, Mark
             else:
                 zoomer.bubble("", "happy", ttl=15)   # a little green hop: done
             return
+        cm = None if asking else brain._CLICK.match(plain)
+        if cm:
+            # Several controls with the same name (two profile tiles called RandoTechNerd): never pick one silently and never
+            # hand it to a model. "the second RandoTechNerd" / "RandoTechNerd 2" picks; otherwise they are numbered on screen
+            # and it asks which. (2026-12-19, Chrome's profile picker, basic mode.)
+            base, idx = brain.ordinal(cm.group(1))
+            dups = brain.same_named(base, elements) if idx else []; from_base = bool(dups)    # "RandoTechNerd 1": the number picks
+            if not dups:
+                dups = brain.same_named(cm.group(1), elements)
+            if dups:
+                if from_base and idx and (idx == -1 or idx <= len(dups)):
+                    pick = dups[idx - 1] if idx > 0 else dups[-1]
+                    print(f"\n> {command}   (number {dups.index(pick) + 1} of {len(dups)} called {pick['name'][:40]!r})")
+                    result = self.execute({"do": "click", "id": pick["id"], "risky": bool(brain.RISKY.search(pick["name"]))}, elements)
+                    if not result.startswith(("cancelled", "failed")): zoomer.bubble("", "happy", ttl=15)
+                    return
+                print(f"\n> {command}   ({len(dups)} called {dups[0]['name'][:40]!r}: asking which)")
+                if not self.args.dry_run:
+                    zoomer.spot([{"rect": e["rect"], "text": str(i + 1), "n": i + 1} for i, e in enumerate(dups)], ttl=30)
+                self.which = (time.monotonic(), dups, elements)
+                self.say(f"Which one, {', '.join(str(i + 1) for i in range(len(dups) - 1))} or {len(dups)}?", "heard")      # a question: the answer needs no name
+                return
         if re.match(r"^(?:open |show )?(?:the )?settings$", plain, re.I):
             zoomer.panel("settings")   # nothing called Settings on screen, so they mean ours
             return
@@ -1867,6 +1901,26 @@ def main():
         subprocess.Popen([sys.executable] + sys.argv, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
         os._exit(0)
 
+    def stall_watch(ident, job):
+        """A request with no reply after 3 s: write down where it is waiting (the line of Bubbl's own code), every 4 s
+        until it moves on. (2026-12-19: "what time is it" took 29 s before it was even routed, and nothing said why.)"""
+        import traceback
+        time.sleep(3.0); said_at = None
+        while job.get("running"):
+            tm = getattr(s, "timing", None)
+            if isinstance(tm, dict) and "shown" in tm:
+                return
+            frame = sys._current_frames().get(ident)
+            if frame is None:
+                return
+            here = [f"{os.path.basename(fs.filename)}:{fs.lineno} {fs.name}" for fs in traceback.extract_stack(frame)
+                    if os.path.dirname(os.path.abspath(fs.filename)) in (HERE, os.path.join(HERE, "steer"))][-4:]
+            line = f"slow: {time.monotonic() - job['t0']:.0f} s and no reply yet, waiting in " + " < ".join(reversed(here))
+            print(f"   ({line})")
+            if args.record:
+                log_note(line)
+            time.sleep(4.0)
+
     def worker():
         import comtypes
         comtypes.CoInitialize()                      # screen reading and speech both use COM, on this thread
@@ -1874,12 +1928,15 @@ def main():
         while True:
             cmd, heard = jobs.get()
             listener.stop.clear()
+            job = {"running": True, "t0": time.monotonic()}
+            threading.Thread(target=stall_watch, args=(threading.get_ident(), job), daemon=True).start()
             try:
                 before = screen.window_title(screen.foreground_window()) if s.headphones() else ""
             except Exception:
                 before = ""
             try:
                 s.run(cmd, heard)
+                job["running"] = False
                 tm = getattr(s, "timing", None); s.timing = None
                 if tm and heard:
                     done = time.monotonic(); act = hands.ACTED_AT[0] if hands.ACTED_AT[0] >= tm["queued"] else None
@@ -1900,6 +1957,7 @@ def main():
                 zoomer.release()
                 zoomer.bubble("Something went wrong with that one.", "sad", ttl=8)
             finally:
+                job["running"] = False                      # the stall watch stops here too, whatever happened
                 follow[0] = time.monotonic() + FOLLOW_UP
                 open_until[0] = time.monotonic() + open_for()
                 if jobs.empty():

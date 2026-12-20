@@ -4,6 +4,7 @@ import time
 import json
 import re
 import math
+from mag import states             # what the bubble shows, decided in one place
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QFileDialog, QToolTip
 from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRectF, QUrl, QMimeData
 from PyQt6.QtGui import (
@@ -206,6 +207,14 @@ class HomeBubble(QWidget):
         if text and own and own.lower() not in ("bubbl", "bubble"):
             text = re.sub(r"\b(Hey|OK) Bubbl\b", lambda m: f"{m.group(1)} {own}", text)         # their name for it
         now = time.monotonic(); state = state if state in MOODS else "idle"
+        self._flags = {"paused": bool(cfg.get("paused")), "muted": bool(cfg.get("muted")), "mute_off": bool(cfg.get("mute_off")),
+                       "effects": cfg.get("effects", True) is not False}; self._flags_at = now      # read fresh: a click saves before it sets
+        held = "muted" if cfg.get("muted") else "paused" if cfg.get("paused") else None
+        if held and state != "muted":
+            # Paused or muted (the settings say so): no mood, no hearing state and no reply card takes its place. Only the
+            # word "Listening" from the very click that carries on gets through (the settings are saved before it).
+            state, mark, heard = "muted", held, None
+            text = "" if text.strip().rstrip(".") not in self.SHORT_WORDS else text
         self._tint_over = tuple(tint[:3]) if (isinstance(tint, (list, tuple)) and len(tint) >= 3 and state in ("thinking", "linked")) else None   # the brain's own colour
         if state == "muted": icon = "mic"            # muted always shows the microphone, crossed out
         # Paused or muted: a sign on the small bubble that stays until it is over (pause bars, or the crossed-out microphone).
@@ -237,7 +246,9 @@ class HomeBubble(QWidget):
             heard = " ".join(str(heard).split())
             if heard != self._heard: self._heard = heard; self._heard_at = now
             elif heard: self._heard_at = now
-        elif not text and state in ("idle", "listening"): self._heard = ""      # back at rest: what was said goes with the reply
+        elif not text and state in ("idle", "listening") and now - getattr(self, "_heard_final_at", 0.0) >= 0.5: self._heard = ""   # back at rest; the final words stay up 0.5 s at least
+        if heard and state not in ("voice", "hearing"): self._heard_final_at = now if getattr(self, "_heard_live", False) else getattr(self, "_heard_final_at", 0.0)
+        self._heard_live = bool(heard) and state in ("voice", "hearing") if heard is not None else getattr(self, "_heard_live", False) and state in ("voice", "hearing")
         calm = not text and state in ("idle", "listening") and not self._heard_on()
         if not calm: self._idle_since = None
         elif self._idle_since is None: self._idle_since = now
@@ -297,10 +308,11 @@ class HomeBubble(QWidget):
         """Is the heard line showing? With a reply under it, while the reply shows; on its own, for a few seconds."""
         if not self._heard: return False
         age = time.monotonic() - self._heard_at
-        return age < 60.0 and (bool(self._text) or self._state in ("voice", "hearing", "heard", "thinking", "working") or age < 8.0)
+        return age < 60.0 and (bool(self._text) or self._state in ("voice", "hearing", "thinking", "working") or age < 8.0)   # on its own (heard), 8 s: the same as it is painted, so no empty card is left
 
-    def _hfont(self):
-        f = QFont(self._font); f.setPointSizeF(max(6.0, self._font.pointSizeF() - 1.0)); f.setWeight(QFont.Weight.Normal); return f
+    def _hfont(self, live=False):
+        f = QFont(self._font); f.setPointSizeF(max(6.0, self._font.pointSizeF() - 1.0)); f.setWeight(QFont.Weight.Normal)
+        f.setItalic(bool(live)); return f                  # the live guess in italics; the words it settled on, upright
 
     def _heard_rows(self, max_w):
         """The heard words in at most two lines that fit (the start is dropped while it runs on: the newest words matter)."""
@@ -560,8 +572,12 @@ class HomeBubble(QWidget):
 
     def _paint_awake(self, p, x, y, R, now):
         """On the small bubble: awake, a thin ring that empties as the awake time runs out; asleep, dimmer, with a small z."""
-        end = getattr(self, "_awake_end", 0.0)
-        if end > now:
+        end = getattr(self, "_awake_end", 0.0); st = self.resolved(now)
+        if st == "hearing":
+            lv = min(1.0, self._lvs * 1.8); rr = R * 1.0 + max(2.0, R * 0.08) + R * 0.06 * lv        # hearing you: a blue ring that pulses with the voice
+            p.save(); p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(125, 211, 252, int(120 + 120 * lv)), max(1.6, R * 0.07)))
+            p.drawEllipse(QPointF(x, y), rr, rr); p.restore()
+        elif end > now:
             frac = max(0.0, min(1.0, (end - now) / max(1.0, getattr(self, "_awake_total", 300.0))))
             p.save(); p.setBrush(Qt.BrushStyle.NoBrush); rr = R * 1.0 + max(2.0, R * 0.08)
             p.setPen(QPen(QColor(125, 211, 252, 55), max(1.6, R * 0.07))); p.drawEllipse(QPointF(x, y), rr, rr)             # the track
@@ -591,9 +607,10 @@ class HomeBubble(QWidget):
             lv = min(1.0, self._lvs * 1.8); rr = R * (0.78 + 0.16 * lv)
             ring = QColor(tone); ring.setAlpha(int(70 + 150 * lv)); p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(ring, max(1.4, R * 0.07))); p.drawEllipse(QPointF(x, y), rr, rr)
-            u = (now % 1.1) / 1.1; rip = QColor(tone); rip.setAlpha(int(110 * (1 - u) * lv))      # a soft ripple going out
-            p.setPen(QPen(rip, max(1.0, R * 0.045))); p.drawEllipse(QPointF(x, y), R * (0.8 + 0.3 * u), R * (0.8 + 0.3 * u))
-        if live:
+            if not getattr(self, "_lean", False):
+                u = (now % 1.1) / 1.1; rip = QColor(tone); rip.setAlpha(int(110 * (1 - u) * lv))      # a soft ripple going out (an effect: dropped under load)
+                p.setPen(QPen(rip, max(1.0, R * 0.045))); p.drawEllipse(QPointF(x, y), R * (0.8 + 0.3 * u), R * (0.8 + 0.3 * u))
+        if live and not getattr(self, "_lean", False):
             b = 0.5 + 0.5 * math.sin(now * 2 * math.pi / 2.8)                  # a slow breath, about every 3 s: still here, still paused
             p.setOpacity(p.opacity() * (0.72 + 0.28 * b)); p.translate(x, y); k = 0.96 + 0.06 * b; p.scale(k, k); p.translate(-x, -y)
         if self._mark == "paused":
@@ -642,8 +659,35 @@ class HomeBubble(QWidget):
         body = (len(self._lines) * QFontMetrics(self._font).lineSpacing()) if self._text else 0.0
         return max(self.R * 2, body + self._heard_h(hr) + 22.0 * self.k)
 
+    def resolved(self, now=None):
+        """The one state shown now (mag/states.py): paused and muted from the settings file itself, the rest from here."""
+        now = time.monotonic() if now is None else now; f = getattr(self, "_flags", {})
+        return states.resolve(mic_off=bool(f.get("mute_off")), muted=bool(f.get("muted")), paused=bool(f.get("paused")),
+                              working=self._state in ("working", "thinking") and not self._text, answer=bool(self._text),
+                              hearing=self._state in ("voice", "sound", "hearing"), awake=getattr(self, "_awake_end", 0.0) > now,
+                              asleep=bool(getattr(self, "_asleep", False)))
+
+    def _hold_state(self, now):
+        """Keep the sign of paused, muted or microphone-off up, whatever else was asked for (it never flickers away)."""
+        if now - getattr(self, "_flags_at", 0.0) > 0.3:
+            cfg = ff_load(); self._flags = {"paused": bool(cfg.get("paused")), "muted": bool(cfg.get("muted")), "mute_off": bool(cfg.get("mute_off")),
+                                            "effects": cfg.get("effects", True) is not False}
+            self._flags_at = now
+        st = self.resolved(now)
+        if st in ("mic_off", "muted", "paused"):
+            want = "paused" if st == "paused" else "muted"
+            if self._mark != want or self._state != "muted":
+                self._mark = want; self._state = "muted"; self._heard = ""; self._mark_t0 = getattr(self, "_mark_t0", now)
+                if not getattr(self, "_text_until", 0.0): self._text = ""; self._shown_text = ""; self._all = []; self._lines = [""]
+            self._mark_live = st != "mic_off"; self._until = 0.0                # never hidden while it holds
+        # Effects come last: busy (a request running) or slow to paint, the moods, fizz, ripples and breathing are dropped.
+        # The words and the signs never are. (The user's call, 2026-12-19: recognition, text and actions first.)
+        self._lean = (not self._flags.get("effects", True)) or self._state in ("working", "thinking") or getattr(self, "_paint_ms", 0.0) > 6.0
+        return st
+
     def _tick(self):
         now = time.monotonic(); steps = max(0.25, min(6.0, (now - self._last) * 60.0)); self._last = now; ease = lambda r: 1 - (1 - r) ** steps
+        self._hold_state(now)
         if self._until and now > self._until: self.dismiss(); return     # the steerer went away
         if getattr(self, "_text_until", 0.0) and now > self._text_until:
             self._text_until = 0.0; self._text = ""; self._shown_text = ""; self._all = []; self._lines = [""]     # paused or muted: back to the small bubble with its sign
@@ -688,10 +732,17 @@ class HomeBubble(QWidget):
         if getattr(self, "_tag", None): settled = False                 # the tag fades out on its own
         if self._heard and not self._text and time.monotonic() - self._heard_at < 9.0: settled = False   # a heard line on its own fades away
         moving_media = bool(media) and (media.get("kind") in ("busy", "video") or bool(media.get("listening")))
-        self.timer.setInterval(16 if (scrolling or moving_media) else 40 if settled else 12)    # the idle bubble only needs to breathe
+        self.timer.setInterval(16 if (scrolling or moving_media) else (66 if getattr(self, "_lean", False) else 40) if settled else 12)    # the idle bubble only needs to breathe
         self.update()
 
     def paintEvent(self, event):
+        _p0 = time.perf_counter()
+        try:
+            self._paint(event)
+        finally:
+            ms = (time.perf_counter() - _p0) * 1000.0; self._paint_ms = getattr(self, "_paint_ms", ms) * 0.9 + ms * 0.1     # how much painting costs, smoothed
+
+    def _paint(self, event):
         try:
             p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
             now = time.monotonic(); mood = MOODS[self._state]; c = QPointF(self._c)
@@ -779,7 +830,7 @@ class HomeBubble(QWidget):
             if self.bridging and self._trav is not None:
                 tp = QPointF(self._trav[0].x() - self.x(), self._trav[0].y() - self.y()); oil_glare(p, tp.x(), tp.y(), 14.0, 14.0, lens=0.0, strength=0.7)
             round_now = w <= R * 2 + 3
-            if self._state == "sound" and round_now:
+            if self._state == "sound" and round_now and not getattr(self, "_lean", False) and states.visual(self.resolved(now))["moods"]:
                 # It hears something: a light fizz. Small bubbles rise through it, livelier the louder the sound.
                 p.save(); p.setClipPath(body)
                 for n in range(7):
@@ -806,7 +857,7 @@ class HomeBubble(QWidget):
                 fade = min(1.0, (self._dark - 0.25) / 0.5); hr = self._heard_rows(tw - 22.0 * k); hh = self._heard_h(hr)
                 if hr:
                     # What it heard: its own line above the reply, a small microphone, muted grey, a point smaller.
-                    hf = self._hfont(); hfm = QFontMetrics(hf); hls = hfm.lineSpacing(); body_h = len(rows[:self.ROWS]) * fm.lineSpacing() if rows else 0.0
+                    hf = self._hfont(self._state in ("voice", "hearing")); hfm = QFontMetrics(hf); hls = hfm.lineSpacing(); body_h = len(rows[:self.ROWS]) * fm.lineSpacing() if rows else 0.0
                     hy = top + max(8.0 * k, (h - hh - body_h) / 2.0) if len(rows) <= self.ROWS else top + 8.0 * k
                     col = QColor(*(HEARD_DARK if self._theme == "dark" else HEARD_CLEAR)); live = self._state in ("voice", "hearing")
                     age = time.monotonic() - self._heard_at; alone = 1.0 if self._text else max(0.0, min(1.0, (9.0 - age) / 1.0)) if self._state not in ("voice", "hearing", "thinking", "working") else 1.0

@@ -15,7 +15,7 @@ APPDATA = tempfile.mkdtemp(prefix="bubbl_ready_"); os.makedirs(os.path.join(APPD
 os.environ.update(APPDATA=APPDATA, FREEFALL_PORT=os.environ.get("READY_CHECK_PORT", "47943"), FREEFALL_INSTANCE=".readycheck",
                   QT_QPA_PLATFORM="offscreen", BUBBL_TEST_SYSTEM_OFF="1")
 SETTINGS = os.path.join(APPDATA, "Bubbl", "settings.json")
-json.dump({"setup_done": True, "welcomed": True, "speak": True, "ai": False, "paused": False, "muted": False}, open(SETTINGS, "w"))
+json.dump({"setup_done": True, "welcomed": True, "speak": True, "ai": False, "paused": False, "muted": False, "effects": os.environ.get("READY_EFFECTS", "1") != "0"}, open(SETTINGS, "w"))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import freefall, voice, zoomer
 

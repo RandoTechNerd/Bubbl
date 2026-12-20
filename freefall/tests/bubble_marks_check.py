@@ -133,9 +133,10 @@ check("third click: the pause bars are up within 0.2 s, nothing shown first", hb
 t_sign = hb._mark_t0; hb.set("Paused", "muted", 15.0, mark="paused"); follow(0.1)       # what Bubbl sends when it sees the change
 check("Bubbl confirming the pause changes nothing on screen (no second fade, no word)", hb._mark_t0 == t_sign and not hb._text and hb._w <= hb.R * 2 + 6)
 for mark, look in (("paused", amber), ("muted", red)):             # a reply still up with its heard line: pausing still goes straight to the sign
-    hb.set("It is 6:58 PM.", "happy", 20.0, heard="what time is it"); follow(0.6)
-    hb.set(mark.title(), "muted", 20.0, mark=mark); follow(0.2)
+    ff_save({"paused": False, "muted": False}); hb.set("It is 6:58 PM.", "happy", 20.0, heard="what time is it"); follow(0.6)
+    ff_save({mark: True}); hb.set(mark.title(), "muted", 20.0, mark=mark); follow(0.2)
     check(f"{mark} with a reply and heard line up: straight to the small sign, the heard line goes", hb._w <= hb.R * 2 + 6 and not hb._text and not hb._heard_on() and sign_px(look) > 3, f"w={hb._w:.0f}")
+ff_save({"paused": False, "muted": False})
 # Awake and asleep: a thin ring that empties as the awake time runs out; "Sleeping", then dimmer with a small z; waking
 # shows "Listening" and the ring again. Dark and clear, 60/100/200 percent. (2026-12-19)
 blue = lambda c: c.alpha() > 120 and 90 < c.red() < 170 and 185 < c.green() < 235 and c.blue() > 225     # the ring's own colour (125, 211, 252)
@@ -157,6 +158,60 @@ for theme in ("dark", "clear"):
         hb.set("Listening", "happy", 6.0); follow(1.0); hb.awake(0); follow(1.6)
         if pct == 100: aw_rows.append([img_full, img_q, img_sleep])
 strip(aw_rows, os.path.join(OUT, "awake_strip.png")); print("awake strip:", os.path.join(OUT, "awake_strip.png"), "(rows: dark, clear; awake full, a quarter left, asleep)")
+# --- The look chart (2026-12-19): one state shows, the highest wins; its sign is never swapped out -------------------------
+from mag import states
+order = ["mic_off", "muted", "paused", "working", "answer", "hearing", "awake", "asleep"]
+bad_rows = 0
+for n in range(256):
+    f = {k: bool(n >> i & 1) for i, k in enumerate(order)}
+    want = next((k for k in order if f[k] and (k != "mic_off" or f["muted"])), "idle")
+    bad_rows += states.resolve(**f) != want
+check("the state resolver: every one of the 256 combinations shows the highest true state", bad_rows == 0, f"{bad_rows} wrong")
+check("while paused, muted or with the microphone off, no mood shows; asleep dims", not any(states.visual(k)["moods"] for k in ("mic_off", "muted", "paused")) and states.visual("asleep")["dim"])
+ff_save({"bubble": "dark", "bubble_size": 100, "paused": True, "muted": False, "mute_off": False}); hb._flags_at = 0.0
+hb.set("Paused", "muted", 15.0, mark="paused"); follow(0.4)
+t0 = time.time(); frames_ok = 0; frames = 0; strip_pv = []; nxt = 0.0; plain = 0
+while time.time() - t0 < 3.0:
+    el = time.time() - t0
+    hb.level(0.3 + 0.6 * abs(math.sin(el * 6)))                       # a voice in the room
+    if int(el * 10) % 7 == 0: hb.set("", "sound", 15.0)                # what Bubbl's hearing used to send
+    if int(el * 10) % 9 == 0: hb.set("", "voice", 15.0, heard="hey bub")
+    if 1.0 < el < 1.05: hb.set("", "listening", 0.3)                    # and a short ttl that used to hide it
+    hb._tick(); app.processEvents(); time.sleep(0.012)
+    hb.repaint(); img = hb.grab().toImage(); frames += 1
+    ok = hb._mark == "paused" and colour_count(img, amber) > 3 and hb.isVisible()
+    frames_ok += ok; plain += (not ok)
+    if el >= nxt: nxt += 0.4; strip_pv.append(img)
+check("paused with voice in the room for 3 s: the bars on every frame, never the plain bubble", plain == 0 and frames > 50, f"{frames_ok}/{frames} frames with the bars")
+check("paused with sound: the amber ring shows it hears", hb.hearing_paused())
+rows.append(strip_pv[:8])
+ff_save({"paused": False, "muted": True, "mute_off": False}); hb._flags_at = 0.0; hb.set("Muted", "muted", 15.0, mark="muted"); follow(0.4)
+follow(1.0, feed=lambda t: 0.5); mute_heard = hb.hearing_paused() and hb._mark == "muted" and sign_px(red) > 3
+hb.set("", "sound", 15.0); follow(0.3, feed=lambda t: 0.5)
+check("muted with sound: the crossed-out microphone stays, with a pale ring", mute_heard and hb._mark == "muted" and sign_px(red) > 3)
+ff_save({"mute_off": True}); hb._flags_at = 0.0; hb.set("Muted", "muted", 15.0, mark="muted"); follow(0.4, feed=lambda t: 0.0)
+still = [colour_count(f_, red) for f_ in follow(1.5, every=0.25, feed=lambda t: 0.7)]
+check("microphone off with sound: no reaction, a still sign", not hb.hearing_paused() and max(still) - min(still) <= 2 and hb._mark == "muted")
+ff_save({"muted": False, "mute_off": False, "paused": False}); hb._flags_at = 0.0; hb.set("Listening", "happy", 6.0); follow(1.2)
+hb.awake(300.0, 300.0); follow(0.4); hb.set("", "working", 15.0, heard="open the test pad"); follow(0.6)
+check("working while awake: the dots and words, the awake ring gives way", hb.resolved() == "working" and hb._w > hb.R * 2 + 20, f"state {hb.resolved()} w {hb._w:.0f} ring px {sign_px(blue)} flags {hb._flags}")
+# live words in italics; the words it settled on upright, and they stay up at least half a second
+hb.set("Listening", "happy", 6.0); follow(1.2); strip_tx = []
+hb.set("", "voice", 15.0, heard="what time"); follow(0.25); it_live = hb._hfont(hb._state in ("voice", "hearing")).italic(); strip_tx.append(hb.grab().toImage())
+hb.set("", "voice", 15.0, heard="what time is"); follow(0.25); strip_tx.append(hb.grab().toImage())
+hb.set("", "heard", 15.0, heard="what time is it"); follow(0.15); up_final = not hb._hfont(hb._state in ("voice", "hearing")).italic(); strip_tx.append(hb.grab().toImage())
+hb.set("", "idle", 15.0); follow(0.1); kept = hb._heard == "what time is it"; strip_tx.append(hb.grab().toImage())
+follow(0.5); hb.set("", "idle", 15.0); follow(0.1); gone = hb._heard == ""
+check("the live guess is in italics, the final words upright", it_live and up_final)
+check("the final words stay up at least 0.5 s before anything clears them", kept and gone)
+rows.append(strip_tx)
+# a heard line left on its own (no reply came yet): once it fades, the small bubble, never an empty wide card (2026-12-19)
+ff_save({"paused": False, "muted": False}); hb._flags_at = 0.0; hb.set("Listening", "happy", 6.0); follow(1.2)
+hb.set("", "heard", 40.0, heard="A bubble. What time is it?"); follow(1.0); wide_then = hb._w > hb.R * 2 + 20
+follow(8.5); small_after = hb._w <= hb.R * 2 + 6 and not hb._heard_on()
+check("a heard line on its own fades, and the bubble goes small: no empty wide card", wide_then and small_after, f"w={hb._w:.0f}")
+strip(rows[-2:-1], os.path.join(OUT, "paused_voice_strip.png")); strip(rows[-1:], os.path.join(OUT, "live_to_final_text.png"))
+print("strips:", os.path.join(OUT, "paused_voice_strip.png"), os.path.join(OUT, "live_to_final_text.png"))
 strip(rows, os.path.join(OUT, "pause_strip.png"))
 print("frame strip:", os.path.join(OUT, "pause_strip.png"), "(rows: pause to bars every 40 ms; idle breathing every 0.7 s; voice coming in every 0.2 s; unpause every 0.2 s)")
 print("pictures:", OUT)

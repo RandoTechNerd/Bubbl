@@ -527,8 +527,8 @@ def match(target, elements):
         name = _norm(e["name"])
         if not name:
             continue
-        if name == want:
-            s = 1.0
+        if name == want or (len(want) >= 4 and name.replace(" ", "") == want.replace(" ", "")):
+            s = 1.0                               # spaces do not count: "Rando Tech Nerd" is the tile called "RandoTechNerd"
         elif name.startswith(want + " ") or (len(name) >= 3 and want.startswith(name + " ")):
             s = 0.9                               # a control called just "A" is not what "a new browser tab" asks for
         elif len(want) >= 8 and " " in want and name.startswith(want):
@@ -543,6 +543,37 @@ def match(target, elements):
     scored.sort(key=lambda p: -p[0])
     second = next((s for s, e in scored[1:] if e["rect"] != scored[0][1]["rect"]), 0.0)
     return scored[0][1], scored[0][0], second
+
+
+_ORD = {"first": 1, "1st": 1, "one": 1, "1": 1, "second": 2, "2nd": 2, "two": 2, "2": 2, "third": 3, "3rd": 3, "three": 3, "3": 3,
+        "fourth": 4, "4th": 4, "four": 4, "4": 4, "fifth": 5, "five": 5, "5": 5, "last": -1, "bottom": -1, "top": 1}
+
+
+def ordinal(target):
+    """"the second RandoTechNerd" / "RandoTechNerd 2" / "RandoTechNerd number two" -> ("RandoTechNerd", 2); else (target, None)."""
+    t = target.strip()
+    m = re.match(r"^(?:the )?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|last|top|bottom) (?:one )?(?:of the )?(.+?)$", t, re.I)
+    if m:
+        return m.group(2), _ORD[m.group(1).lower()]
+    m = re.match(r"^(.+?) (?:number |no\.? |#)?(one|two|three|four|five|[1-5])$", t, re.I)
+    if m and len(m.group(1)) >= 2:
+        return m.group(1), _ORD[m.group(2).lower()]
+    return t, None
+
+
+def same_named(target, elements):
+    """Controls on screen that all answer to this name equally well (two profile tiles both called RandoTechNerd), in
+    reading order. Fewer than two: there is nothing to choose between."""
+    el, score, second = match(target, elements)
+    if not el or score < 0.8 or abs(score - second) > 1e-9:
+        return []
+    key = _norm(el["name"]).replace(" ", "")
+    seen, out = set(), []
+    for e in elements:
+        if _norm(e["name"]).replace(" ", "") == key and tuple(e["rect"]) not in seen:
+            seen.add(tuple(e["rect"])); out.append(e)
+    out.sort(key=lambda e: (round(e["rect"][1] / 40), e["rect"][0]))       # rows first, then left to right
+    return out if len(out) >= 2 else []
 
 
 def quick(command, elements):

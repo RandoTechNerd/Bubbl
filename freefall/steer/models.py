@@ -541,7 +541,18 @@ class ModelMixin:
             if self.unsure:
                 zoomer.bubble("", "listening", ttl=15)         # basic mode, and it may not even have been for us: leave it
             else:
-                self.say("That one needs AI, and I'm in basic mode. Say AI mode to switch.", "heard")
+                cm = brain._CLICK.match(plain)
+                if cm:
+                    # A click on a name it can't place: say what it does see, so they can say it again (never "needs AI").
+                    seen = []
+                    for e in elements:
+                        nm = re.sub(r"\s+", " ", (e.get("name") or "")).strip()
+                        if 0 < len(nm) <= 28 and nm.lower() not in {x.lower() for x in seen} and e.get("role") in ("button", "link", "menu item", "tab", "list item", "checkbox", "radio button", "item", "menuitem", "listitem", "hyperlink", None):
+                            seen.append(nm)
+                        if len(seen) >= 8: break
+                    self.say(f"I couldn't find {cm.group(1)}." + (f" I see: {', '.join(seen)}." if seen else ""), "heard")
+                else:
+                    self.say("That one needs AI, and I'm in basic mode. Say AI mode to switch.", "heard")
             return
         import shutil
         if not ff.other_brain(args=self.args) and not turbo.lane() and not (ff.load_settings().get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")) and not shutil.which("claude"):

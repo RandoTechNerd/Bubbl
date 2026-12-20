@@ -110,6 +110,17 @@ class WindowsMixin:
         if "brepcode" in title and not screen.is_browser(hwnd) and not was_front:
             self.stage_brepcode(hwnd)
 
+    def named_on_screen(self, plain):
+        """"click A": a control in the window in front is called exactly the last word, so it is a whole request, not cut off."""
+        m = re.match(r"^(?:click|press|tap|select|choose|open|hit)(?: on)?(?: the)? (\w{1,3})$", plain.strip(" .?!,"), re.I)
+        if not m:
+            return False
+        try:
+            hwnd = self.window(); els = screen.read(hwnd) if hwnd else []
+        except Exception:
+            return False
+        return any((e.get("name") or "").strip().lower() == m.group(1).lower() for e in els)
+
     def test_pad(self, want_open=True):
         """Bubbl's own Test Pad: opened (or brought to the front if it is open), or closed. Only that window, ever."""
         title = "Bubbl Test Pad"; h = screen.find_window(title)
