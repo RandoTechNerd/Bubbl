@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE)); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.dirname(HERE))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import magnifier as M
-from mag.base import ff_save
+from mag.base import ff_save, ff_load
 from PyQt6.QtWidgets import QApplication
 app = QApplication(sys.argv); fails = []
 
@@ -114,7 +114,7 @@ for theme in ("dark", "clear"):
         hb.set("Paused", "muted", 20.0, mark="paused"); follow(0.3)
         hb.set("Listening", "happy", 6.0); un = follow(1.4, every=0.2 if film else None)
         if un: rows.append(un[:7])
-        check(f"{theme} {pct}%: carrying on: the sign goes, a short \"Listening\", then the plain small bubble", hb._mark is None and hb.toolTip() == "" and not hb._text and hb._w <= hb.R * 2 + 6)
+        check(f"{theme} {pct}%: carrying on: the sign goes, a short \"Listening\", then the plain small bubble", hb._mark is None and hb.toolTip() == hb._mode_tip(ff_load()) and "aused" not in hb.toolTip() and not hb._text and hb._w <= hb.R * 2 + 6)
         if theme == "dark" and pct in (100, 200):
             hb.set("Paused", "muted", 20.0, mark="paused"); follow(0.4); hb.grab().save(os.path.join(OUT, f"small_paused_{pct}.png"))
 # Clicks on the bubble (the defaults: double-click mutes, a third click pauses): the sign is drawn by the lens itself, on

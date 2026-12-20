@@ -14,6 +14,7 @@ import datetime
 import json
 import math
 import operator
+import os
 import random
 import re
 import urllib.parse
@@ -708,6 +709,31 @@ def _calc(m, s, st):
         return None
     said = re.sub(r"\s+", " ", m.group(1).strip())
     return {"say": f"{cap(said)} is {fmt(v)}."}
+
+
+# ---- which mode it's in (2026-12-20: "are you in AI modes?" got "That one needs AI, and I'm in basic mode")
+@rule("ai-mode", r"(?:are|r) you (?:in|on|using) (?:the )?(?:ai|basic|hard ?coded)(?: modes?)?|(?:which|what) mode (?:are you|r you|is (?:it|bubbl|bubble)) (?:in|on|using)(?: right now| now)?"
+      r"|is (?:the )?ai(?: mode)? (?:on|turned on|enabled|switched on)|are you using (?:ai|an ai|a model|claude|chat ?gpt|gpt)|(?:what|which) (?:brain|ai|model|llm) (?:are you|r you) (?:using|running|on)"
+      r"|(?:do|are) you (?:have|got|running) (?:ai|an ai|a model)(?: on)?", useful=False)
+def _ai_mode(m, s, st):
+    cfg = st.load_settings() if callable(getattr(st, "load_settings", None)) else {}
+    if not cfg.get("ai", True):
+        return {"say": "No, I'm in basic mode, nothing goes to AI. Say AI mode to switch."}
+    url = (cfg.get("brain_url") or "").lower()
+    if url:
+        host = url.split("//")[-1].split("/")[0].split(":")[0]
+        if host in ("localhost", "127.0.0.1", "::1") or host.startswith(("192.168.", "10.", "172.")) or host.endswith(".local"):
+            who = "a model on this PC"
+        else:
+            who = "OpenAI" if "openai" in host else (cfg.get("brain_name") or host or "another provider")
+        model = cfg.get("brain_model") or ""
+    elif cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY"):
+        who = "Claude"; model = cfg.get("key_note") if cfg.get("key_ok") else ""
+    else:
+        return {"say": "AI mode is on, but there's no AI key yet, so I'm working in basic mode. Add one in Settings, AI services."}
+    model = str(model or "").strip()
+    named = f"{who}, {model}" if model and model.lower() != who.lower() else who
+    return {"say": f"Yes, AI mode with {named}."}
 
 
 # ---- a little joke the user asked for (2026-12-20): the best YouTuber, with a link to his channel (opened only if clicked)

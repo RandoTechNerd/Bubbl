@@ -462,9 +462,28 @@ def brightness(set_to=None, step=None):
 
 _INTO = r"(?:go (?:in)?to |go |switch (?:in)?to |switch (?:over )?to |change (?:in)?to |enter |use |turn on |start |activate |enable |be in |put (?:it|me|yourself|this) in(?:to)? |set (?:it )?to |go back to |back to )?(?:the )?"
 OUR_BASIC = re.compile(r"^(?:" + _INTO + r"basic(?: mode)?|(?:turn|switch) (?:the )?a ?i off|(?:turn|switch) off (?:the )?a ?i|no a ?i|a ?i off|free mode|local(?: only)? mode|"
-                       r"stop using (?:the )?(?:a ?i|api|key|model)|(?:turn|switch) (?:the )?(?:api|key|model) off|(?:turn|switch) off (?:the )?(?:api|key|model))$", re.I)
+                       r"stop using (?:the )?(?:a ?i|api|key|model)|(?:disable|deactivate) (?:the )?a ?i(?: mode)?|(?:turn|switch) (?:the )?(?:api|key|model) off|(?:turn|switch) off (?:the )?(?:api|key|model))$", re.I)
 OUR_AI = re.compile(r"^(?:" + _INTO + r"(?:a ?i|paid|smart|full|pro|claude) mode|(?:turn|switch) (?:the )?(?:a ?i|api|key|model) (?:back )?on|(?:turn|switch) on (?:the )?(?:a ?i|api|key|model)|"
-                    r"a ?i on|use (?:the )?(?:a ?i|api|key|model)(?: again)?|(?:leave|exit|turn off) basic(?: mode)?)$", re.I)
+                    r"a ?i on|use (?:the )?(?:a ?i|api|key|model)(?: again)?|(?:enable|activate) (?:the )?a ?i|(?:leave|exit|turn off) basic(?: mode)?)$", re.I)
+# How it listens, by voice (2026-12-20): "switch to wake phrase", "push to talk mode".
+OUR_WAKEMODE = re.compile(r"^(?:switch (?:back )?to |go (?:back )?to |use (?:the )?|change to |back to )?(?:the )?(?:wake (?:phrase|word)|hands[ -]?free|always listening)(?: mode)?(?: please)?$", re.I)
+OUR_PTTMODE = re.compile(r"^(?:switch (?:back )?to |go (?:back )?to |use |change to |back to )?(?:the )?(?:push[ -]to[ -]talk|walkie[ -]talkie)(?: mode)?(?: please)?$", re.I)
+# Keys that can be held to talk: the same list as the lens's (mag/ctrltap.py PTT_KEYS).
+PTT_KEYS = {"either": ((0xA2, 0xA3), "Ctrl"), "lctrl": ((0xA2,), "Left Ctrl"), "rctrl": ((0xA3,), "Right Ctrl"), "rshift": ((0xA1,), "Right Shift"),
+            "ralt": ((0xA5,), "Right Alt"), "scroll": ((0x91,), "Scroll Lock"), "xbutton1": ((0x05,), "the mouse back button"),
+            "xbutton2": ((0x06,), "the mouse forward button")}
+
+
+def ptt_key(cfg):
+    """(the keys held to talk, their name). Either Ctrl unless chosen: some keyboards have no Right Ctrl (2026-12-20).
+    "vk:A1" is a key pressed in Settings."""
+    k = cfg.get("ptt_key") or "either"
+    if isinstance(k, str) and k.startswith("vk:"):
+        try: return (int(k[3:], 16),), cfg.get("ptt_key_name") or k[3:]
+        except ValueError: pass
+    return PTT_KEYS.get(k, PTT_KEYS["either"])
+
+
 OUR_MUTE = re.compile(r"^(?:mute(?: yourself| (?:free ?fall|bubbl|bubble)| the mic(?:rophone)?| your mic(?:rophone)?| listening| for now)?|stop listening|go to sleep|sleep|be quiet|go quiet|"
                       r"don'?t listen|pause listening|take a break)$", re.I)
 OUR_UNMUTE = re.compile(r"^(?:(?:un|on|and|a)[ -]?mute[ds]?(?: yourself| (?:free ?fall|bubbl|bubble)| the mic(?:rophone)?| now| please)?|wake up|start listening|listen(?: again| up)?|i'?m back|come back|you can listen(?: again)?)$", re.I)
@@ -728,6 +747,11 @@ _SEND = (r"(?:(?:ok(?:ay)?,? |and |then |now |go ahead and |please |just )*(?:se
 DICT_SEND = re.compile(r"^" + _SEND + r"(?:[\s.,!?]+" + _SEND + r")*$", re.I)
 # The same, said at the end of what was dictated, as its own sentence: "...two great additions. Send. Send the message."
 DICT_TAIL = re.compile(r"^(.*?[.!?])\s+(" + _SEND + r"(?:[\s.,!?]+" + _SEND + r")*)[\s.!?]*$", re.I | re.S)
+# Said at the very end of what was dictated into a chat box (or on its own just after), these send it, no wake phrase and no
+# punctuation needed: "send message", "end of message", "prompt now", "Bubbl enter", "Bubbl send", "Bubbl click send" (2026-12-20).
+_SAYSEND = r"(?:send (?:the |my |this )?message|end of (?:the )?message|prompt now|(?:hey,? )?bubb?(?:le|l)[,.]? (?:enter|send|click send|press send|press enter|hit send|hit enter))"
+DICT_SAYSEND_ALONE = re.compile(r"^(?:" + _SAYSEND + r"|enter|click send)[\s.!?]*$", re.I)       # "Bubbl, enter" arrives as "enter" once the name is taken off
+DICT_SAYSEND_TAIL = re.compile(r"^(.*?\S)[\s,.!?]+" + _SAYSEND + r"[\s.!?]*$", re.I | re.S)
 DICT_HOLD = re.compile(r"^(?:wait|hold on|hang on|not yet|don'?t send(?: it| yet)?|one sec(?:ond)?|give me a (?:sec(?:ond)?|minute))$", re.I)
 AUTO_SEND = "\x03auto-send"
 # Places where a message costs money or goes to someone's inbox. Here nothing is ever sent without a spoken yes.
@@ -1731,7 +1755,7 @@ def main():
     cached = os.path.isdir(os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub", f"models--Systran--faster-whisper-{args.whisper}"))
     zoomer.bubble("Getting my ears ready..." if cached else "First run: downloading the speech model. About a minute, once.", "working", ttl=600)
     print(f"Loading the speech model ({args.whisper})...")
-    listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=0xA3 if args.ptt else None, patience=float(saved.get("patience", 1.15)))
+    listener = voice.Listener(voice.Whisper(args.whisper), ptt_vk=ptt_key(saved)[0] if args.ptt else None, patience=float(saved.get("patience", 1.15)))
     listener.complete = sounds_finished
     listener.complete_late = lambda t: sounds_finished(t, late=True)
     listener.device = mic_index(saved.get("mic"))               # the microphone chosen by voice or in the Mic menu; None = the Windows default
@@ -1890,7 +1914,7 @@ def main():
         took, failed = warm_imports()
         print(f"   (ready: every module loaded in {took:.1f} s" + (f"; not here: {', '.join(failed)}" if failed else "") + ")")
     threading.Thread(target=_warm, daemon=True).start()
-    print('Listening. Hold Right Ctrl and speak.' if args.ptt else 'Listening. Say "Hey Bubbl, click Save".')
+    print(f'Listening. Hold {ptt_key(saved)[1]} and speak.' if args.ptt else 'Listening. Say "Hey Bubbl, click Save".')
     print('Say "stop" while it is working to cancel, or just move the mouse. Ctrl+C quits.')
 
     want_setup = [False]
@@ -1926,6 +1950,24 @@ def main():
     jobs = queue.Queue()
     follow = [0.0]          # until this moment, a follow-up needs no wake phrase
     known = [False]         # the full wake phrase has been said in this run: from then on the name alone ("Bubbl, ...") is enough
+    ptt_hint_at = [0.0]
+
+    def ptt_spot(said):
+        """Push to talk, and something said with no key held: only "Hey Bubbl" matters (2026-12-20). Its words are not shown or kept."""
+        cfg = load_settings()
+        if cfg.get("paused") or cfg.get("muted"):
+            return
+        cmd, woke = voice.strip_wake(said, name=False)
+        if not woke:
+            return
+        if OUR_WAKEMODE.match(cmd.strip(" .!?,")):
+            save_settings({"mode": "wake"}); print("   (listening: wake phrase, asked for without the key)")
+            zoomer.bubble("Wake phrase: say Hey Bubbl, then what you want.", "happy", ttl=8); return
+        if time.monotonic() - ptt_hint_at[0] < 180:
+            return                                      # one reminder every few minutes at most
+        ptt_hint_at[0] = time.monotonic(); print("   (push to talk: heard Hey Bubbl with no key held, reminded)")
+        zoomer.bubble(f"I'm in push-to-talk mode: hold {ptt_key(cfg)[1]}, or say Hey Bubbl, switch to wake phrase", "listening", ttl=10)
+    listener.ptt_spot = ptt_spot
     deaf = [False]          # the microphone is gone and the bubble is saying so
     held = [False]          # paused by a triple-click on the bubble
 
@@ -2051,6 +2093,10 @@ def main():
         if now - pruned_at[0] > 180:
             pruned_at[0] = now; heardlog.prune_recent(); heardlog.prune_pictures()     # anything over an hour old goes, every few minutes
         listener.sensitivity = cfg_m.get("mic_sensitivity", "normal")      # Mic sensitivity, changed in the menu: at once
+        want_ptt = cfg_m.get("mode") == "ptt"; want_vk = ptt_key(cfg_m)[0] if want_ptt else None
+        if want_ptt != bool(args.ptt) or getattr(listener, "ptt_vk", None) != want_vk:      # how it listens, changed in Settings or by voice: at once, no restart
+            args.ptt = want_ptt; listener.ptt_vk = want_vk
+            print(f"   (listening: {'push to talk, hold ' + ptt_key(cfg_m)[1] if want_ptt else 'wake phrase'})")
         if (cfg_m.get("mic") or None) != mic_now[0]:                       # another microphone picked: switch now, no restart
             mic_now[0] = cfg_m.get("mic") or None; listener.device = mic_index(mic_now[0]); listener.reopen = True
             print(f"   (microphone: {mic_now[0] or 'the Windows default'})")

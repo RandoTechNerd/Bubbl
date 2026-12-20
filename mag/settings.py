@@ -149,10 +149,16 @@ class SettingsWindow(QWidget):
         cfg = ff_load()
         self.ff_mode.button(1 if cfg.get("mode") == "ptt" else 0).setChecked(True)
         ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0]); self.ff_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
-        self.ff_speak.setChecked(bool(cfg.get("speak", True)))
+        self.ff_speak.setChecked(bool(cfg.get("speak", True))); self._ff_shown = self._ff_form()
+
+    def _ff_form(self):
+        return {"mode": "ptt" if self.ff_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.ff_model.checkedId())][1], "speak": self.ff_speak.isChecked()}
 
     def save_freefall(self):
-        ff_save({"mode": "ptt" if self.ff_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.ff_model.checkedId())][1], "speak": self.ff_speak.isChecked()})
+        # Only what was changed here since it was shown: never an out-of-date listening mode over a newer one (2026-12-20).
+        form = self._ff_form(); shown = getattr(self, "_ff_shown", None) or {}
+        changes = {k: v for k, v in form.items() if v != shown.get(k)}; self._ff_shown = form
+        if changes: ff_save(changes)
 
     def _restore_geometry(self):
         geo = self.magnifier.settings_manager.value("settings_geometry")

@@ -88,6 +88,8 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **draw a diagram of** how this works | An explainer diagram on screen: boxes and arrows (needs a model) |
 | **clear the highlight** / **close the diagram** | Puts the screen back |
 | **are you connected** / **test the connection** | Checks the AI model is really reachable and says which one |
+| **AI mode** / **basic mode** / **are you in AI mode?** | Switches mode, or says which one it's in. Also the first line of the right-click menu |
+| **push to talk mode** / **switch to wake phrase** | How it listens, changed at once |
 | **cast my screen** / **press Windows K** | Opens Cast to connect a wireless display |
 | **move this to the other screen** / **extend my display** | Sends the window to your other monitor, or opens the projection choices |
 | **drag** the file **to** the folder | Press on one thing, release on another |
@@ -270,11 +272,39 @@ out, "fix that" has the model correct mishearings, "done" leaves it unsent.
 warns you first, and "wait" holds it. In mail, or anywhere to do with buying, it never sends by itself and always
 asks for a spoken yes, even when you say "send it".
 
+**Send by saying so.** In a chat or prompt box (Claude, ChatGPT and the like), end what you're saying with "send message",
+"end of message", "prompt now", "Bubbl enter", "Bubbl send" or "Bubbl click send", or say one on its own right after. No
+wake phrase. The phrase isn't typed: the bubble shows the whole message for a moment, then it's sent (Enter, or the app's
+Send button if Enter only makes a new line there). In the middle of a sentence ("send message templates to Bob") it's just
+words. In mail or anything to do with buying it never sends this way, and the yes rule stays. These work whether "Send
+dictation when I stop talking" is on or off: with it on, a pause sends anyway, and the phrase just sends sooner.
+
 **Mute.** Double-click the bubble, or say "mute". It shows a crossed-out microphone and hears nothing except
 "Hey Bubbl, unmute". Double-click again to bring it back. The menu is on the right-click.
 
 **Pause.** Triple-click the bubble for a full stop: whatever it was doing is cancelled, the microphone is closed, and
 nothing wakes it until you triple-click (or double-click) it again.
+
+**From the keyboard.** Tap Ctrl twice to pause or unpause, three times to mute or unmute. Either Ctrl works. Only quick
+taps of the key on its own count: Ctrl+C, Ctrl+click and holding Ctrl never do, and Bubbl only watches the key, so it
+still reaches your app as normal. Settings > Pause and mute keys picks another: Right or Left Ctrl only, Right Shift,
+Right Alt, Scroll Lock, Pause/Break, any other key you press (not Escape, Space, Enter, Tab, letters or numbers, which
+would get in the way), or Off.
+
+A few apps also react to Ctrl twice: PowerToys Find My Mouse, the JetBrains IDEs (Run Anything) and Listary. If one is
+on your PC, Settings says so and suggests another key. It never changes your choice for you.
+
+**AI or basic mode.** Right-click the bubble: the first line switches, and shows which mode it's in now. Or say "AI mode",
+"turn on AI", "basic mode" or "turn off AI". With no AI key saved, it opens Settings at AI services instead of switching to
+a mode that can't work. Ask "are you in AI mode?" any time. After "that one needs AI", saying "AI mode" offers to try it again.
+
+**How it listens.** Wake phrase (say Hey Bubbl) or push to talk (hold a key while you speak). Switch in Settings, from the
+right-click menu (the Listening line), or by voice: "push to talk mode", "switch to wake phrase". It changes at once, no
+restart. Push to talk is either Ctrl by default (some keyboards have no Right Ctrl), chosen in Settings next to the pause
+and mute key. One key does both jobs: hold Ctrl to talk, tap it twice to pause, three times to mute. The hold counts after
+0.3 s with Ctrl on its own; Ctrl+C, Ctrl+click or Ctrl+scroll during a hold stops it, and what was heard is dropped.
+In push to talk, saying "Hey Bubbl" without the key gets a short reminder to hold it (at most every few minutes). Bubbl
+listens for that phrase only, on this PC: nothing else said without the key is shown, kept or acted on.
 
 **It shows it is hearing you.** Your words appear in the bubble while you are still speaking. After a request the
 conversation stays open for a minute, so follow-ups need no wake phrase; say "that's all" to close it. Both

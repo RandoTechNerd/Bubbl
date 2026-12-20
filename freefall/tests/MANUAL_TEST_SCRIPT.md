@@ -103,3 +103,26 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 53. [ ] Say "Hey Bubbl, go to tab 2", then "Hey Bubbl, go to the Gmail tab". It switches to each.
 54. [ ] Say "Hey Bubbl, close the other tabs". It asks first, naming how many. Say "no": nothing closes.
 55. [ ] Say "Hey Bubbl, close tab 2" and click into Notepad straight away. It closes nothing in Notepad and says the window changed.
+
+## Pause and mute keys
+
+56. [ ] Tap Ctrl twice quickly. The pause bars show on the bubble right away. Tap Ctrl twice again: it's back.
+57. [ ] Tap Ctrl three times. The crossed-out microphone shows. Tap three times again: unmuted.
+58. [ ] In Notepad, press Ctrl+C, Ctrl+V and Ctrl+Z a few times in a row, quickly. Bubbl doesn't pause or mute, and each one works in Notepad.
+59. [ ] Hold Ctrl and click a few files in File Explorer, then let go. Bubbl doesn't pause.
+60. [ ] Settings > Pause and mute keys: choose Right Shift. Ctrl twice now does nothing; Right Shift twice pauses, with no restart. Choose Off: neither does anything. Put it back to Either Ctrl.
+61. [ ] Press "Press a key...", then press Space. It refuses and says why. Press F12: it shows "Key: F12". Put it back to Either Ctrl.
+
+## Modes and how it listens
+
+62. [ ] Right-click the bubble. The first line says "Switch to AI mode, now: Basic mode" (or the other way round). Click it: the mode changes, and the line has changed next time.
+63. [ ] Right-click > Listening shows Wake phrase ticked. Pick Push to talk: Settings and the hover hint say push to talk. Hold Left Ctrl and say "what time is it": it answers.
+64. [ ] Still in push to talk, say "Hey Bubbl, what time is it" without the key. A short reminder to hold Ctrl shows, and nothing else happens. Say it again at once: no second reminder.
+65. [ ] In push to talk, tap Left Ctrl twice: paused (tap twice again to carry on). Hold Ctrl, start talking and press C: it stops and nothing is typed or done. Hold Ctrl and click a file: nothing.
+66. [ ] Say "Hey Bubbl, switch to wake phrase" (no key). It switches. Say "Hey Bubbl, basic mode", ask for a poem ("needs AI"), then say "Hey Bubbl, AI mode": it offers to try the poem again.
+
+## Sending chat messages by voice
+
+67. [ ] Open the Claude app (or claude.ai). Say "Hey Bubbl, type in the chat", then "what is the tallest cactus send message". The bubble shows the whole message, then it's sent. "send message" isn't typed.
+68. [ ] Dictate "I want to send message templates to Bob" and stop. It isn't sent; the words stay as typed.
+69. [ ] In a Gmail draft, dictate a line ending in "send message". Nothing is sent; the bubble says mail needs a yes.

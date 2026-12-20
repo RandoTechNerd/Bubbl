@@ -84,8 +84,39 @@ class DictationMixin:
             if not self.confirm(f"Send this from {d['app'].split(' - ')[-1][:24]}"):
                 self.show_dictation("Not sent. Keep going, or say send it.")
                 return
+        before = " ".join((screen.focused_text() or "").split())
         hands.press("enter")
+        if before and not d["careful"] and not self.args.dry_run:
+            time.sleep(0.35)
+            after = " ".join((screen.focused_text() or "").split())
+            if after and after == before:           # Enter only made a new line here: take it back and press the app's Send button
+                hands.press("backspace")
+                if not self._click_send(d["hwnd"]):
+                    self.end_dictation("Enter makes a new line here, and I couldn't find a Send button. Click Send.", "sad"); return
         self.end_dictation("Sent.", "happy")
+
+    def _click_send(self, hwnd):
+        """The app's own Send button, found by name, clicked. False if there is none."""
+        try:
+            els = screen.read(hwnd)
+        except Exception:
+            return False
+        named = [e for e in els if e.get("role") == "button" and re.fullmatch(r"(?:send|send message|send prompt|submit|send now)", (e.get("name") or "").strip(), re.I)]
+        if not named:
+            return False
+        l, t, r, b = named[-1]["rect"]; hands.glide_to((l + r) // 2, (t + b) // 2, 0.08); hands.click()
+        return True
+
+    def send_quick(self):
+        """A send phrase at the end, in a chat box: the whole message shows in the bubble for a moment, then it goes."""
+        d = self.dictating
+        if d is None or d["careful"] or not d["chatty"]:
+            return
+        whole = " ".join((screen.focused_text() or "".join(d["chunks"])).split())
+        self.show_dictation(("Sending: " + whole)[-200:]); time.sleep(0.9)
+        if screen.foreground_window() != d["hwnd"]:
+            self.end_dictation("Not sent: you moved to another window."); return
+        self.send_dictation()
 
     def show_dictation(self, text, mood="heard"):
         d = self.dictating
@@ -225,6 +256,23 @@ class DictationMixin:
             if rest.strip(" .,!?"):
                 self.handle(rest)
             return
+        # "send message", "end of message", "prompt now", "Bubbl enter" at the very end: the words go in, without it, then it's sent.
+        # Chat and prompt boxes only. In mail or anything with buying it is never sent this way (the yes rule stays); elsewhere
+        # (Notepad) Enter is only a new line, so the phrase is dropped with a hint.
+        said = text.strip(); alone = ff.DICT_SAYSEND_ALONE.match(said.rstrip(".!?,").strip()) and not ff.DICT_SEND.match(said.rstrip(".!?,").strip())
+        stail = None if alone else ff.DICT_SAYSEND_TAIL.match(said)
+        quick = bool(alone or stail); not_here = quick and (d["careful"] or not d["chatty"])
+        if stail:
+            text = stail.group(1).strip(" ,")
+        elif alone:
+            self.live_type("", final=True); print(f"\n> {said}")
+            if not_here:
+                self.show_dictation("Not sent: in mail I only send after a yes. Say send it." if d["careful"] else "That only sends in a chat box. Say send it to press Enter.")
+            elif not d["chunks"]:
+                self.show_dictation("Nothing typed yet.")
+            else:
+                self.send_quick()
+            return
         text = (voice.strip_wake(text, name=True)[0] or text).strip()
         if ff.DICT_HOLD.match(text.rstrip(".!?,").strip()):
             d["hold"] = True                                   # "wait": this message is not sent until you say so
@@ -291,6 +339,13 @@ class DictationMixin:
         print(f"   typed {chunk.strip()[:80]!r}")
         if self.listener is not None and getattr(self.listener, "whisper", None) is not None:
             self.listener.whisper.prompt = d.get("terms", "") + "".join(d["chunks"])[-200:]     # the page's own terms, and what was just said, help it hear what comes next
+        if quick and not_here:
+            self.show_dictation("Typed, not sent: in mail I only send after a yes. Say send it." if d["careful"] else "Typed. That only sends in a chat box. Say send it to press Enter.")
+            return
+        if quick:
+            print("   (ended with a send phrase: sending)")
+            time.sleep(0.15); self.send_quick()
+            return
         if send_after:
             print("   (ended with send: sending)")
             time.sleep(0.15); self.send_dictation()

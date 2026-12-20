@@ -40,6 +40,8 @@ def read():
     try:      # the person's own Bubbl (its real settings, whatever APPDATA a test uses): a test must never pause or mute it
         real = json.load(open(os.path.join(os.path.expanduser("~"), "AppData", "Roaming", "Bubbl", "settings.json"), encoding="utf-8"))
         out["their Bubbl paused"], out["their Bubbl muted"] = bool(real.get("paused")), bool(real.get("muted"))
+        out["their Bubbl listening mode"] = real.get("mode") or "wake"        # push to talk set by no one (2026-12-20)
+        out["their Bubbl AI mode"] = bool(real.get("ai", True))
     except (OSError, ValueError):
         pass
     return out

@@ -225,7 +225,8 @@ class HomeBubble(QWidget):
         mark_was = getattr(self, "_mark", None) if self._state == "muted" else None
         self._mark = (mark if mark in ("paused", "muted") else (getattr(self, "_mark", None) or "muted")) if state == "muted" else None
         self.setToolTip({"paused": "Paused. Click me the same way to carry on, or say Hey Bubbl, unpause.",
-                         "muted": ("Muted, microphone off. Double-click me to turn me back on." if cfg.get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.")}.get(self._mark, ""))
+                         "muted": ("Muted, microphone off. Double-click me to turn me back on." if cfg.get("mute_off") else "Muted. Double-click me, or say Hey Bubbl, unmute.")}.get(self._mark, "")
+                        or self._mode_tip(cfg))
         # One short word ("Paused", "Muted", "Listening") in a small pill that turns into the small bubble after 0.7 s, and the
         # sign fades in as it shrinks (2026-12-18: "just say Pause and quickly have the pause text transform into the ||").
         # A longer sentence said while paused or muted (why, how to undo it) stays a little longer.
@@ -990,6 +991,25 @@ class HomeBubble(QWidget):
         cfg = ff_load(); m = QMenu(); m.setStyleSheet(qss); self._menu = m      # no parent: this window never takes focus, and a menu needs it
         m.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         def pick(changes): ff_save(changes); self._theme = str(ff_load().get("bubble", "clear")).lower(); self._rest_taskbar = ff_load().get("rest") == "taskbar"; self._idle_since = None; self.wake()
+        # First: the mode, as a switch that says where it is now, and how it listens (2026-12-20: "I need to be able to switch to
+        # AI mode by right clicking"; the greyed "Basic mode: no AI" line looked like the switch and did nothing).
+        has_key = bool(cfg.get("brain_url") or cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY"))
+        if cfg.get("ai", True) and has_key:
+            who = (cfg.get("key_note") if cfg.get("key_ok") else "") or (cfg.get("brain_name") if cfg.get("brain_url") else "Claude")
+            m.addAction(f"Switch to basic mode (no AI)      now: AI, {who}").triggered.connect(lambda: self._mode_switch(False))
+        else:
+            m.addAction("Switch to AI mode      now: Basic mode").triggered.connect(lambda: self._mode_switch(True))
+        try:
+            from mag.ctrltap import ptt_key as _pk
+            hold = _pk(cfg)[1]
+        except Exception:
+            hold = "Right Ctrl"
+        ptt = cfg.get("mode") == "ptt"
+        lm = m.addMenu(f"Listening: Push to talk (hold {hold})" if ptt else "Listening: Wake phrase"); lm.setStyleSheet(qss)
+        for label, val in (("Wake phrase (say Hey Bubbl)", "wake"), (f"Push to talk (hold {hold})", "ptt")):
+            a = lm.addAction(label); a.setCheckable(True); a.setChecked((val == "ptt") == ptt)
+            a.triggered.connect(lambda _, v=val: (pick({"mode": v}), self.set("Push to talk: hold " + hold + " while you speak." if v == "ptt" else "Wake phrase: say Hey Bubbl.", "happy", 5.0)))
+        m.addSeparator()
         now = str(cfg.get("bubble", "clear")).lower()
         a = m.addAction("Dark bubble"); a.setCheckable(True); a.setChecked(now == "dark"); a.triggered.connect(lambda checked: pick({"bubble": "dark" if checked else "clear"}))
         col = m.addMenu("Bubble colour"); col.setStyleSheet(qss)
@@ -1026,7 +1046,6 @@ class HomeBubble(QWidget):
             a = aw.addAction("Off (say Hey Bubbl every time)" if v == 0 else f"{v} minute{'s' if v != 1 else ''}" + ("  (normal)" if v == 5 else ""))
             a.setCheckable(True); a.setChecked(v == now_aw); a.triggered.connect(lambda _, n=v: pick({"awake_minutes": n}))
         a = m.addAction("Fast lane (quick requests use the fastest model)"); a.setCheckable(True); a.setChecked(bool(cfg.get("fast_lane", True))); a.triggered.connect(lambda checked: pick({"fast_lane": bool(checked)}))
-        a = m.addAction("Use AI (off = basic mode)"); a.setCheckable(True); a.setChecked(bool(cfg.get("ai", True))); a.triggered.connect(lambda checked: pick({"ai": bool(checked), "key_ok": None}))
         a = m.addAction("Send dictation when I stop talking (never mail or buying)"); a.setCheckable(True); a.setChecked(bool(cfg.get("auto_send", True))); a.triggered.connect(lambda checked: pick({"auto_send": bool(checked)}))
         a = m.addAction("Scroll with my eyes (uses the camera, nothing saved)"); a.setCheckable(True); a.setChecked(bool(cfg.get("eye_scroll"))); a.triggered.connect(lambda checked: pick({"eye_scroll": bool(checked)}))
         a = m.addAction("Careful speech (more exact, a little slower)"); a.setCheckable(True); a.setChecked(bool(cfg.get("careful_speech", True))); a.triggered.connect(lambda checked: pick({"careful_speech": bool(checked)}))
@@ -1036,14 +1055,31 @@ class HomeBubble(QWidget):
             with open(os.path.join(ff_dir(), "usage.json"), encoding="utf-8") as f: day = json.load(f).get("days", {}).get(time.strftime("%Y-%m-%d"), {})
         except Exception: day = {}
         a = m.addAction(f"Today: {int(day.get('in', 0) + day.get('out', 0)):,} tokens, about ${day.get('cost', 0.0):.2f}"); a.setEnabled(False)
-        link = "Basic mode: no AI" if not cfg.get("ai", True) else "Model: connected" if self._linked else ("Model: key saved, not verified yet" if cfg.get("claude_key") else "Model: none connected")
-        a = m.addAction(link); a.setEnabled(False)
         a = m.addAction("When muted, stop listening completely (mic off)"); a.setCheckable(True); a.setChecked(bool(cfg.get("mute_off"))); a.triggered.connect(lambda checked: pick({"mute_off": bool(checked)}))
         a = m.addAction("Muted (hears only: Hey Bubbl, unmute)"); a.setCheckable(True); a.setChecked(bool(cfg.get("muted"))); a.triggered.connect(lambda checked: pick({"muted": bool(checked)}))
         m.addAction("Voice setup (one minute)").triggered.connect(lambda: ff_save({"setup_request": time.time()}))
         m.addAction("Settings").triggered.connect(lambda: self.owner.panel.open("settings")); m.addAction("FAQ").triggered.connect(lambda: self.owner.panel.open("faq"))
         m.addSeparator(); m.addAction("Quit Bubbl").triggered.connect(lambda: (ff_save({"quit_request": time.time()}), self.owner.emergency_exit()))
         m.popup(pos); m.raise_(); m.activateWindow()
+    def _mode_tip(self, cfg):
+        """The hover hint at rest: how it is listening, and the mode it's in."""
+        if cfg.get("mode") == "ptt":
+            try:
+                from mag.ctrltap import ptt_key as _pk
+                hold = _pk(cfg)[1]
+            except Exception:
+                hold = "Right Ctrl"
+            how = f"Push to talk: hold {hold} while you speak."
+        else:
+            how = "Listening for Hey Bubbl."
+        return how + (" AI mode." if cfg.get("ai", True) else " Basic mode, no AI.") + " Right-click for the menu."
+    def _mode_switch(self, on):
+        """The right-click switch. AI mode only with a key: without one, Settings opens at AI services instead."""
+        cfg = ff_load()
+        if on and not (cfg.get("brain_url") or cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")):
+            self.owner.panel.open("settings", "ai"); self.set("Add a key to use AI mode.", "heard", 8.0); return
+        ff_save({"ai": bool(on), "key_ok": None})
+        self.set("AI mode" if on else "Basic mode: no AI", "happy", 5.0)
     def mouseReleaseEvent(self, e):
         if self._drag is not None and self._moved:
             bx, by = int(self.x() + self._c.x()), int(self.y() + self._c.y())       # where the bubble was dropped

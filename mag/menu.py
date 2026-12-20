@@ -13,6 +13,7 @@ from mag.base import (
     FF_CLICKS, FF_CLICK_DEFAULTS, FF_MODELS, FF_PRESENCE, FF_SPEED, FF_VOICES, INK, ff_load, ff_save, log_msg,
     protect)
 from mag.shelves import clips_dir
+from mag import ctrltap
 from mag.panels import ff_images
 from mag.paint import paint_oil, pane_glint
 
@@ -47,6 +48,10 @@ Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what
 <p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this PC and nothing is saved. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
 <p><b style='color:#7DD3FC'>Can I move the bubble?</b><br>Drag it anywhere. Right-click it for quick settings and this menu.</p>
 <p><b style='color:#7DD3FC'>How do I make it stop listening?</b><br><b>Double-click the bubble</b>, or say <b>mute</b>. It shows a crossed-out microphone and hears nothing but <i>Hey Bubbl, unmute</i>. Double-click again to bring it back.</p>
+<p><b style='color:#7DD3FC'>Is there a keyboard shortcut?</b><br>Tap <b>Ctrl twice</b> to pause or unpause, <b>three times</b> to mute or unmute. Only quick taps of the key on its own count, so Ctrl+C and the like still just work. Pick another key, or turn it off, in Settings, Pause and mute keys.</p>
+<p><b style='color:#7DD3FC'>How do I switch to AI mode?</b><br>Right-click the bubble: the first line switches between AI and basic mode. Or say <b>AI mode</b> or <b>basic mode</b>. AI mode needs a key, in Settings, AI services.</p>
+<p><b style='color:#7DD3FC'>Push to talk or wake phrase?</b><br>Right-click the bubble, Listening, or say <b>push to talk mode</b> or <b>switch to wake phrase</b>. In push to talk, hold Ctrl to talk; tapping it still pauses and mutes. The key is in Settings.</p>
+<p><b style='color:#7DD3FC'>How do I send a chat message by voice?</b><br>While dictating into a chat box, say <b>send message</b> at the end (or <b>end of message</b>, <b>prompt now</b>, <b>Bubbl enter</b>). Never in mail: there it asks for a yes.</p>
 <p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
 <p><b style='color:#7DD3FC'>What can it do?</b><br>Say <b>what can you do</b>, or <a href='bubbl:help' style='color:#7DD3FC'>open the What I can do window</a>: every group, things to say, and the shortcut keys. <b>Try it</b> there gives a short tour.</p>
 <p><b style='color:#7DD3FC'>How can I support Bubbl?</b><br>It's free. You can <a href='https://buymeacoffee.com/randotechnerd' style='color:#7DD3FC'>buy RandoTechNerd a coffee</a>, and <a href='https://github.com/RandoTechNerd/Bubbl' style='color:#7DD3FC'>star the project on GitHub</a>, where ideas and fixes are welcome too.</p>
@@ -146,6 +151,24 @@ class BubblePanel(QWidget):
             row = QHBoxLayout(); lab = QLabel(name); lab.setFixedWidth(110); row.addWidget(lab); cb = QComboBox()
             for label, act in FF_CLICKS: cb.addItem(label, act)
             cb.currentIndexChanged.connect(lambda _, k=key, c=cb: ff_save({k: c.currentData()})); row.addWidget(cb, 1); sl.addLayout(row); self.c_clicks[key] = cb
+        head("Pause and mute keys")
+        tk = QLabel("Tap the key twice to pause or unpause, three times to mute or unmute. Bubbl only watches the key: it still reaches your app, and Ctrl+C, a held key or Ctrl+click never count.")
+        tk.setStyleSheet("color:#8D9BB0; font-size:9pt;"); tk.setWordWrap(True); sl.addWidget(tk)
+        self.cb_taps = QComboBox()
+        for label, k in ctrltap.TAP_CHOICES: self.cb_taps.addItem(label, k)
+        trow = QHBoxLayout(); trow.addWidget(self.cb_taps, 1); b_press = QPushButton("Press a key..."); b_press.setMinimumWidth(b_press.fontMetrics().horizontalAdvance("Press a key...") + 34); trow.addWidget(b_press); sl.addLayout(trow)
+        self.l_taps = QLabel(""); self.l_taps.setStyleSheet("color:#E8C27A; font-size:9pt;"); self.l_taps.setWordWrap(True); sl.addWidget(self.l_taps)
+        head("Push to talk key")
+        self.cb_ptt = QComboBox()
+        for k, (vks, name) in ctrltap.PTT_KEYS.items(): self.cb_ptt.addItem("Either Ctrl" if k == "either" else name[:1].upper() + name[1:], k)
+        prow = QHBoxLayout(); prow.addWidget(self.cb_ptt, 1); b_press2 = QPushButton("Press a key..."); b_press2.setMinimumWidth(b_press.minimumWidth()); prow.addWidget(b_press2); sl.addLayout(prow)
+        self.l_ptt = QLabel(""); self.l_ptt.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_ptt.setWordWrap(True); sl.addWidget(self.l_ptt)
+        def taps_changed(_=None):
+            ff_save({"ctrl_taps": self.cb_taps.currentData() or "both"}); self._keys_load(ff_load())
+        def ptt_changed(_=None):
+            ff_save({"ptt_key": self.cb_ptt.currentData() or "either"}); self._keys_load(ff_load())
+        self.cb_taps.currentIndexChanged.connect(taps_changed); self.cb_ptt.currentIndexChanged.connect(ptt_changed)
+        b_press.clicked.connect(lambda: self._press_a_key("ctrl_taps")); b_press2.clicked.connect(lambda: self._press_a_key("ptt_key"))
         head("Screenshots and sticky notes")
         self.e_shots = QLineEdit(); self.e_shots.setPlaceholderText("Screenshot folder"); self.e_shots.editingFinished.connect(lambda: ff_save({"shot_dir": self.e_shots.text().strip()}))
         srow = QHBoxLayout(); srow.addWidget(self.e_shots, 1); b_pick = QPushButton("Choose"); b_open = QPushButton("Open"); srow.addWidget(b_pick); srow.addWidget(b_open); sl.addLayout(srow)
@@ -333,6 +356,7 @@ class BubblePanel(QWidget):
         self.s_speed.blockSignals(True); self.s_speed.setValue(spd); self.s_speed.blockSignals(False); self.l_speed.setText(FF_SPEED[spd][0])
         vids = [v for _, v in FF_VOICES]; self.c_voice.blockSignals(True); self.c_voice.setCurrentIndex(vids.index(cfg.get("voice")) if cfg.get("voice") in vids else 0); self.c_voice.blockSignals(False)
         self.l_voice.setText("Built into Windows." if (cfg.get("voice") or "windows") == "windows" else "A natural voice that runs on this PC, fetched once when you press Hear it (about 115 MB, needs the kokoro-onnx add-on). Until then a Windows voice tuned to match speaks.")
+        self._keys_load(cfg)
         acts = [a for _, a in FF_CLICKS]
         for key, cb in self.c_clicks.items():
             cb.blockSignals(True); cb.setCurrentIndex(acts.index(cfg.get(key, FF_CLICK_DEFAULTS[key])) if cfg.get(key, FF_CLICK_DEFAULTS[key]) in acts else 0); cb.blockSignals(False)
@@ -348,6 +372,7 @@ class BubblePanel(QWidget):
         self.e_cf.setText(str(cfg.get("cf_account") or "")); self._cf_note()
         self.c_dec.blockSignals(True); self.c_dec.setCurrentIndex(self._dec_ids.index(cfg.get("jev_provider", "")) if cfg.get("jev_provider", "") in self._dec_ids else 0); self.c_dec.blockSignals(False)
         self.e_cftok.setText(""); self._cftok_mark(cfg)
+        self._shown = self._form()                  # what this page shows now: _save writes only what is changed from here
 
     # What else is written beside each optional key when a new one is saved. Bubbl works out the rest from how the key starts.
     OPT_EXTRA = {"turbo": {"turbo_url": "", "turbo_model": "", "turbo": True}, "jev": {"jev_provider": "", "jev": True}, "image": {"image_model": ""}}
@@ -491,21 +516,84 @@ class BubblePanel(QWidget):
         else: t = "No key set: using the claude command-line tool if it is installed. That works, at about 15 seconds a step."
         self.l_conn.setText(t)
 
+    def _keys_load(self, cfg, refusal=""):
+        """The pause and mute key and the push to talk key as saved, with what to know about them."""
+        choice = cfg.get("ctrl_taps") or "both"; ids = [self.cb_taps.itemData(i) for i in range(self.cb_taps.count())]
+        for w in (self.cb_taps, self.cb_ptt): w.blockSignals(True)
+        if str(choice).startswith("vk:"):
+            label = "Key: " + ctrltap.tap_label(choice, cfg)
+            if choice in ids: self.cb_taps.setItemText(ids.index(choice), label)
+            else: self.cb_taps.addItem(label, choice); ids.append(choice)
+        self.cb_taps.setCurrentIndex(ids.index(choice) if choice in ids else 0)
+        pids = [self.cb_ptt.itemData(i) for i in range(self.cb_ptt.count())]; pk = cfg.get("ptt_key") or "either"
+        if str(pk).startswith("vk:"):
+            plabel = "Key: " + ctrltap.ptt_key(cfg)[1]
+            if pk in pids: self.cb_ptt.setItemText(pids.index(pk), plabel)
+            else: self.cb_ptt.addItem(plabel, pk); pids.append(pk)
+        self.cb_ptt.setCurrentIndex(pids.index(pk) if pk in pids else 0)
+        for w in (self.cb_taps, self.cb_ptt): w.blockSignals(False)
+        if self.g_mode.button(1): self.g_mode.button(1).setText(f"Push to talk: hold {ctrltap.ptt_key(cfg)[1]}")
+        notes = [refusal] if refusal else []
+        _, why = ctrltap.watched(cfg)
+        if why: notes.append(why)
+        try: found = ctrltap.conflicts()
+        except Exception: found = []
+        c = ctrltap.conflict_note(cfg, found)
+        if c: notes.append(c)
+        if choice == "ralt": notes.append("Some keyboards use Right Alt as AltGr, to type letters like \u00e9 or \u20ac.")
+        if choice == "scroll": notes.append("Scroll Lock still turns its light on and off: three taps leave it on, so tap once more.")
+        self.l_taps.setText(" ".join(notes)); self.l_taps.setVisible(bool(notes))
+        pname = ctrltap.ptt_key(cfg)[1]; same = set(ctrltap.ptt_key(cfg)[0]) & set(ctrltap.tap_vks(choice))
+        self.l_ptt.setText((f"Hold {pname} to talk. Tap twice to pause, three times to mute." if same else f"Hold {pname} by itself while you speak.")
+                           + " Used when How it listens is Push to talk. Pressed with another key (Ctrl+C) or a click, it doesn't count.")
+
+    def _press_a_key(self, which="ctrl_taps"):
+        """Pick any single key by pressing it, for pause and mute or for push to talk. Keys that type or close things are refused, with the reason."""
+        from PyQt6.QtWidgets import QDialog
+        from PyQt6.QtGui import QKeySequence
+        import ctypes
+        title = "Push to talk key" if which == "ptt_key" else "Pause and mute key"
+        dlg = QDialog(self); dlg.setWindowTitle(title); dlg.setStyleSheet(self.styleSheet()); dlg.setMinimumWidth(320)
+        v = QVBoxLayout(dlg); msg = QLabel("Press the key to hold while you speak." if which == "ptt_key" else "Press the key to tap: twice to pause, three times to mute."); msg.setWordWrap(True); v.addWidget(msg)
+        b = QPushButton("Cancel"); b.clicked.connect(dlg.reject); b.setFocusPolicy(Qt.FocusPolicy.NoFocus); v.addWidget(b)
+        side = {0x10: ((0xA0, "Left Shift"), (0xA1, "Right Shift")), 0x11: ((0xA2, "Left Ctrl"), (0xA3, "Right Ctrl")), 0x12: ((0xA4, "Left Alt"), (0xA5, "Right Alt"))}
+        def key(e):
+            vk = int(e.nativeVirtualKey()); name = QKeySequence(e.key()).toString() or hex(vk)
+            if vk in side:
+                for svk, sname in side[vk]:
+                    if ctypes.windll.user32.GetAsyncKeyState(svk) & 0x8000: vk, name = svk, sname
+            why = ctrltap.refused(vk)
+            if why:
+                msg.setText(f"Not {name}: {why}, so using it would get in the way. Press another key."); return
+            ff_save({which: f"vk:{vk:02X}", which + "_name": name}); dlg.accept()
+        dlg.keyPressEvent = key
+        dlg.exec(); self._keys_load(ff_load())
+
+    def _form(self):
+        return {"mode": "ptt" if self.g_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.g_model.checkedId())][1],
+                "ai": self.c_ai.isChecked(), "speak": self.c_speak.isChecked(), "dark": self.c_dark.isChecked(),
+                "rest": "taskbar" if self.c_rest.isChecked() else "float", "brain_url": self.e_url.text().strip(), "brain_model": self.e_model.text().strip()}
+
     def _save(self):
-        changes = {"mode": "ptt" if self.g_mode.checkedId() == 1 else "wake", "model": FF_MODELS[max(0, self.g_model.checkedId())][1],
-                   "ai": self.c_ai.isChecked(), "speak": self.c_speak.isChecked(),
-                   "bubble": "dark" if self.c_dark.isChecked() else ("clear" if str(ff_load().get("bubble", "clear")).lower() == "dark" else ff_load().get("bubble", "clear")), "rest": "taskbar" if self.c_rest.isChecked() else "float",
-                   "brain_url": self.e_url.text().strip(), "brain_model": self.e_model.text().strip()}
-        key = self.e_key.text().strip(); before = ff_load()
+        # Only what was changed on this page since it was shown. Writing every control back put an out-of-date value over one
+        # changed meanwhile by voice or the right-click menu: the listening mode or AI mode, without anyone choosing it (2026-12-20).
+        form = self._form(); shown = getattr(self, "_shown", None) or {}; before = ff_load()
+        changes = {k: v for k, v in form.items() if k != "dark" and v != shown.get(k)}
+        if form["dark"] != shown.get("dark"):
+            changes["bubble"] = "dark" if form["dark"] else ("clear" if str(before.get("bubble", "clear")).lower() == "dark" else before.get("bubble", "clear"))
+        self._shown = form
+        key = self.e_key.text().strip()
         if key:
             # Any provider's key: who it belongs to is read from how it starts. Never kept or shown in the clear.
             kind = next((k for k in KEY_KINDS if key.startswith(k[0])), None); self.e_key.setText("")
             if kind and kind[1] == "Claude": changes.update({"claude_key": protect(key), "brain_url": "", "brain_model": "", "brain_name": ""}); self.e_url.setText(""); self.e_model.setText("")
             else:
                 changes["brain_key"] = protect(key); changes["brain_name"] = kind[1] if kind else "your provider"
-                if kind and not changes["brain_url"]: changes["brain_url"] = kind[2]; self.e_url.setText(kind[2])
-        if key or changes["brain_url"] != before.get("brain_url", "") or changes["brain_model"] != before.get("brain_model", "") or changes["ai"] != bool(before.get("ai", True)): changes["key_ok"] = None     # Bubbl checks it and says so
-        ff_save(changes); self._conn_note(ff_load())
+                if kind and not changes.get("brain_url", before.get("brain_url", "")): changes["brain_url"] = kind[2]; self.e_url.setText(kind[2])
+        if key or any(k in changes and changes[k] != (bool(before.get(k, True)) if k == "ai" else before.get(k, "")) for k in ("brain_url", "brain_model", "ai")): changes["key_ok"] = None     # Bubbl checks it and says so
+        if changes: ff_save(changes)
+        self._conn_note(ff_load())
+        if "mode" in changes: self._keys_load(ff_load())        # push to talk takes its key out of pause and mute: say so
 
     def open(self, page="settings", section=None):
         self._guard_wheels(); self._load(); self._page({"faq": 1, "welcome": 2}.get(page, 0))

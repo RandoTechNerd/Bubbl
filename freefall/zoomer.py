@@ -101,9 +101,9 @@ def bubble_hide():
     return _send({"cmd": "bubble", "hide": True})
 
 
-def panel(page="settings"):
-    """Open Bubbl's bubble menu on "settings" or "faq"."""
-    return _send({"cmd": "panel", "page": page})
+def panel(page="settings", section=None):
+    """Open Bubbl's bubble menu on "settings" or "faq", scrolled to a section of Settings ("ai", "pictures") if given."""
+    return _send({"cmd": "panel", "page": page, **({"section": section} if section else {})})
 
 
 def panel_close():

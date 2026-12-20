@@ -499,8 +499,20 @@ class RoutesMixin:
                 hands.press("escape")                          # nothing with a close button: Escape is what a person would try
                 zoomer.bubble("", "happy", ttl=15)
             return
+        if ff.OUR_WAKEMODE.match(plain) or ff.OUR_PTTMODE.match(plain):
+            ptt = bool(ff.OUR_PTTMODE.match(plain)); key = ff.ptt_key(ff.load_settings())[1]
+            print(f"\n> {command}   (listening: {'push to talk' if ptt else 'wake phrase'})")
+            ff.save_settings({"mode": "ptt" if ptt else "wake"})       # the listening loop switches over within a second
+            self.say(f"Push to talk: hold {key} while you speak." if ptt else "Wake phrase: say Hey Bubbl, then what you want.", "happy")
+            return
         if ff.OUR_BASIC.match(plain) or ff.OUR_AI.match(plain):
             on = bool(ff.OUR_AI.match(plain))
+            cfg = ff.load_settings()
+            if on and not (cfg.get("brain_url") or cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")):
+                print(f"\n> {command}   (AI mode needs a key: opening Settings)")      # never into a mode that can't work
+                self.say("AI mode needs a key, I'll open Settings.", "heard")
+                zoomer.panel("settings", section="ai")
+                return
             print(f"\n> {command}   ({'AI on' if on else 'basic mode'})")
             ff.save_settings({"ai": on, "key_ok": None})
             ok, note = ff.announce_brain()                          # flashes the colour of what is now in charge
@@ -508,6 +520,9 @@ class RoutesMixin:
                 self.say("Basic mode. No AI, nothing sent anywhere. Say AI mode to switch back.", "heard")
             elif ok:
                 self.say(f"AI mode, using {note}.", "happy")
+                last = getattr(self, "needs_ai", None); self.needs_ai = None
+                if last and time.monotonic() - last[1] < 180 and self.confirm("Want me to try that again"):
+                    print(f"   (again, now with AI: {last[0]})"); self.run(last[0])        # what just got "that one needs AI"
             else:
                 self.say("AI mode is on, but no model is connected. Add a key in my settings." if note == "no key" else f"AI mode is on, but it is not connected: {note}.", "sad")
             return

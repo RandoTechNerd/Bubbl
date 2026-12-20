@@ -594,7 +594,8 @@ class ModelMixin:
                         if len(seen) >= 8: break
                     self.say(f"I couldn't find {cm.group(1)}." + (f" I see: {', '.join(seen)}." if seen else ""), "heard")
                 else:
-                    self.say("That one needs AI, and I'm in basic mode. Say AI mode to switch.", "heard")
+                    self.say("That one needs AI, and I'm in basic mode. Say \"AI mode\" or right-click the bubble.", "heard")
+                    self.needs_ai = (command, time.monotonic())           # "AI mode" next offers to try it again
             return
         import shutil
         if not ff.other_brain(args=self.args) and not turbo.lane() and not (ff.load_settings().get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")) and not shutil.which("claude"):

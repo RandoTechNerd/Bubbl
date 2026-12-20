@@ -31,6 +31,13 @@ from mag.panels import HelpPopup, PicturePanel, VideoPanel, AnswerWindow, Answer
 from mag.shelves import StickyBoard, TIMER_SIZES, TimerBoard, ClipShelf
 from mag.overlays import WaterOverlay, GazeMark, Annotations, Spotlight
 from mag.settings import SettingsWindow
+from mag import ctrltap
+from PyQt6.QtCore import QObject, pyqtSignal
+
+
+class _TapBridge(QObject):
+    """Carries a Ctrl double or triple tap from the keyboard-hook thread to the bubble, on the Qt thread."""
+    fired = pyqtSignal(str)
 
 
 class Magnifier(QWidget):
@@ -48,6 +55,11 @@ class Magnifier(QWidget):
             self.picture = PicturePanel(self); self.answer_window = AnswerWindow(self); self.video = VideoPanel(self); self.help = HelpPopup(self)                                                          # Make a picture (Gemini), by voice or typed
             self.answer = AnswerCard(self); self.gaze_target = GazeMark("target"); self.gaze_dot = GazeMark("dot")     # quick answers, and the eye-tracking marks
             self.timers = TimerBoard(self)                                                      # kitchen timers, shown big
+            # Ctrl twice = pause, three times = mute (2026-12-20). Watched only, never blocked; which key is in Settings.
+            self._taps_hook = None; self._taps_side = None
+            self._tap_bridge = _TapBridge(); self._tap_bridge.fired.connect(self._ctrl_tap)
+            self._taps_timer = QTimer(self); self._taps_timer.timeout.connect(self._taps_check); self._taps_timer.start(2000)
+            QTimer.singleShot(1500, self._taps_check)
             self._tray_frames = None; self._tray_i = -1; self.tray_timer = QTimer(self); self.tray_timer.timeout.connect(self._tray_tick); self.tray_timer.start(170)
             self._ai_bud = None; self._ai_glass = False; self._ai_size = 0.0; self._ai_zc = 1.1; self._ai_cur = (15.0, 15.0); self._ai_last = 0.0; self._ai_frames = 0; self._ai_t0 = 0.0
             
@@ -149,6 +161,25 @@ class Magnifier(QWidget):
         # If we left LIVE mode, make sure the native live window is hidden.
         if self.capture_mode != CAP_LIVE: self.live.hide()
 
+    def _taps_check(self):
+        """Every 2 s: which keys to watch, from Settings, and the hook moved over at once if that changed (no restart)."""
+        try:
+            cfg = ff_load(); keys, _ = ctrltap.watched(cfg)
+            if not getattr(self, "_taps_told", False):          # once, at start: another app that also reacts to Ctrl twice
+                self._taps_told = True
+                note = ctrltap.conflict_note(cfg, ctrltap.conflicts())
+                if note: log_msg("Ctrl taps: " + note); QTimer.singleShot(6000, lambda: self.home.set(note, "heard", 12.0))
+            if keys == self._taps_side: return
+            if self._taps_hook: self._taps_hook.stop(); self._taps_hook = None
+            self._taps_side = keys
+            if keys:
+                self._taps_hook = ctrltap.Hook(keys, self._tap_bridge.fired.emit); self._taps_hook.start()
+            log_msg(f"Ctrl taps: watching {', '.join(hex(k) for k in keys) or 'nothing'}")
+        except Exception as e: log_msg(f"Ctrl taps error: {e}")
+    def _ctrl_tap(self, act):
+        log_msg(f"Ctrl taps: {act}")
+        try: self.home.click_do(act)               # the same instant path as the bubble's clicks
+        except Exception as e: log_msg(f"Ctrl taps error: {e}")
     def _tray_tick(self):
         # While Bubbl is running the tray icon is its bubble. Resting in the taskbar, it wobbles there.
         if not self.home.alive:

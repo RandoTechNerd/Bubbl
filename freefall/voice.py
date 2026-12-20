@@ -248,6 +248,61 @@ class Whisper:
         return " ".join(seg.text.strip() for seg in segments).strip()
 
 
+class HoldGate:
+    """Push to talk, read from which keys are down: talking once the key has been held 0.3 s by itself. Any other key, a mouse
+    button or the wheel during the hold (Ctrl+C, Ctrl+click, Ctrl+scroll) stops it for that hold, and what was heard is dropped
+    (cancelled). Quick taps never reach 0.3 s, so they stay pause and mute. No Windows in here: the tests feed it."""
+    HOLD = 0.30
+    FAMILY = {0xA2: 0x11, 0xA3: 0x11, 0xA0: 0x10, 0xA1: 0x10, 0xA4: 0x12, 0xA5: 0x12}     # Left/Right Ctrl also show as Ctrl
+
+    def __init__(self, vks):
+        self.vks = tuple(vks); self.ignore = set(self.vks) | {self.FAMILY[v] for v in self.vks if v in self.FAMILY}
+        self.start = None; self.spoiled = False; self.talking = False; self.cancelled = False
+
+    def update(self, now, down, wheel_at=0.0):
+        if not any(v in down for v in self.vks):
+            self.start = None; self.spoiled = False; self.talking = False
+            return False
+        if self.start is None:
+            self.start = now; self.spoiled = False
+        if (set(down) - self.ignore) or (wheel_at and wheel_at >= self.start):
+            if self.talking:
+                self.cancelled = True
+            self.spoiled = True; self.talking = False
+        if self.spoiled:
+            return False
+        if now - self.start >= self.HOLD:
+            self.talking = True
+        return self.talking
+
+
+class WheelWatch:
+    """When the mouse wheel last turned, from a watch-only mouse hook on its own thread (push to talk only, so Ctrl+scroll is
+    not taken for talking). The hook passes every event on unchanged and does nothing else."""
+    def __init__(self):
+        self.at = 0.0; self._proc = None
+
+    def start(self):
+        threading.Thread(target=self._run, name="ptt-wheel", daemon=True).start()
+
+    def _run(self):
+        from ctypes import wintypes
+        u = ctypes.windll.user32; LRESULT = ctypes.c_ssize_t
+        HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+        u.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]; u.CallNextHookEx.restype = LRESULT
+        u.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]; u.SetWindowsHookExW.restype = wintypes.HHOOK
+        def proc(code, wparam, lparam):
+            if code == 0 and wparam in (0x020A, 0x020E):
+                self.at = time.monotonic()
+            return u.CallNextHookEx(None, code, wparam, lparam)
+        self._proc = HOOKPROC(proc)
+        if not u.SetWindowsHookExW(14, self._proc, None, 0):        # WH_MOUSE_LL
+            return
+        msg = wintypes.MSG()
+        while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            u.TranslateMessage(ctypes.byref(msg)); u.DispatchMessageW(ctypes.byref(msg))
+
+
 class Listener(threading.Thread):
     """Background thread. Cuts the mic stream into utterances and transcribes them.
 
@@ -259,6 +314,7 @@ class Listener(threading.Thread):
         super().__init__(daemon=True)
         self.whisper = whisper
         self.ptt_vk = ptt_vk          # hold this key to talk; None = always listening
+        self._keyed = False; self.ptt_spot = None     # push to talk: was the key held for this stretch of speech; the wake-phrase reminder
         self.patience = patience      # seconds of quiet that count as "finished talking"
         self.on_voice = None          # called with True when sound starts, "voice" once it has gone on long enough to be speech, False when it stops
         self.on_level = None          # called with the loudness, 0..1, several times a second while sound is coming in
@@ -292,7 +348,17 @@ class Listener(threading.Thread):
         self._frames.put(indata[:, 0].copy())
 
     def _held(self):
-        return bool(ctypes.windll.user32.GetAsyncKeyState(self.ptt_vk) & 0x8000)
+        """Push to talk: the key held on its own for 0.3 s (2026-12-20: Left Ctrl both talks when held and pauses when tapped)."""
+        vks = tuple(self.ptt_vk) if isinstance(self.ptt_vk, (tuple, list)) else (self.ptt_vk,)
+        if getattr(self, "_gate", None) is None or self._gate.vks != vks:
+            self._gate = HoldGate(vks)
+        u = ctypes.windll.user32
+        if not any(u.GetAsyncKeyState(v) & 0x8000 for v in vks):
+            return self._gate.update(time.monotonic(), set())
+        if getattr(self, "_wheel", None) is None:
+            self._wheel = WheelWatch(); self._wheel.start()          # Ctrl+scroll: the wheel can't be read any other way
+        down = {v for v in range(1, 255) if u.GetAsyncKeyState(v) & 0x8001}
+        return self._gate.update(time.monotonic(), down, self._wheel.at)
 
     def run(self):
         while True:
@@ -348,8 +414,21 @@ class Listener(threading.Thread):
                 if self.muted.is_set():
                     pre, buf, voiced, quiet, talking = [], [], 0, 0, False
                     continue
-                if self.ptt_vk is not None:
-                    loud, end_after = self._held(), 1
+                # Push to talk: what is said with the key held is a request. Said without it, it is only checked for the wake
+                # phrase (on this PC, never shown, kept or acted on), so "Hey Bubbl" can get a reminder to hold the key (2026-12-20).
+                held = self._held() if self.ptt_vk is not None else False
+                if getattr(self, "_gate", None) is not None and self._gate.cancelled:
+                    self._gate.cancelled = False         # another key came in during the hold (Ctrl+C): what was heard is dropped, unheard
+                    if talking:
+                        pre, buf, voiced, quiet, talking = [], [], 0, 0, False; self.talking = False; known = None; spec = None
+                        print("   (push to talk: another key was pressed, so that was dropped)")
+                    continue
+                if not talking: self._keyed = held
+                elif held: self._keyed = True
+                keyedm = self.ptt_vk is not None and self._keyed
+                spot = self.ptt_vk is not None and not self._keyed and getattr(self, "ptt_spot", None) is not None
+                if self.ptt_vk is not None and not spot:
+                    loud, end_after = held, 1
                 else:
                     thr = start_level(floor, getattr(self, "sensitivity", "normal")); self.thr = thr
                     loud, end_after = rms > (thr * 0.65 if talking else thr), max(10, int(self.patience / 0.03))  # a pause this long ends an utterance
@@ -359,16 +438,16 @@ class Listener(threading.Thread):
                         floor = floor * 0.97 + rms * 0.03; self.floor = floor
                 if not talking:
                     pre = (pre + [frame])[-20:]          # 0.6 s from before the start counts: a soft "Hey" before the gate opened (2026-12-18)
-                    voiced = voiced + 1 if (loud or (self.ptt_vk is None and rms > thr * 0.8)) else 0     # a voice just under the gate still starts, after three frames in a row
-                    if voiced >= (1 if self.ptt_vk is not None else 3):
+                    voiced = voiced + 1 if (loud or (not keyedm and rms > thr * 0.8)) else 0     # a voice just under the gate still starts, after three frames in a row
+                    if voiced >= (1 if keyedm else 3):
                         talking, buf, quiet = True, list(pre), 0
                         self.talking = True; began = time.monotonic() - 0.09; spoke = began; self.last_preview = ""
-                        if self.on_voice: self.on_voice(True)
+                        if self.on_voice and not spot: self.on_voice(True)
                     continue
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
                 if loud: spoke = time.monotonic(); checked = 0
-                if (self.ptt_vk is None and self.complete is not None and quiet in (12, 20) and quiet < end_after and checked < (1 if quiet == 12 else 2)
+                if (self.ptt_vk is None and not spot and self.complete is not None and quiet in (12, 20) and quiet < end_after and checked < (1 if quiet == 12 else 2)
                         and hasattr(self.whisper, "quick") and len(buf) >= 20):
                     checked += 1                                         # at the first short pause, and once more a quarter second on: a quick listen to everything said so far
                     try:
@@ -386,11 +465,11 @@ class Listener(threading.Thread):
                             real_quiet = quiet; quiet = end_after; self.early += 1; known = guess      # a whole, known request: no need to wait out the pause
                     except Exception:
                         pass
-                if len(buf) % 2 == 0 and self.on_level:
+                if len(buf) % 2 == 0 and self.on_level and not spot:
                     self.on_level(min(1.0, (rms / 0.09) ** 0.6))
-                if len(buf) == 22 and quiet < 4 and self.on_voice:      # about a third of a second of it, still going: a voice, not a cough or a door
+                if len(buf) == 22 and quiet < 4 and self.on_voice and not spot:      # about a third of a second of it, still going: a voice, not a cough or a door
                     self.on_voice("voice")
-                if self.on_partial and len(buf) >= 17 and len(buf) % 6 == 0 and quiet < 6 and not self._previewing and hasattr(self.whisper, "quick"):
+                if self.on_partial and not spot and len(buf) >= 17 and len(buf) % 6 == 0 and quiet < 6 and not self._previewing and hasattr(self.whisper, "quick"):
                     # Show the words as they come: the first guess a fifth of a second in, then again as fast as the recogniser
                     # can turn them round (it is asked every 0.18 s and skipped while still busy), on its own thread.
                     self._previewing = True
@@ -411,6 +490,14 @@ class Listener(threading.Thread):
                     talking, voiced, pre = False, 0, []
                     keep = len(buf) - max(0, (real_quiet if known else quiet) - 9)          # drop the silence that ended it (all but a quarter second; ended early, only the pause it really had): quicker, and
                     audio = np.concatenate(buf[:keep]) if keep >= 12 else None   # silence is where the recogniser makes words up
+                    if spot:                                     # push to talk, no key held: only "was that the wake phrase?", then forgotten
+                        self.talking = False; known = None; spec = None
+                        try:
+                            said = self.whisper.quick(audio) if (audio is not None and hasattr(self.whisper, "quick")) else ""
+                            if said: self.ptt_spot(said)
+                        except Exception:
+                            pass
+                        continue
                     # A request already understood from the quick listen is taken as heard: the full listen would only say it again, half a second later.
                     ended = time.monotonic(); self.talking = False
                     if self.on_voice: self.on_voice(False)          # the bubble says "heard you" now, before the words are worked out

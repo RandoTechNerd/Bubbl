@@ -1,0 +1,10 @@
+# 'Are you in AI mode?' is answered on this PC, never sent to a model (2026-12-20)
+are you in AI modes? => built in: ai-mode
+are you in AI mode => built in: ai-mode
+which mode are you in => built in: ai-mode
+is AI on => built in: ai-mode
+are you using AI => built in: ai-mode
+what brain are you using => built in: ai-mode
+are you in basic mode => built in: ai-mode
+Hey Bubbl, what mode are you in? => built in: ai-mode
+what is AI mode => !built in: ai-mode
