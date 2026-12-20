@@ -28,7 +28,7 @@ ORD = {"first": 1, "1st": 1, "one": 1, "second": 2, "2nd": 2, "two": 2, "third":
 _ORDS = "|".join(sorted((re.escape(k) for k in ORD), key=len, reverse=True))
 
 _ALL = (r"(?:(?:all|everything)(?: (?:of )?(?:this|that|it|the text|my (?:text|note|notes|writing|words)))?(?: (?:text|note|notes|words|writing))?"
-        r"|the whole (?:thing|note|document|page|text)|(?:the|this|my) (?:text|note|notes|words|writing|document)|what i (?:just )?(?:wrote|said|typed|dictated))")
+        r"|the (?:whole|entire) (?:thing|note|document|page|text|paragraph)|all (?:of )?the text|(?:the|this|my) (?:text|note|notes|words|writing|document)|what i (?:just )?(?:wrote|said|typed|dictated))")
 _PARA = r"(?:the )?(?:(?P<ord>" + _ORDS + r") paragraph|paragraph (?:number )?(?P<num>\d+|one|two|three|four|five|six|seven|eight|nine|ten))"
 _PAGE = r"(?:(?:this|the|that) (?:page|document|doc|article|email|e-mail|message|text|note|thread|chat|conversation|file|pdf|website|site|post)|this|that|it)"
 _VERB = r"(?P<verb>cut|copy|grab|take|clip|move|transfer|send|put|summari[sz]e|sum up|give me a summary of|make a summary of|write a summary of|summary of)"
@@ -38,7 +38,7 @@ HEAD = re.compile(r"^(?:select (?:all|everything)(?: of (?:it|this))?[, ]+(?:and
 TAIL = re.compile(r"(?:[, ]+(?:and )?(?:then )?(?:paste|put|drop|stick|move|place|send|e-?mail|add|type)(?: it| that| them| this| the summary| the text| all| that paragraph| it all)?)?"
                   r" (?:into|in|to|onto|over to|in to|from) (?:an? |the |my )?(?P<new>new |blank |fresh )?(?P<target>[a-z0-9][a-z0-9 .'&+-]*?)"
                   r"(?: app| window| doc| document| file| message| draft| chat| box| tab| note)?$", re.I)
-PASTE_INTO = re.compile(r"^(?:paste|put|drop)(?: it| that| this| them| what i copied| the clipboard)? (?:in|into|in to|to) (?:an? |the |my )?(?P<new>new |blank |fresh )?"
+PASTE_INTO = re.compile(r"^(?:paste|put|drop)(?: it| that| this| them| what i copied| the clipboard| text| the text| the following(?: text)?| all(?: of)? (?:it|the text)| everything| the copied text)? (?:in|into|in to|to) (?:an? |the |my )?(?P<new>new |blank |fresh )?"
                         r"(?P<target>[a-z0-9][a-z0-9 .'&+-]*?)(?: app| window| doc| document| file| message| draft| chat| box| tab| note)?$", re.I)
 MAILWORDS = re.compile(r"^(?:gmail|g-mail|g mail|e-?mail|mail|email in gmail|gmail message)$", re.I)
 NOT_APPS = re.compile(r"^(?:my clips|clips|the clipboard|clipboard|my clip shelf|the left|the right|the middle|the corner|the top|the bottom|the screen|"
@@ -213,8 +213,16 @@ def parse(plain):
     return None
 
 
+# Where the words come from, said as the window in front: "take all the text in the text editor and paste it into a new
+# Notepad", "copy everything here into Notepad". They always come from the window in front, so this part is dropped (2026-12-20).
+_FROM_HERE = re.compile(r"(?<=\S)\s+(?:(?:in|from|on|inside|out of) (?:the |this |that |my )?(?:text ?editor|editor|text ?box|box|text ?field|field|"
+                        r"text ?area|window|app|page|screen)|here|over here|on (?:the )?screen)(?=\s|,|$)", re.I)
+
+
 def _parse_one(plain):
     p = _tidy_ask(re.sub(r"[.!?]+$", "", plain.strip()).strip())
+    if re.match(_VERB + r"\b", p, re.I):
+        p = _FROM_HERE.sub("", p, count=1)
     m = _SPAN.match(p)
     if m:
         n = m.group("n"); n = (int(re.sub(r"\D", "", n)) if n and n[0].isdigit() else _NTH.get((n or "").lower())) if n else None

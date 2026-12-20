@@ -22,6 +22,10 @@ import videos
 import freefall as ff
 
 
+# Where to type, said as "here" rather than an app's name: the window in front.
+_MEANS_HERE = re.compile(r"^(?:(?:this|that|the|my|current|open|same)\s+)*(?:here|it|this|that|current|window|app|application|one|screen|page|"
+                         r"(?:text\s*)?(?:box|field|area|editor)|editor|document)(?:\s+(?:window|app|here|box|field))?(?:\s+(?:colon|comment))?$", re.I)     # "colon", often heard as "comment"
+
 class WindowsMixin:
     """Steerer: windows, apps, sites and folders. Opening, moving, closing and finding things to work in."""
 
@@ -584,6 +588,8 @@ class WindowsMixin:
             if split and split[1] and self.go_to(split[0], loose=True):      # "type into Claude update the readme": the app, then words to start with
                 self.start_dictation(self.forced, split[1])
                 return None
+            if target and _MEANS_HERE.match(target):
+                target = ""                          # "into this window", "into the current window", "into the text box": the window in front (2026-12-20)
             if target:
                 hwnd = screen.match_window(target) or screen.guess_window(target)
                 if hwnd is None:

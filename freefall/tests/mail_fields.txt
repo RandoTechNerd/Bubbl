@@ -31,7 +31,7 @@
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] read me the email => (email: read it back)
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] send it => (send the email: asks first
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] go ahead and send it => (send the email: asks first
-[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] attach notes dot txt => (email: attach notes dot txt)
+[Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] attach notes dot txt => (email: attach notes.txt)
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] discard the draft => (email: discard the draft
 # not email field commands
 [Inbox (1,628) - randotechnerd@gmail.com - Gmail - Google Chrome] write a paragraph about cats => !(email body

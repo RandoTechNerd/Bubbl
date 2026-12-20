@@ -42,7 +42,7 @@ _SOUNDALIKE = (r"(?:global|google|gobble|goble|hubble)(?=[\s,.!?]+(?:run|connect
 _SLURRED = (r"(?:" + _ONEWORD + r"|" + _SOUNDALIKE + r"|(?:a|ah|eh|uh|he)[\s,]+" + _BUBBL + r"(?=\s*,|[\s.!?]*$|[\s.!?]+(?:who|what|when|where|how|why|which|is|are|can|could|would|please|open|close|click|show|run|connect|disconnect|pair|"
             r"turn|look|use|make|take|paste|copy|clip|tag|stop|start|keep|label|follow|calibrate|search|type|go|put|move|draw|find|read|scroll|set|switch|"
             r"generate|create|remind|cancel|pause|resume|add|give|tell|play|define|calculate|minimize|maximize|write|save|send|reply|summarize|zoom)\b))")
-WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi|ok|okay|o\.?k\.?)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
+WAKE = re.compile(r"^\W*(?:(?:(?:hey|hay|hi|ok|okay|o\.?k\.?)[\s,]*)+" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF + r")\b[\s,.!?:]*", re.I)
 # The name on its own ("Bubbl, dim my screen"). Only counts once the full phrase has been said in this run, so a room
 # that happens to mention a bubble cannot start it.
 NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)
@@ -67,7 +67,7 @@ def set_name(name, heard=()):
     name = (name or "").strip()
     CUSTOM["name"], CUSTOM["heard"] = (name if name.lower() not in ("bubbl", "bubble") else ""), list(heard or [])
     own = _alts(CUSTOM["name"], CUSTOM["heard"]) if CUSTOM["name"] else ""
-    WAKE = re.compile(r"^\W*(?:(?:hey|hay|hi|ok|okay|o\.?k\.?)[\s,]*" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
+    WAKE = re.compile(r"^\W*(?:(?:(?:hey|hay|hi|ok|okay|o\.?k\.?)[\s,]*)+" + _BUBBL + r"|" + _SLURRED + r"|(?:ok|okay|o\.?k\.?|hey|hay|hi)[\s,]*" + _FF
                       + (r"|(?:ok|okay|o\.?k\.?|hey|hay|hi|yo)[\s,]*(?:" + own + r")" if own else "") + r")\b[\s,.!?:]*", re.I)
     NAME = re.compile(r"^\W*(?:" + _BUBBL + "|" + _FF + ("|" + own if own else "") +
                       r")\b(?!\W*(?:settings?|faq|menu|help|setup|chart|wrap|tea|gum|bath)\b)[\s,.!?:]*", re.I)

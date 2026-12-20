@@ -27,3 +27,21 @@ send an email => !into a new Gmail message
 [Untitled - Notepad] take a screenshot => !(cut
 [Untitled - Notepad] paste it here => (paste the clipboard into '
 [Untitled - Notepad] summarize => (summarize this in
+
+# 2026-12-20, filming the Bubbl Short in basic mode: the words come from the window in front, and the ways "paste" is said.
+[Bubbl Demo] take all the text in the text editor and paste it into a new notepad => new notepad
+[Bubbl Demo] copy all the text and paste it into a new notepad => notepad
+[Bubbl Demo] copy everything here into a new notepad => notepad
+[Bubbl Demo] copy all the text in the text editor to notepad => notepad
+[Bubbl Demo] grab everything in this window and paste it into notepad => notepad
+[Bubbl Demo] take all the text from the editor and put it in a new notepad => notepad
+[Bubbl Demo] open a new notepad and paste => new notepad
+[Bubbl Demo] cut the entire paragraph => cut
+[Bubbl Demo] copy the whole paragraph => copy
+[Untitled - Notepad] paste text into the new notepad => paste the clipboard
+[Untitled - Notepad] paste text into notepad => paste the clipboard
+[Untitled - Notepad] paste the following text => paste the clipboard
+[Untitled - Notepad] paste text => paste the clipboard
+[Bubbl Demo] open notepad and paste the following text => !model
+[Bubbl Demo] open a new notepad and paste the text => new notepad
+[Untitled - Notepad] paste all the text => paste the clipboard

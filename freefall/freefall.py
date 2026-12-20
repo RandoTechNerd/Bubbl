@@ -99,9 +99,12 @@ OUR_PIC_TO_BREP = re.compile(r"^(?:(?:can you|could you|please|now)\s+)*(?:use (
                              r"|(?:make|build) (?:a )?(?:3d )?model (?:of|from) (?:that|this|it|the (?:picture|image|photo))(?: in brep ?code)?)"
                              r"(?P<web> (?:on the web(?:site)?|on brep ?code\.com|in (?:the|my) browser|online))?$", re.I)
 _LEADIN = r"^(?:(?:ok|okay|great|alright|so|now|actually|yes|yeah|please|can you|could you|will you|would you|and|then)[,.!]?\s+)*"
-OUR_PASTE_HERE = re.compile(_LEADIN + r"paste(?: in)? (?:it|that|this|them|the (?:comment|text|paragraph|sentence|words|link|clip|clipboard)|what i (?:just )?copied)?(?: (?:here|in here|in|there))?$|" + _LEADIN + r"paste$", re.I)
+# What "paste" is said with, all meaning the clipboard: "paste it", "paste text", "paste the following text", "paste all the text" (2026-12-20).
+_PASTE_OBJ = (r"(?:it|that|this|them|text|everything|all(?: of)? (?:it|that|the text)|the (?:following )?(?:comment|text|paragraph|sentence|words|link|clip|clipboard)"
+              r"|the following|what i (?:just )?copied|the copied text)")
+OUR_PASTE_HERE = re.compile(_LEADIN + r"paste(?: in)? " + _PASTE_OBJ + r"?(?: (?:here|in here|in|there))?$|" + _LEADIN + r"paste$", re.I)
 OUR_NEW_NOTE = re.compile(_LEADIN + r"(?:do|open|make|start|get|create|give me)(?: like)? (?:a |an )?(?:entirely |brand |completely )?new (?P<app>notepad|note|text file|word document|document|doc|tab|window|browser tab|chrome tab)"
-                          r"(?: (?:in|on|of) (?P<in>notepad|chrome|the browser|word|edge))?(?:,? (?:and )?(?:then )?(?P<paste>paste (?:it|that|the comment|the text|what i copied)(?: in| there| into it)?))?(?: please)?$", re.I)
+                          r"(?: (?:in|on|of) (?P<in>notepad|chrome|the browser|word|edge))?(?:,? (?:and )?(?:then )?(?P<paste>paste " + _PASTE_OBJ + r"(?: in| there| into it)?))?(?: please)?$", re.I)
 OUR_SAVE_DESKTOP = re.compile(r"^(?:(?:can you|could you|please|now|and)\s+)*(?:save|put|copy|drop|export)(?: a copy of)? (?P<what>it|that|this|them|both|the picture|the image|the photo|the video|the clip|the model|the picture and (?:the )?video|the video and (?:the )?picture|both of them)"
                               r" (?:to|on|onto) (?:my |the )?desktop$", re.I)
 OUR_WHERE = re.compile(r"^(?:where am i|what(?:'s| is) (?:in front|on (?:my |the )?screen|open)(?: (?:right )?now)?|what am i looking at|what window is (?:this|open|in front))$", re.I)
@@ -863,7 +866,7 @@ DWELL = 0.6   # seconds the lens sits on a target before the click, so you can s
 AWAKE_DEFAULT = 5
 _NUMS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
          "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty five": 45, "fifty": 50, "sixty": 60, "half an": 30}
-OUR_AWAKE = re.compile(r"^(?:please )?(?:stay|keep|be) (?:awake|listening|on|open)(?: for (?P<n>\d{1,2}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty(?: five)?|fifty|sixty|half an) ?(?P<u>minutes?|mins?|hours?|hour))?(?: please)?$", re.I)
+OUR_AWAKE = re.compile(r"^(?:please )?(?:(?:stay|keep|be) (?:awake|listening|on|open)|wake(?: up)?|are you (?:awake|there|up|listening))(?: for (?P<n>\d{1,2}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty(?: five)?|fifty|sixty|half an) ?(?P<u>minutes?|mins?|hours?|hour))?(?: please)?$", re.I)
 OUR_SLEEP = re.compile(r"^(?:please )?(?:go to sleep|go back to sleep|sleep|time to sleep|you can (?:go to )?sleep|stop listening(?: for now)?|nap)(?: now| please)?$", re.I)
 
 
@@ -962,6 +965,9 @@ def brep_in_front():
         return False
 
 
+_DOT_EXT = re.compile(r"\b(\w[\w-]*) dot (bat|cmd|exe|ps1|py|txt|md|pdf|png|jpe?g|gif|docx?|xlsx?|pptx?|csv|json|html?|zip|stl|3mf|mp4|mp3|wav)\b", re.I)
+
+
 def tidy_heard(text):
     """What was heard without the bits the recogniser invents over the silence at the end, the ums in the middle,
     and the names it keeps mishearing."""
@@ -970,6 +976,7 @@ def tidy_heard(text):
     text = _CLOSED.sub("close", _GLUE.sub("", text))
     for rx, right in MISHEARD:
         text = rx.sub(right, text)
+    text = _DOT_EXT.sub(r"\1.\2", text)                   # "stage dot bat" -> "stage.bat" (2026-12-20)
     if re.search(r"\b[\w-]{3,}\.(?:com|org|net|io|dev|app|ai|co|me|us)\b", text):
         try:                    # "go to randotechner.com": put a misheard address right before anything, a model included, sees it (2026-12-17)
             text = re.sub(r"\b[\w-]{3,}\.(?:com|org|net|io|dev|app|ai|co|me|us)\b", lambda m: fix_host(m.group(0).lower()), text)
@@ -2145,6 +2152,8 @@ def main():
         if muted[0]:
             if wake_back(heard):
                 print(f"\n> {heard.strip()[:60]}   (back: {'unpause' if paused else 'unmute'})"); save_settings({"muted": False, "paused": False})
+                if not args.no_open and awake_minutes() > 0:
+                    open_until[0] = now + open_for()     # back by the wake phrase: awake, so the next request needs no wake phrase (2026-12-20)
             elif args.record:
                 log_note(f"{'paused' if paused else 'muted'}, left alone ({len(heard.split())} words)")      # never the words: it was not said to Bubbl
             continue                                 # paused or muted: everything else goes unheard

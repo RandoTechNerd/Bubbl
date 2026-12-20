@@ -147,6 +147,8 @@ class ModelMixin:
             return True, hwnd
         if ff.local_key(part) or everyday.whole(part) or self.showtime_is(part):
             return True, hwnd
+        if ff.OUR_PASTE_HERE.match(part):
+            return True, hwnd                                  # "open Notepad and paste the following text": Ctrl+V where the last step left us (2026-12-20)
         m = ff.OUR_OPEN.match(part)
         if m and m.group(1).lower() in ("open", "launch", "start", "run", "pull up", "bring up") and len(m.group(2).split()) <= 3:
             return True, (None if self.site_for(m.group(2)) else screen.match_window(m.group(2))) or hwnd       # an app to start, a site, or one already open: all done here

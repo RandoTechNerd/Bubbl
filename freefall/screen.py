@@ -543,9 +543,14 @@ def _read(hwnd, rich=False):
         _read_one(h, out, seen, rich)
     if not rich and sees_nothing(out):
         # Nothing to go on (a remote desktop, a drawn interface): read the picture, so "click Orders" still has something to click.
+        # The few real controls stay, first: a small window with a text box and a handful of buttons is still typed into
+        # (2026-12-20: the Bubbl Demo stage's text box was lost, "I can't see anywhere to type").
         try:
             import vision
-            return vision.elements(hwnd)
+            have = {e["name"].strip().lower() for e in out}
+            for e in vision.elements(hwnd):
+                if e["name"].strip().lower() not in have:
+                    e["id"] = len(out); out.append(e)
         except Exception:
             pass
     if rich and sum(1 for e in out if e["role"] != "button") < 25:
