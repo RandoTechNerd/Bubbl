@@ -50,6 +50,7 @@ Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what
 <p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
 <p><b style='color:#7DD3FC'>What can it do?</b><br>Say <b>what can you do</b>, or <a href='bubbl:help' style='color:#7DD3FC'>open the What I can do window</a>: every group, things to say, and the shortcut keys. <b>Try it</b> there gives a short tour.</p>
 <p><b style='color:#7DD3FC'>How can I support Bubbl?</b><br>It's free. You can <a href='https://buymeacoffee.com/randotechnerd' style='color:#7DD3FC'>buy RandoTechNerd a coffee</a>, and <a href='https://github.com/RandoTechNerd/Bubbl' style='color:#7DD3FC'>star the project on GitHub</a>, where ideas and fixes are welcome too.</p>
+<p><b style='color:#7DD3FC'>Easter egg</b><br>Ask Bubbl who the best YouTuber is. For a real answer, say <i>no really</i>, or ask who the most popular, most subscribed or highest paid YouTuber is.</p>
 """
 
 

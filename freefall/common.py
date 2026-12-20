@@ -710,6 +710,47 @@ def _calc(m, s, st):
     return {"say": f"{cap(said)} is {fmt(v)}."}
 
 
+# ---- a little joke the user asked for (2026-12-20): the best YouTuber, with a link to his channel (opened only if clicked)
+_YT = r"(?:youtuber|you tuber|youtube creator|youtube channel|creator on youtube|channel on youtube)"
+
+
+YT_JOKE = [0.0]             # when the joke was last told: a bare "no really" right after it asks for the real answer
+REALLY = re.compile(r"(?:no,? )?(?:really|seriously|for real|come on)(?:,? (?:though|now|bubbl|bubble))?[.!?]*", re.I)
+
+
+def _real_youtuber(st, query):
+    """The real answer, from the quick look-up (the same path any other question takes)."""
+    if hasattr(st, "quick_answer") and st.quick_answer(query, query):
+        return True
+    return {"say": "For the real answer, ask me who the most subscribed YouTuber is."}
+
+
+@rule("youtuber-really", r"(?:no,? really,?|seriously,?|for real,?|(?:okay |ok |but )?really,?) (?:though,? )?(?:who(?:'s| is|s) )?(?:the )?(?:best|greatest|top|favou?rite|number one|biggest|most popular) (?:tech )?"
+      + r"(?:youtuber|you tuber|youtube creator|youtube channel|creator on youtube|channel on youtube)[.!?]*|who really is (?:the )?best (?:youtuber|youtube channel)|who (?:earns|makes) the most(?: money)? (?:on|from) youtube",
+      useful=False)
+def _youtuber_really(m, s, st):
+    q = "highest paid YouTuber" if re.search(r"earns|makes", s) else "most subscribed YouTuber"
+    return _real_youtuber(st, q)
+
+
+@rule("youtuber-really-after", r"(?:no,? )?(?:really|seriously|for real|come on)(?:,? (?:though|now|bubbl|bubble))?[.!?]*", useful=False)
+def _youtuber_really_after(m, s, st):
+    import time as _t
+    if _t.time() - YT_JOKE[0] > 120:
+        return None                     # only right after the joke; otherwise "really" is not a request
+    YT_JOKE[0] = 0.0
+    return _real_youtuber(st, "most subscribed YouTuber")
+
+
+@rule("best-youtuber", r"(?:who(?:'s| is|s) |what(?:'s| is|s) )?(?:the |your )?(?:very )?(?:best|greatest|top|favou?rite|number one|coolest) (?:tech )?" + _YT
+      + r"(?: ever| right now| of all time| out there)?|who should i (?:subscribe to|watch)(?: on youtube)?", useful=False)
+def _best_youtuber(m, s, st):
+    import time as _t
+    YT_JOKE[0] = _t.time()
+    return {"say": "RandoTechNerd, obviously.", "card": ("The best YouTuber", "RandoTechNerd, obviously. Totally unbiased.", "youtube.com/@RandoTechNerd"),
+            "url": "https://www.youtube.com/@RandoTechNerd"}
+
+
 # ---- chance and games
 _METAL = r"(?:gold|golden|silver|copper)"
 
@@ -952,7 +993,7 @@ def show(st, intent, command, out, mood="heard"):
         print(f"   [{head}] {text}  [{source}]" if source else f"   [{head}] {text}")
     ttl = max(15.0, min(75.0, len(text) / 9.0 + 10.0))
     try:
-        zoomer.answer(head, text, source, "", "", ttl=ttl)
+        zoomer.answer(head, text, source, out.get("url", ""), "", ttl=ttl)     # a link, if the answer has one: opened only if clicked
     except Exception:
         pass
     spoken = out["say"]

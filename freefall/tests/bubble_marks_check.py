@@ -210,6 +210,20 @@ ff_save({"paused": False, "muted": False}); hb._flags_at = 0.0; hb.set("Listenin
 hb.set("", "heard", 40.0, heard="A bubble. What time is it?"); follow(1.0); wide_then = hb._w > hb.R * 2 + 20
 follow(8.5); small_after = hb._w <= hb.R * 2 + 6 and not hb._heard_on()
 check("a heard line on its own fades, and the bubble goes small: no empty wide card", wide_then and small_after, f"w={hb._w:.0f}")
+# words said, the reply goes to an answer card, the bubble rests: the words never pop up again on their own (2026-12-20,
+# "I see the text that I previously said pop up again")
+ff_save({"paused": False, "muted": False}); hb._flags_at = 0.0; hb.awake(0); hb.set("Listening", "happy", 6.0); follow(1.2)
+hb.set("", "voice", 15.0, heard="Hey Bubble, who is the best Youtuber?"); follow(0.3)
+hb.set("", "working", 30.0, heard="who is the best Youtuber"); follow(0.3)
+hb.set("Looking up who is the best Youtuber...", "working", 10.0); follow(0.3)
+hb.set("", "happy", 6.0)                                       # what Bubbl sends when the reply has gone to a card
+alone = 0; frames_ = 0; t0 = time.time()
+while time.time() - t0 < 3.0:
+    hb._tick(); app.processEvents(); time.sleep(0.03); frames_ += 1
+    if hb._heard_on() and not hb._text: alone += 1
+check("after the reply goes to a card, the words never show on their own again", alone == 0 and frames_ > 30 and hb._w <= hb.R * 2 + 6, f"{alone} of {frames_} frames showed them")
+hb.set("", "voice", 15.0, heard="flip a coin"); follow(0.2)
+check("and the next request's words still show", hb._heard_on())
 strip(rows[-2:-1], os.path.join(OUT, "paused_voice_strip.png")); strip(rows[-1:], os.path.join(OUT, "live_to_final_text.png"))
 print("strips:", os.path.join(OUT, "paused_voice_strip.png"), os.path.join(OUT, "live_to_final_text.png"))
 strip(rows, os.path.join(OUT, "pause_strip.png"))

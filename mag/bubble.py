@@ -247,7 +247,8 @@ class HomeBubble(QWidget):
         if media or getattr(self, "_read", None): text = ""     # while a picture or a read-along is in the bubble, replies are spoken, not printed over it
         if heard is not None:
             heard = " ".join(str(heard).split())
-            if heard != self._heard: self._heard = heard; self._heard_at = now
+            if heard != self._heard: self._heard = heard; self._heard_at = now; self._heard_replied = False      # a new request: its words show
+            elif state in ("voice", "hearing", "working", "thinking") and not text: self._heard_replied = False
             elif heard: self._heard_at = now
         elif not text and state in ("idle", "listening") and now - getattr(self, "_heard_final_at", 0.0) >= 0.5: self._heard = ""   # back at rest; the final words stay up 0.5 s at least
         if heard and state not in ("voice", "hearing"): self._heard_final_at = now if getattr(self, "_heard_live", False) else getattr(self, "_heard_final_at", 0.0)
@@ -255,6 +256,8 @@ class HomeBubble(QWidget):
         calm = not text and state in ("idle", "listening") and not self._heard_on()
         if not calm: self._idle_since = None
         elif self._idle_since is None: self._idle_since = now
+        if (text and text.strip().rstrip(".") not in self.SHORT_WORDS) or state in ("happy", "sad", "yield"):
+            self._heard_replied = True          # answered (in the bubble or in a card): those words never come back on their own (2026-12-20)
         self._text = text; self._state = state; self._until = (now + ttl) if ttl else 0.0
         if media: self._until = 0.0
         if text:
@@ -310,6 +313,7 @@ class HomeBubble(QWidget):
     def _heard_on(self):
         """Is the heard line showing? With a reply under it, while the reply shows; on its own, for a few seconds."""
         if not self._heard: return False
+        if getattr(self, "_heard_replied", False) and not self._text: return False      # the reply came: the words alone are done
         age = time.monotonic() - self._heard_at
         return age < 60.0 and (bool(self._text) or self._state in ("voice", "hearing", "thinking", "working") or age < 8.0)   # on its own (heard), 8 s: the same as it is painted, so no empty card is left
 

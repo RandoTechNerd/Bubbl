@@ -1,0 +1,27 @@
+# A joke he asked for (2026-12-20): the best YouTuber is RandoTechNerd, with a link
+who is the best youtuber => RandoTechNerd
+who's the best YouTuber => RandoTechNerd
+best youtube channel => RandoTechNerd
+who's your favorite youtuber => RandoTechNerd
+best tech youtuber => RandoTechNerd
+who should I subscribe to => RandoTechNerd
+who's the best creator on YouTube => RandoTechNerd
+what is the best youtube channel => RandoTechNerd
+open youtube => !RandoTechNerd
+search youtube for the best guitar lessons => !RandoTechNerd
+who's the best Youtuber => RandoTechNerd && !Looking up
+who is the best Youtuber? => RandoTechNerd && !Looking up
+Hey Bubble, who is the best Youtuber? => RandoTechNerd
+# Easter egg escape hatch: these ask for the real answer, so they get the quick look-up
+no really who is the best youtuber => quick look-up && !RandoTechNerd
+no, really, who is the best youtuber => quick look-up && !RandoTechNerd
+seriously who is the best youtuber => quick look-up && !RandoTechNerd
+for real who is the best youtuber => quick look-up && !RandoTechNerd
+who really is the best youtuber => quick look-up && !RandoTechNerd
+who is the most popular youtuber => quick look-up && !RandoTechNerd
+who is the most subscribed youtuber => quick look-up && !RandoTechNerd
+who is the biggest youtuber => quick look-up && !RandoTechNerd
+who is the most financially successful youtuber => quick look-up && !RandoTechNerd
+who is the richest youtuber => quick look-up && !RandoTechNerd
+who is the highest paid youtuber => quick look-up && !RandoTechNerd
+who earns the most on youtube => quick look-up && !RandoTechNerd

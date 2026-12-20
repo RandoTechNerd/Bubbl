@@ -667,7 +667,8 @@ def heard_as_request(heard):
     if not plain:
         return False
     try:
-        return bool(voice.COMMANDISH.match(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain))
+        return bool(voice.COMMANDISH.match(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain)
+                    or (time.time() - common.YT_JOKE[0] < 120 and common.REALLY.fullmatch(plain)))      # "no really", right after the YouTuber joke
     except Exception:
         return bool(voice.COMMANDISH.match(t))
 

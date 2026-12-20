@@ -521,3 +521,8 @@ for cannot easily patch it themselves.
 GPL-3.0. Bubbl is built with PyQt6, which is GPL-licensed. Its lens is built on [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer).
 
 Made by [RandoTechNerd](https://github.com/RandoTechNerd).
+
+## Easter egg
+
+Ask Bubbl who the best YouTuber is. If you want a real answer, say "no really", or ask who the most popular,
+most subscribed or highest paid YouTuber is.
