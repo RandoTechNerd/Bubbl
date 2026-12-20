@@ -7,3 +7,11 @@ dist/
 *.log
 OK_ZOOMER_LOG*.txt
 sessions/
+
+# never commit secrets or personal settings (settings live in %APPDATA%\Bubbl; these are guards)
+.env
+*.env
+*.env.txt
+settings.json
+*.pem
+*.key

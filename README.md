@@ -38,6 +38,9 @@ magnifying lens so you can see exactly what it is about to do, and clicks.
 
 **New in this version**
 
+- **Awake after its name.** Say "Hey Bubbl" once, then keep going without it for a few minutes; a ring on the bubble shows the time left.
+- **Hears normal speech**, with a microphone picker, a live level meter and a "Test my mic" button.
+- **Browser tabs, coin flips, and undo pause or mute by voice**, all without AI. Room audio stays on your PC for an hour, then it is deleted.
 - **Tutor mode.** "Show me how to export" lights up each step and does it for you. Add "don't click" and it only shows you.
 - **Windows.** "Drag this window to the left half", "move PowerPoint to the top right".
 - **Folders and files.** "Open the talks folder", "go into BREP and SDF", "open the budget spreadsheet".
@@ -187,6 +190,24 @@ Cards Bubbl puts up (drawings, diagrams, models, close-ups, answers) are frosted
 **My clips** matches the menu's look, can be dragged anywhere by its title (double-click the title to put it back), and has a keyboard mode: **Ctrl+Alt+V** opens it, arrows pick a clip, Enter pastes it where you were, and screen
 readers announce each clip.
 
+And the latest round, also in 0.4.1:
+
+| Say | What happens |
+|---|---|
+| "Hey Bubbl", then "scroll down", "stay awake for 20 minutes", "go to sleep" | **Awake and asleep.** After its name Bubbl stays awake for a few minutes (5 by default, 0 to 60 in the Microphone settings) and takes real requests without the name; chatter in the room is left alone and never sent anywhere. A thin ring round the bubble empties as the time runs out; asleep, it dims with a small z. Said its name and nothing else? "Still here, what do you need?" |
+| "unpause", "resume", "unmute", "turn the mic back on" | **Pause and mute you can undo by voice.** Paused still listens for "come back" (with or without the name). The bubble goes straight to the pause bars or the crossed-out microphone, breathes slowly, and shows a ring when it hears sound. Muted with "stop listening completely" really is off. |
+| Right-click > Microphone, "Test my mic" | **A microphone section**: pick the microphone (switches at once), a live level meter with a line where listening starts, Low, Normal or High sensitivity, and a test that shows what it heard. Listening now starts at your room's own noise level, so normal speech wakes it, not just a loud "HEY BUBBLE". |
+| "close the YouTube tab", "close tab 3", "go to the Gmail tab", "close the other tabs", "which tabs do I have" | **Browser tabs without AI**, read the way a screen reader reads Chrome and Edge. Two tabs with the same name are numbered on screen and it asks "Which one, 1 or 2?". Closing several always asks first. |
+| "click Rando Tech Nerd", "click A", "the second RandoTechNerd" | **Clicking names in basic mode**: spaces and capitals do not matter, a one-letter name works, and two controls with the same name are numbered and asked about. A name it cannot find gets "I couldn't find X. I see: ..." instead of "needs AI". |
+| "close this window" | **Closing safely**: Alt+F4 and Ctrl+W go only to the window that was in front when you said it, never to the desktop or taskbar and never if it took too long. A yes is for that one action on that one window. |
+| "flip a coin", "flip a gold coin", "use a copper coin" | **A real coin**: the bubble clouds over, the coin tosses inside it, lands, and the clouds part on "Heads" or "Tails". Silver, gold or copper. |
+| "Hey Bubbl, open the test pad" | **The Test Pad**, Bubbl's own practice window, opens by voice from source or the installed app. |
+
+Also: the bubble shows one clear state at a time (paused, muted, working, a reply, hearing you, awake or asleep) and
+never flickers between them; the words you are saying show in italics and settle upright; effects drop first when the PC
+is busy, so hearing, text and actions stay quick. Every module loads at start so no request waits on the disk, a request
+that stalls says where it is waiting, and the setup ends with a short card on what Bubbl keeps and sends.
+
 ## Bigger jobs
 
 Ask for something with several parts and Bubbl works through it in turns: look at the screen, act,
@@ -317,7 +338,11 @@ reach the bottom. A long look at the top moves it back up a little.
 
 ## Privacy
 
-- Your voice is transcribed on your PC. No audio is saved or sent anywhere.
+- Your voice is transcribed on your PC. What the microphone hears is kept on this PC for one hour (Bubbl's own folder),
+  then deleted; "Clear recent audio now" in Settings > Microphone empties it at once. It is never sent anywhere on its own.
+- In AI mode, only what you say to Bubbl (after its name, or while it is awake) goes to the AI provider you chose. Speech
+  in the room that was not said to Bubbl is never sent, unless you ask for it ("type what I said a minute ago"). Basic mode
+  sends nothing to AI.
 - Eye scrolling is off unless you turn it on. While it is on, camera frames are looked at on your PC and dropped: none are
   saved or sent anywhere, and the camera closes the moment you turn it off.
 - No screenshots are sent anywhere. Bubbl reads the names of the buttons in the active window
