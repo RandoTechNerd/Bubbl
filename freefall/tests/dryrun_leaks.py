@@ -7,6 +7,7 @@ Run: python tests\\dryrun_leaks.py            exit code 1 if anything leaked
 """
 import contextlib, io, os, re, sys, traceback, argparse, glob
 os.environ.setdefault("FREEFALL_PORT", "47839")
+if sys.platform != "win32": os.environ.setdefault("BUBBL_PLATFORM", "fake")      # the pretend computer (platforms/fake.py) off Windows
 os.environ.setdefault("GEMINI_API_KEY", "stub-not-a-real-key")       # so the picture paths are routed too (and must not call out)
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, ROOT); os.chdir(ROOT)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -24,7 +25,7 @@ def trap(name):
     return f
 
 
-hands._send = trap("keys or clicks"); hands._user32 = type("U", (), {"__getattr__": lambda s, n: trap(f"user32.{n}") if n in ("SetCursorPos", "mouse_event", "keybd_event") else getattr(__import__("ctypes").windll.user32, n)})()
+hands._send = trap("keys or clicks"); hands._set_cursor = trap("the pointer (set_cursor_pos)")       # every key, click and pointer move goes through these two
 freefall.brightness = trap("brightness")
 for n in ("set_radio", "set_default", "set_mic_mute", "set_volume", "set_mute"):
     if hasattr(sysctl, n): setattr(sysctl, n, trap(f"sysctl.{n}"))

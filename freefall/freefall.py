@@ -16,6 +16,7 @@ if __name__ == "__main__":      # run as a script: run the importable copy inste
 import argparse
 import json
 import os
+from platforms import P
 import re
 import subprocess
 import sys
@@ -66,7 +67,7 @@ from brainlink import (
     announce_brain, presence)
 
 # Written by the bubble menu (double-click the bubble). Shared with OK Zoomer.
-SETTINGS_FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json")
+SETTINGS_FILE = os.path.join(P.data_root(), "Bubbl", "settings.json")
 OUR_SETTINGS = re.compile(r"^(?:open |show |go to )?(?:the )?(?:free ?fall|bubbl|bubble) (?:settings|menu)$|^settings$", re.I)
 OUR_FAQ = re.compile(r"^(?:open |show )?(?:the )?(?:(?:free ?fall|bubbl|bubble) )?(?:faq|faqs|f a q|help)$|^what can (?:you|i) (?:do|say)$", re.I)
 # "Bubbl auto improve: that took too long" / "...: you should have clicked Save, not Save As" (2026-12-20). Everything after it is
@@ -880,20 +881,10 @@ YIELD_LINES = ["Do your thang.", "All yours, captain.", "You drive, I'll float."
 
 
 def unprotect(hexed):
-    """Read back a secret the bubble menu stored with Windows DPAPI (only this Windows account can)."""
-    import ctypes
-    from ctypes import wintypes
-
-    class BLOB(ctypes.Structure):
-        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    """Read back a secret the bubble menu stored (Windows DPAPI: only this Windows account can)."""
     try:
-        raw = bytes.fromhex(hexed)
-        src = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char))); out = BLOB()
-        if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
-            return ""
-        data = ctypes.string_at(out.pbData, out.cbData); ctypes.windll.kernel32.LocalFree(out.pbData)
-        return data.decode("utf-8")
-    except (ValueError, OSError):
+        return P.unprotect_secret(hexed)
+    except (ValueError, OSError, NotImplementedError):
         return ""
 
 

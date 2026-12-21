@@ -11,6 +11,7 @@ Environment variables work too: GROQ_API_KEY, CEREBRAS_API_KEY, GEMINI_API_KEY, 
 """
 import json
 import os
+from platforms import P
 import re
 import time
 
@@ -59,7 +60,7 @@ def _unprotect(v):
 
 
 def settings():
-    path = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json")
+    path = os.path.join(P.data_root(), "Bubbl", "settings.json")
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -168,18 +169,8 @@ def suits_screen(command):
 
 
 def protect(text):
-    """Store a secret the way the bubble menu does: Windows DPAPI, readable only by this Windows account. Hex, or ''."""
-    import ctypes
-    from ctypes import wintypes
-
-    class BLOB(ctypes.Structure):
-        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-    raw = text.encode("utf-8")
-    src = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char))); out = BLOB()
-    if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
-        return ""
-    data = ctypes.string_at(out.pbData, out.cbData); ctypes.windll.kernel32.LocalFree(out.pbData)
-    return data.hex()
+    """Store a secret the way the bubble menu does (Windows DPAPI: readable only by this Windows account). Hex, or ''."""
+    return P.protect_secret(text)
 
 
 # "JEV mode" is a different thing (a decision model, jev.py); turbo is a fast chat model.

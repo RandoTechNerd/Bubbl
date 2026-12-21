@@ -10,6 +10,7 @@ Nothing about the person is sent: only the question. Requests carry a plain app 
 import hashlib
 import json
 import os
+from platforms import P
 import re
 import threading
 import time
@@ -18,7 +19,7 @@ import urllib.parse
 import brain
 
 UA = {"User-Agent": "Bubbl/0.4.3 (voice assistant; https://bubbl.my)", "Accept": "application/json"}
-CACHE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "cache", "lookup")
+CACHE = os.path.join(P.data_root(), "Bubbl", "cache", "lookup")
 
 # What a question about the world sounds like. Anything about this screen, this page or the person stays with the
 # screen-reading model ("what's on this page", "who sent this email").

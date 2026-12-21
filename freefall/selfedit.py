@@ -19,6 +19,7 @@ the source. The source version then offers to work on what was saved.
 """
 import hashlib
 import os
+from platforms import P
 import py_compile
 import re
 import shutil
@@ -28,7 +29,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-BACKUPS = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "backups")
+BACKUPS = os.path.join(P.data_root(), "Bubbl", "backups")
 SKIP_DIRS = {".venv", "build", "dist", ".git", "__pycache__", "docs"}
 PROTECTED = ("freefall/tests/", "freefall/selfedit.py")
 KEEP_BACKUPS = 10

@@ -24,6 +24,7 @@ This module imports nothing heavy (no brain, no freefall), so the lens process c
 """
 import json
 import os
+from platforms import P
 import re
 import time
 
@@ -34,7 +35,7 @@ last = {"ms": 0.0, "used": 0}
 
 
 def _settings():
-    path = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json")
+    path = os.path.join(P.data_root(), "Bubbl", "settings.json")
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)

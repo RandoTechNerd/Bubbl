@@ -1,0 +1,208 @@
+"""What Bubbl needs from the operating system, in one place.
+
+Each platform (win, mac, fake) is a subclass of Platform. Bubbl's own modules (hands, screen, appdir, mag/base) ask the
+platform through `from platforms import P` and keep their logic to themselves: which window a spoken name means, how
+fast to type, what to keep when a window has too many controls. Only the asking is here.
+
+Shared vocabulary, so the logic above does not change between platforms:
+
+- A window is an int handle. On Windows it is the HWND; other platforms hand out their own numbers. 0 or None is "none".
+- Rectangles are (left, top, right, bottom) in raw screen pixels.
+- Keys are Windows virtual-key codes (hands.VK). Bubbl was written against them; another platform maps them to its own.
+- Input goes in batches of events, sent together (so Ctrl+S arrives as one chord, never as Ctrl, a pause, then S):
+    ("key", vk, scan, flags)     flags as SendInput: 1 extended, 2 key up, 4 scan is a UTF-16 code unit (a typed character)
+    ("mouse", flags, data)       flags as SendInput: 2/4 left down/up, 8/16 right, 32/64 middle, 0x800 wheel, 0x1000 sideways
+                                 wheel; data is the wheel turn in 1/120ths of a notch
+    ("move", x, y)               a real pointer move to x, y (counted as the person being here, unlike set_cursor_pos)
+- Clipboard formats are named by the numbers Windows gives them: CF_TEXT 13 (text), CF_DIB 8 (a picture, as a BMP without
+  its 14-byte file header), CF_HDROP 15 (copied files, as a DROPFILES block).
+- A control read from a window is a dict: {"role", "name", "rect", "value"} (screen.py adds "id").
+
+Anything a platform cannot do yet raises NotImplementedError naming the method, so a missing piece shows up as itself.
+"""
+import os
+
+CF_TEXT, CF_DIB, CF_HDROP = 13, 8, 15
+
+
+class Platform:
+    name = "base"
+
+    def _todo(self, what):
+        raise NotImplementedError(f"{what} is not available on this platform ({self.name}) yet")
+
+    # ------------------------------------------------------------------ where Bubbl keeps its things
+    def data_root(self):
+        """The folder that holds Bubbl's own folder ("Bubbl"). APPDATA, when set, wins on every platform: the tests point
+        it at a throwaway folder so a test run never touches the person's own settings."""
+        return os.environ.get("APPDATA") or self.default_data_root()
+
+    def default_data_root(self):
+        return os.path.expanduser("~")
+
+    def home_folder(self, kind):
+        """Where one of the person's own folders really is. kind: documents, desktop, downloads, music, pictures, videos."""
+        return os.path.join(os.path.expanduser("~"), kind.title())
+
+    # ------------------------------------------------------------------ start-up
+    def set_dpi_aware(self):
+        """Work in raw pixels, so rectangles read from windows and the pointer agree."""
+
+    def thread_init(self):
+        """Called first thing on a new thread that will read windows (Windows: COM)."""
+
+    # ------------------------------------------------------------------ keyboard and mouse
+    def send_input(self, events):
+        """Send a batch of input events (see the module notes) as one."""
+        self._todo("send_input")
+
+    def cursor_pos(self):
+        """(x, y) of the pointer."""
+        self._todo("cursor_pos")
+
+    def set_cursor_pos(self, x, y):
+        """Put the pointer at x, y (just placed: apps do not see it as the mouse moving)."""
+        self._todo("set_cursor_pos")
+
+    def is_key_down(self, vk):
+        """Is this key held right now?"""
+        self._todo("is_key_down")
+
+    def key_down_or_pressed(self, vk):
+        """Is this key held now, or was it pressed since the last time anyone asked? (One question, asked once: on Windows
+        asking clears the "pressed since" half, so is_key_down then this would lose a quick tap.)"""
+        self._todo("key_down_or_pressed")
+
+    def key_for_char(self, ch):
+        """(vk, shift) for the key that types ch on this keyboard layout, or None when no plain key does."""
+        self._todo("key_for_char")
+
+    # ------------------------------------------------------------------ clipboard
+    def clipboard_set(self, fmt, data, private=True):
+        """Replace the clipboard with one format. private keeps it out of clipboard history and cloud sync. True if done."""
+        self._todo("clipboard_set")
+
+    def clipboard_text(self):
+        """The text on the clipboard, or None."""
+        self._todo("clipboard_text")
+
+    def clipboard_snapshot(self):
+        """Everything worth putting back afterwards (text, picture, files): {fmt: data}."""
+        self._todo("clipboard_snapshot")
+
+    def clipboard_restore(self, snap):
+        """Put back what clipboard_snapshot saw. An empty snapshot leaves the clipboard empty."""
+        self._todo("clipboard_restore")
+
+    # ------------------------------------------------------------------ windows
+    def top_windows(self, minimised=False):
+        """Visible top-level windows, front first. minimised=True includes minimised ones."""
+        self._todo("top_windows")
+
+    def foreground_window(self):
+        """The window with the keyboard, or 0."""
+        self._todo("foreground_window")
+
+    def window_title(self, hwnd):
+        self._todo("window_title")
+
+    def window_class(self, hwnd):
+        """The kind of window, as the platform names it ("Notepad", "Chrome_WidgetWin_1"); "" if it has none."""
+        self._todo("window_class")
+
+    def is_dialog(self, hwnd):
+        """Is it a dialog box (a prompt, a "save changes?" box) rather than an ordinary window?"""
+        return False
+
+    def window_pid(self, hwnd):
+        """The process that owns the window."""
+        self._todo("window_pid")
+
+    def window_rect(self, hwnd):
+        self._todo("window_rect")
+
+    def window_owner(self, hwnd):
+        """The window this one belongs to (a dialog's parent), or 0."""
+        self._todo("window_owner")
+
+    def window_at(self, x, y):
+        """The top-level window under the point, or 0."""
+        self._todo("window_at")
+
+    def is_window(self, hwnd):
+        """Does it still exist and show?"""
+        self._todo("is_window")
+
+    def is_minimised(self, hwnd):
+        self._todo("is_minimised")
+
+    def is_maximised(self, hwnd):
+        self._todo("is_maximised")
+
+    def activate(self, hwnd):
+        """Bring the window to the front and give it the keyboard. True if it got there."""
+        self._todo("activate")
+
+    def show_window(self, hwnd, how):
+        """how: "minimize", "maximize" or "restore"."""
+        self._todo("show_window")
+
+    def close_window(self, hwnd):
+        """Ask the window to close, the way its own close button does (it may still ask about unsaved work)."""
+        self._todo("close_window")
+
+    def move_window(self, hwnd, x, y, w, h, activate=False):
+        """Move and size a window without changing which window is in front."""
+        self._todo("move_window")
+
+    # ------------------------------------------------------------------ screens
+    def monitor_at(self, x, y):
+        """The screen nearest the point, as a handle."""
+        self._todo("monitor_at")
+
+    def monitor_of(self, hwnd, nearest=True):
+        """The screen the window is mostly on. nearest=False gives None when it is on no screen at all."""
+        self._todo("monitor_of")
+
+    def work_area(self, monitor):
+        """The usable part of a screen (without the taskbar or menu bar), or None."""
+        self._todo("work_area")
+
+    # ------------------------------------------------------------------ reading what is in a window
+    def prepare_reading(self):
+        """Load what reading windows needs. screen.py calls it on import, so the cost is paid at start-up."""
+
+    def controls(self, hwnd, rich, seen, texts):
+        """The visible, enabled, named controls of one window, as dicts (see the module notes). Never a password field.
+        rich=True adds plain text on the page. seen is a set of (role, name, rect) already taken (add to it); texts is how
+        many text lines are already taken (the platform stops adding them at 90)."""
+        self._todo("controls")
+
+    def focus_box(self, hwnd):
+        """The panel the keyboard is in, when it is part of the window rather than all of it (a compose box, a dialog),
+        as a rectangle, or None."""
+        return None
+
+    def focused_text(self, limit=3000):
+        """The words in whatever has the keyboard (never a password)."""
+        return ""
+
+    def ui_client(self):
+        """Windows only: the UI Automation client itself, for the places that still talk to it directly (edits, mailfields,
+        seek, keyspeak...). They move behind controls() and friends as they are ported; other platforms never have one."""
+        self._todo("ui_client")
+
+    # ------------------------------------------------------------------ speaking
+    def speech_voice(self):
+        """The system's own text-to-speech voice, made on (and belonging to) the calling thread, or None if there is none.
+        It answers as Windows' SAPI SpVoice does: Rate, Voice, GetVoices(), Speak(text, flags), WaitUntilDone(ms)."""
+        return None
+
+    # ------------------------------------------------------------------ secrets
+    def protect_secret(self, text):
+        """Encrypt a secret so only this user on this computer can read it back. Returns hex, or "" on failure."""
+        self._todo("protect_secret")
+
+    def unprotect_secret(self, hexed):
+        """Read back a protect_secret result. "" if it cannot be read."""
+        self._todo("unprotect_secret")

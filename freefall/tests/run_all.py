@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="bubbl_all_")
 os.makedirs(os.path.join(OUT, "appdata", "Bubbl"), exist_ok=True)
 env = dict(os.environ, APPDATA=os.path.join(OUT, "appdata"), FREEFALL_PORT="47914", PYTHONIOENCODING="utf-8")
+if sys.platform != "win32": env.setdefault("BUBBL_PLATFORM", "fake")     # the pretend computer (platforms/fake.py) off Windows
 SKIP_CHECKS = {"route_check", "voice_loop_check", "replay_check", "size_matrix", "actions_live", "dryrun_leaks"}   # live ones, or run below
 SKIP_TEXT = ("page_sample", "images_checks_notes", "speech_model",
              "common_requests.txt")        # the website demo's list (BubblSite); the app's own copy is common_requests_app.txt
@@ -32,6 +33,16 @@ def leftover_test_copies():
     """Any lens, Bubbl or Test Pad still running from this repo (the test copy), not the person's own Bubbl: closed, and
     named. A second bubble left on their screen is a failure (2026-12-18: "two are open??")."""
     me = os.path.normcase(os.path.dirname(ROOT))
+    if sys.platform != "win32":
+        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
+        left = []
+        for line in out.splitlines():
+            pid, _, cmdline = line.strip().partition(" ")
+            if pid.isdigit() and me in cmdline and int(pid) != os.getpid() and "run_all.py" not in cmdline and \
+                    any(n in cmdline for n in ("magnifier.py", "freefall.py", "test_pad.py")):
+                left.append(f"{pid} {cmdline.strip()[-70:]}")
+                subprocess.run(["kill", pid], capture_output=True)
+        return left
     ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'magnifier\\.py|freefall\\.py|test_pad\\.py' } | "
           "ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }")
     out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout

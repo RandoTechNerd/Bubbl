@@ -723,7 +723,7 @@ class RoutesMixin:
             if ok:
                 ff.save_settings({"image_key": turbo.protect(got)})
                 try:
-                    hands._clip_set(__import__("win32clipboard").CF_UNICODETEXT, " ", private=True)
+                    hands._clip_set(hands.CF_TEXT, " ", private=True)
                 except Exception:
                     pass
             self.say(words + (" I cleared the key off the clipboard." if ok else ""), "happy" if ok else "sad")
@@ -818,7 +818,7 @@ class RoutesMixin:
             ok, words = jev.setup(got, ff.save_settings, account=ff.load_settings().get("cf_account", ""))
             ff.save_settings({"jev_key": turbo.protect(got)})                    # kept either way: an account id may still be on its way
             try:
-                hands._clip_set(__import__("win32clipboard").CF_UNICODETEXT, " ", private=True)
+                hands._clip_set(hands.CF_TEXT, " ", private=True)
             except Exception:
                 pass
             self.say(words + " I cleared it off the clipboard.", "happy" if ok else "sad")
@@ -857,7 +857,7 @@ class RoutesMixin:
             if ok:
                 ff.save_settings({"turbo_key": turbo.protect(key), "turbo": True})
                 try:
-                    hands._clip_set(__import__("win32clipboard").CF_UNICODETEXT, " ", private=True)   # the key does not stay on the clipboard
+                    hands._clip_set(hands.CF_TEXT, " ", private=True)   # the key does not stay on the clipboard
                 except Exception:
                     pass
                 turbo.warm()

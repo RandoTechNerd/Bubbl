@@ -17,6 +17,7 @@ import ctypes
 import hashlib
 import json
 import os
+from platforms import P
 import re
 import time
 
@@ -24,10 +25,10 @@ import hands
 import screen
 import zoomer
 
-DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "clips")
+DIR = os.path.join(P.data_root(), "Bubbl", "clips")
 INDEX = os.path.join(DIR, "clips.json")
 KEEP = 60
-_user32 = ctypes.windll.user32
+from platforms.winapi import user32 as _user32  # not ported yet: see platforms/winapi.py
 quiet_until = 0.0          # Bubbl's own clipboard borrowing ends before this: the copy watcher ignores it
 
 
@@ -184,17 +185,16 @@ def grab_screen(window_only=False):
 
 
 def to_windows(clip):
-    """Put a clip on the Windows clipboard (no paste)."""
-    import win32clipboard as wc
+    """Put a clip on the clipboard (no paste)."""
     global quiet_until
     quiet_until = time.time() + 1.5
     if clip["kind"] == "text":
-        return hands._clip_set(wc.CF_UNICODETEXT, clip["text"].replace("\n", "\r\n"), private=False)
+        return hands._clip_set(hands.CF_TEXT, clip["text"].replace("\n", "\r\n"), private=False)
     if clip["kind"] == "image":
         import io
         from PIL import Image
         buf = io.BytesIO(); Image.open(clip["file"]).convert("RGB").save(buf, "BMP")
-        return hands._clip_set(wc.CF_DIB, buf.getvalue()[14:], private=False)
+        return hands._clip_set(hands.CF_DIB, buf.getvalue()[14:], private=False)
     return hands.set_files(clip.get("files") or [], private=False)
 
 

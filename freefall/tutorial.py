@@ -4,6 +4,7 @@ the support links, and the "Try it" tour: a few short live steps, each shown on 
 """
 import json
 import os
+from platforms import P
 import re
 
 REPO = "https://github.com/RandoTechNerd/Bubbl"
@@ -81,7 +82,7 @@ def search(query):
     return out
 
 
-CATALOG_FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "catalog.json")
+CATALOG_FILE = os.path.join(P.data_root(), "Bubbl", "catalog.json")
 
 
 def write_catalog():

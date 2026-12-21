@@ -12,6 +12,7 @@ Without them, the BREPcode app or brepcode.com takes the request instead, as bef
 import glob
 import json
 import os
+from platforms import P
 import re
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl")
+DIR = os.path.join(P.data_root(), "Bubbl")
 CACHE = os.path.join(DIR, "brep")
 LINKS_API = "https://brepcode.com/api/public/links"
 
@@ -103,7 +104,7 @@ def available():
 def _run(*args, timeout=90):
     root = source_root()
     out = subprocess.run([node(), os.path.join(HERE, "brepbuild.mjs"), root, *args], capture_output=True, text=True, timeout=timeout,
-                         creationflags=0x08000000)                 # CREATE_NO_WINDOW
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # Windows: no console window
     line = (out.stdout or "").strip().splitlines()[-1:] or ['{"ok": false, "error": "no answer"}']
     try:
         return json.loads(line[0])

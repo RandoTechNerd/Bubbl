@@ -11,6 +11,7 @@ import ctypes.wintypes as wt
 import json
 import math
 import os
+from platforms import P
 import re
 import time
 import zipfile
@@ -20,10 +21,10 @@ import hands
 import screen
 import zoomer
 
-DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl")
+DIR = os.path.join(P.data_root(), "Bubbl")
 STICKIES = os.path.join(DIR, "stickies.json")
 COLOURS = ("yellow", "pink", "blue", "green", "orange")
-_user32 = ctypes.windll.user32
+from platforms.winapi import user32 as _user32  # not ported yet: see platforms/winapi.py
 
 
 def _settings():

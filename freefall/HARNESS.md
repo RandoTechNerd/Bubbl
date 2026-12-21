@@ -37,14 +37,16 @@ getting the source, Python 3.12 and a coding agent.
 | `findfiles.py`, `appfind.py`, `onscreen.py`, `heardlog.py`, `usage.py`, `brainlink.py` | Helpers freefall.py imports back: files and folders by name, installed apps, words on the screen, dev-mode logs, AI cost and timing, which AI answers |
 | `brain.py` | Local matching first (`quick`), then the AI model |
 | `voice.py` | Microphone, wake phrase, speech recognition, spoken replies |
-| `screen.py` | Reads windows through UI Automation |
+| `platforms/` | The one door to the operating system: `from platforms import P`. `base.py` is what Bubbl asks of it; `win/` answers on Windows, `mac/` is the Mac port (a stub so far), `fake.py` is a pretend computer for tests. See `platforms/README.md` |
+| `screen.py` | Which window is meant and what in it is worth reading; the reading itself is the platform's (UI Automation on Windows) |
 | `source.py` | Reads the page or file behind a window |
-| `hands.py` | Mouse, keyboard, clipboard |
+| `hands.py` | Mouse, keyboard, clipboard: timing, practice mode and putting the clipboard back. Every key and click goes out through `_send`, every pointer jump through `_set_cursor`, every clipboard write through `_clip_set` |
 | `apps.py` | App names and how to start them |
 | `zoomer.py` | Messages to the lens and bubble |
 | `extras.py` | Sticky notes, screenshot folder, window spots, screen annotations, Visio files, reading pace. One `handle()` |
 | `clips.py` | My clips, Bubbl's own clipboard: clips.json + PNGs in %APPDATA%\Bubbl\clips, newest is clip 1. Grab, paste, copy, pin, the copy watcher. The shelf itself is `ClipShelf` in magnifier.py |
 | `textmove.py` | Moving words between apps: cut/copy everything, a paragraph by number, or a summary (model), then paste into Gmail or any app. `parse()` is the grammar; checks in tests/text_moves.txt and gmail_flow.txt |
+| `sysctl.py` | Volume, mute, speakers and microphones, radios. Hands on to `platforms/win/sysctl.py` |
 | `brepbubble.py` + `brepbuild.mjs` | BREPcode models built headlessly (Node + a BREPcode source folder) and shown in the bubble |
 | `selfedit.py` | This harness. The agent may not edit it |
 | `tests/` | The checks. The agent may not edit them |
@@ -69,6 +71,13 @@ getting the source, Python 3.12 and a coding agent.
   `tests/route_check.py tests/recording_misses.txt`. `[Window title] request => text && !text` pretends that window is in
   front (and the only one open), so rules that depend on the app in front can be tested too. Exit code 1 if one fails.
 - Logic that is not routing (safety checks, text clean-up) goes in `unit_recording` in `tests/run_tests.py`.
+
+## Talking to the operating system
+
+- New code asks `platforms.P`, never `ctypes.windll`, comtypes or pywin32 directly. If P cannot do it yet, add the method to
+  `platforms/base.py` (with what it answers), fill it in for `win/` and `fake.py`, and leave `mac/` to say it is missing.
+- Code that still calls Windows directly takes its DLLs from `platforms.winapi`, so it is easy to find and still loads on a Mac.
+- Off Windows the checks run against the pretend computer (`BUBBL_PLATFORM=fake`); `tests/platform_check.py` checks the layer itself.
 
 ## Rules that never bend
 

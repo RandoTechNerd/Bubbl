@@ -14,10 +14,18 @@ import time
 import urllib.parse
 import zipfile
 
-import comtypes
-
 import screen
-from screen import UIA
+from platforms import P
+
+if P.name == "win":
+    import comtypes
+    from platforms.win.uia import UIA
+else:                       # not ported yet: reading the page behind a window uses UI Automation, Windows only for now
+    UIA = None
+
+    class comtypes:         # a stand-in, so the except clauses below still make sense
+        class COMError(Exception):
+            pass
 
 LIMIT = 200000          # characters of one page or file kept in memory
 MAX_PDF = 80 * 1024 * 1024

@@ -1,7 +1,6 @@
 """OK Zoomer's shared ground: names and versions, key codes, option lists, colours, the log, and Bubbl's settings file."""
 import sys
 import ctypes
-from ctypes import wintypes
 import os
 import time
 import json
@@ -33,6 +32,12 @@ SETTINGS_SCOPE = ("RTN", "OK_Zoomer_Supreme_V3" + (f"_{INSTANCE}" if INSTANCE el
 # beside it (freefall/icons, freefall/images.py, bubble.ico) is found from here: the split into mag/ moved the code a
 # folder down, and the icons (the crossed-out microphone among them) went missing in the source copy (2026-12-18).
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# The operating system is asked through freefall/platforms (bundled in the installed exe, beside this folder in the source copy).
+if os.path.isdir(os.path.join(APP_DIR, "freefall")) and os.path.join(APP_DIR, "freefall") not in sys.path:
+    sys.path.append(os.path.join(APP_DIR, "freefall"))
+from platforms import P  # noqa: E402
 
 
 VERSION = "v4.0"
@@ -121,9 +126,6 @@ INK, INK_TEXT = (6, 8, 12), "#EEF3F9"   # VidShrink's near-black and its off-whi
 RAINBOW_COLORS = ["#FF0000", "#FF7F00", "#FFFF00", "#00FF00", "#0000FF", "#4B0082", "#9400D3", "#FFC0CB", "#39FF14"]
 
 
-GetAsyncKeyState = ctypes.windll.user32.GetAsyncKeyState
-
-
 def log_msg(msg):
     try:
         with open(LOG_FILE, "a") as f: f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
@@ -131,27 +133,21 @@ def log_msg(msg):
 
 
 def is_key_pressed(vk):
-    try: return bool(GetAsyncKeyState(int(vk)) & 0x8000)
+    try: return P.is_key_down(int(vk))
     except: return False
 
 
 def cursor_phys():
-    pt = wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); return pt.x, pt.y
-
-
-class _BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    return P.cursor_pos()
 
 
 def protect(text):
-    """Encrypt a secret so only this Windows account on this PC can read it back (Windows DPAPI). Returns hex."""
-    raw = text.encode("utf-8"); src = _BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char))); out = _BLOB()
-    if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)): return ""
-    data = ctypes.string_at(out.pbData, out.cbData); ctypes.windll.kernel32.LocalFree(out.pbData); return data.hex()
+    """Encrypt a secret so only this account on this computer can read it back (Windows DPAPI). Returns hex."""
+    return P.protect_secret(text)
 
 
 def ff_dir():
-    root = os.environ.get("APPDATA") or os.path.expanduser("~"); d = os.path.join(root, "Bubbl")
+    root = P.data_root(); d = os.path.join(root, "Bubbl")
     if not os.path.isdir(d) and os.path.isdir(os.path.join(root, "FreeFall")):          # renamed from FreeFall: copy its folder across once
         import shutil; tmp = d + ".moving-%d" % os.getpid()
         try: shutil.copytree(os.path.join(root, "FreeFall"), tmp, ignore=shutil.ignore_patterns("*.tmp", "log.txt")); os.rename(tmp, d)
@@ -176,12 +172,7 @@ if getattr(sys, "frozen", False): LOG_FILE = os.path.join(ff_dir(), "log.txt")  
 
 
 def set_dpi_aware():
-    try: ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    except:
-        try: ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except:
-            try: ctypes.windll.user32.SetProcessDPIAware()
-            except: pass
+    P.set_dpi_aware()
 
 
 def restore_cursors(): ctypes.windll.user32.SystemParametersInfoW(0x0057, 0, None, 0)

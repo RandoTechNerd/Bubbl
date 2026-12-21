@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 
 import hands
+from platforms import P
 import screen
 
 
@@ -23,7 +24,7 @@ def simple():
     """Simple replies (Settings): short, plain answers, one sentence."""
     try:
         import os
-        with open(os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json"), encoding="utf-8") as f:
+        with open(os.path.join(P.data_root(), "Bubbl", "settings.json"), encoding="utf-8") as f:
             return bool(json.load(f).get("simple", False))
     except Exception:
         return False
@@ -42,7 +43,7 @@ def effort():
     """How long the model may think: the Speed or accuracy slider in Settings (low, medium or high)."""
     try:
         import os
-        with open(os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json"), encoding="utf-8") as f:
+        with open(os.path.join(P.data_root(), "Bubbl", "settings.json"), encoding="utf-8") as f:
             e = json.load(f).get("effort", "low")
         return e if e in ("low", "medium", "high") else "low"
     except Exception:

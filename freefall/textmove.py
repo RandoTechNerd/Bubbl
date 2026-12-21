@@ -414,9 +414,8 @@ def keep(text, src):
 
 
 def to_clipboard(text):
-    import win32clipboard as wc
     clips.quiet_until = time.time() + 2
-    return hands._clip_set(wc.CF_UNICODETEXT, text.replace("\r\n", "\n").replace("\n", "\r\n"), private=False)
+    return hands._clip_set(hands.CF_TEXT, text.replace("\r\n", "\n").replace("\n", "\r\n"), private=False)
 
 
 def into_gmail(st, text):

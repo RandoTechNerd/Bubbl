@@ -6,9 +6,10 @@ stops working) and kept in a small file, so "make it bigger" or "erase that" act
 import json
 import math
 import os
+from platforms import P
 import re
 
-STORE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "marks.json")
+STORE = os.path.join(P.data_root(), "Bubbl", "marks.json")
 _L = r"^(?:(?:ok|okay|please|now|and|then|can you|could you|will you|would you|just|hey bubbl|bubbl|bubble)[,]?\s+)*"
 
 COLOURS = {"red": (239, 68, 68), "green": (34, 197, 94), "blue": (59, 130, 246), "yellow": (250, 204, 21), "orange": (249, 115, 22),
