@@ -330,6 +330,13 @@ def sums(s, m):
     if re.search(r"calculator", m.group(0), re.I) and not s.args.dry_run:      # they asked for the Calculator: the sum is keyed in there, so the answer is there to copy
         s.open_app("Calculator"); time.sleep(1.2); hands.type_text(f"{a:g}{sign}{b:g}="); s.acted = True
     word = {"*": "times", "+": "plus", "-": "minus", "/": "divided by"}[sign]
+    try:
+        import common
+        common.LAST_CALC[0], common.LAST_CALC[1] = v, time.time()          # "and then times 2" goes on from here
+        import zoomer
+        zoomer.answer("Calculator", f"{a:g} {dict([('*', '×'), ('/', '÷')]).get(sign, sign)} {b:g} = {text}", "", "", "", ttl=20)    # the sum, as well as the answer (2026-12-20)
+    except Exception:
+        pass
     s.say(f"{a:g} {word} {b:g} is {text}.", "heard")
 
 

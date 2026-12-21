@@ -413,6 +413,22 @@ class WatchMixin:
             asked = re.sub(r"^(?:um|uh|like|just)\s+", "", asked, flags=re.I)
             whole = re.sub(r"^(?:um|uh|like|just|the|that|this)\s+", "", plain[m.start(2):].strip(" .?!"), flags=re.I)
             if ff.REGION_ASK.match(whole): asked = whole                     # "zoom in on the first line": the pattern's own ending must not take the "line"
+            pn = re.search(r"\b(paragraph|line|heading) (?:number )?(\d|one|two|three|four|five)$", plain.strip(" .?!"), re.I)
+            if pn:                                                         # "zoom into paragraph 2" is the second paragraph (2026-12-20)
+                nth = {"1": "first", "one": "first", "2": "second", "two": "second", "3": "third", "three": "third", "4": "fourth", "four": "fourth", "5": "fifth", "five": "fifth"}[pn.group(2).lower()]
+                asked = f"the {nth} {pn.group(1).lower()}"
+            if re.match(r"^(?:this|that|here|it|this one|that one)(?: (?:button|word|thing|bit|box|link|icon|one))?$|^(?:button|word)$", whole or asked, re.I) and hwnd:
+                rect, name = screen.under_mouse()                          # "magnify this button", "point at this": what the pointer is on
+                if rect:
+                    print(f"\n> {command}   ({verb}: under the pointer{' (' + name + ')' if name else ''} at {tuple(rect)})")
+                    if not self.args.dry_run:
+                        if verb.startswith(("highlight", "spotlight", "point", "show")):
+                            zoomer.spot([{"rect": rect, "text": name, "n": 0}], ttl=12)
+                        else:
+                            zoomer.zoomcard(rect, label=name or "Under the pointer", ttl=60)
+                        self.acted = True
+                    zoomer.bubble("", "happy", ttl=15)
+                    return True
             region, what = ff.region_on_screen(hwnd, asked) if hwnd else (None, "")
             rect = region or (ff.text_on_screen(hwnd, asked) if hwnd and len(asked.split()) <= 8 and not ff.REGION_ASK.match(asked) and not (verb.startswith("zoom") and re.match(r"^(?:in|on|of|text|page|this|it|here)\b", asked, re.I)) else None)
             if rect:

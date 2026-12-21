@@ -29,6 +29,8 @@ CATALOG = [
      ["double click the Save button", "drag that video onto the timeline", "park the mouse"], "say the button's name"),
     ("Browser", "Tabs, the address bar, back and forward, reload, bookmarks, history, downloads.",
      ["bring back that tab", "go to the third tab", "bookmark this page"], "Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+L, Ctrl+D, Ctrl+H, Ctrl+J"),
+    ("Numbers", "Sums and percents, the numbers on screen added up or averaged with the working shown, and Windows Calculator. No AI.",
+     ["what's 3 plus 3", "add up the numbers in this line", "average these and divide by 20", "open the calculator and do 45 times 12"], "say type it to put the answer at the cursor"),
     ("Chat and prompts", "Dictate into Claude, ChatGPT or any chat box. Say send message at the end to send it. Never in mail.",
      ["type in the chat", "what is the tallest cactus, send message", "end of message", "Bubbl enter"], ""),
     ("Typing", "Type or dictate, with punctuation and symbols said aloud; Enter, Tab, Backspace.",

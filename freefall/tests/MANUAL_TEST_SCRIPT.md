@@ -137,3 +137,12 @@ Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad
 72. [ ] Right-click > Listening says "Hey Bubbl or hold Ctrl". Hold Ctrl and say "what's three plus three" (no name). The hearing ring shows at once, and it answers 6.
 73. [ ] Without holding anything, say "what's three plus three". It doesn't answer; at most "Did you mean me? Say yes." Say "yes": it answers.
 74. [ ] Say "Hey Bubbl, what time is it" without the key: it answers, as always. Tap Ctrl twice: paused; twice again: back.
+
+## Numbers, pointing and the lens (no AI)
+
+75. [ ] Say "what's 3 plus 3": "6", and the card shows "3 + 3 = 6". Then "and then times 2": 12.
+76. [ ] Say "open the calculator and do 45 times 12". Calculator opens, shows 540, and Bubbl says 540.
+77. [ ] In Notepad type "Lunch 12.50, coffee 4, snack 3.25" and click in that line. Say "add up the numbers in this line": 19.75, with the working in a card. Say "type it": 19.75 is typed. Without "type it", nothing is typed.
+78. [ ] Add a line "Call 555-123-4567 on 12/20/2026 at 3:30" and say "add all the numbers up": the phone number, date and time are left out, and it says so.
+79. [ ] Say "average these and divide by the number of items": the working shows the count used.
+80. [ ] Say "put an arrow pointing at Save As" in the Test Pad, "point at this" with the pointer on a button, "magnify the second paragraph" in a page with paragraphs, "square lens", then "close the lens".

@@ -323,7 +323,45 @@ def _eval(node):
 
 def calc(expr):
     """The value of a sum said in words ('twelve times eleven', '2 to the power of 10', '17 * 3'), or None."""
+    e = calc_expr(expr)
+    if e is None:
+        return None
+    try:
+        v = _eval(ast.parse(e, mode="eval"))
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, TypeError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+LAST_CALC = [None, 0.0]       # the last answer worked out, and when: "and then times 2" goes on from it (2026-12-20)
+
+
+def pretty(expr):
+    """A sum said in words, written the way a calculator shows it: '3 + 3', '12 × 7', '100 ÷ 8'."""
+    e = calc_expr(expr) or expr
+    e = e.replace("**", "^")
+    e = re.sub(r"\s*([+*/^])\s*", r" \1 ", e); e = re.sub(r"(?<=[\d)])\s*-\s*", " - ", e)
+    e = re.sub(r"\s+", " ", e.replace("*", "×").replace("/", "÷")).strip()
+    return re.sub(r"(^|[(×÷+^] )- (?=\d)", r"\1-", e)             # a minus sign on a number stays on it: "-5 + 12"
+
+
+def calc_keys(expr):
+    """What to type into Windows Calculator for a sum, or None when its standard view can't take it as typed (brackets,
+    powers, roots, or + and × mixed, which it works out left to right)."""
+    e = calc_expr(expr)
+    if e is None or re.search(r"sqrt|\*\*|[()]", e):
+        return None
+    e = e.replace(" ", "")
+    ops = set(re.findall(r"(?<=[\d.])[+\-*/]", e))
+    if ops & {"+", "-"} and ops & {"*", "/"}:
+        return None
+    return e
+
+
+def calc_expr(expr):
+    """A sum said in words as a Python expression ('3+3', '12*7'), or None."""
     e = " " + expr.lower() + " "
+    e = re.sub(r"\bnegative\s+", "-", e)
     e = re.sub(r",(?=\d{3})", "", e)
     e = re.sub(r"\bsquared\b", "^2", e); e = re.sub(r"\bcubed\b", "^3", e)
     e = re.sub(r"\b(?:the )?square root of\s*", "sqrt ", e)
@@ -341,11 +379,7 @@ def calc(expr):
     e = re.sub(r"sqrt\s*\(?\s*([\d.]+)\s*\)?", r"sqrt(\1)", e).replace("^", "**").strip()
     if not re.fullmatch(r"[\d\s.+\-*/()%sqrt]+", e) or not re.search(r"\d", e) or re.search(r"[a-z]", e.replace("sqrt", "")):
         return None
-    try:
-        v = _eval(ast.parse(e, mode="eval"))
-    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, TypeError):
-        return None
-    return v if math.isfinite(v) else None
+    return e
 
 
 # ------------------------------------------------------------------ about Bubbl (the FAQ, as the app answers it)
@@ -700,7 +734,30 @@ def _sqrt(m, s, st):
     return {"say": f"The square root of {fmt(v)} is {fmt(math.sqrt(v))}."}
 
 
-@rule("calc", r"(?:what(?:'s| is| are) |calculate |compute |work out |solve |how much is |how much are |figure out )?([-\d.,\s()]*(?:\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred)[\w\s.,()%^×÷+\-*/]*)")
+@rule("calc-more", r"(?:(?:and|then|now|okay|ok)[,\s]+)*(?:what(?:'s| is) (?:that|it) )?(times|multiplied by|divided by|over|plus|minus|add|take away|to the power of) " + N
+      + r"|(?:what(?:'s| is) )?(?:that|it|the answer) (times|multiplied by|divided by|over|plus|minus|to the power of) " + N
+      + r"|(divide|multiply|times) (?:that|it|the answer) by " + N, useful=False)
+def _calc_more(m, s, st):
+    import time as _t
+    last, at = LAST_CALC
+    if last is None or _t.time() - at > 300:
+        return None                     # nothing worked out a moment ago: "and then times 2" isn't about a sum
+    g = m.groups()
+    verb = (g[0] or g[2] or g[4] or "").lower(); n = num(g[1] or g[3] or g[5])
+    if math.isnan(n):
+        return None
+    sym = {"times": "*", "multiplied by": "*", "multiply": "*", "divided by": "/", "over": "/", "divide": "/", "plus": "+", "add": "+",
+           "minus": "-", "take away": "-", "to the power of": "**"}.get(verb)
+    try:
+        v = _eval(ast.parse(f"({last!r}){sym}({n!r})", mode="eval"))
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, TypeError):
+        return {"say": "I can't divide by zero."} if sym == "/" else None
+    LAST_CALC[0], LAST_CALC[1] = v, _t.time()
+    shown = f"{fmt(last)} {dict([('*', '×'), ('/', '÷'), ('**', '^')]).get(sym, sym)} {fmt(n)} = {fmt(v)}"
+    return {"say": f"That makes {fmt(v)}.", "card": ("Calculator", shown, "")}
+
+
+@rule("calc", r"(?:what(?:'s| is| are) |calculate |compute |work out |solve |how much is |how much are |figure out )?((?:(?:minus|negative)\s+)?[-\d.,\s()]*(?:\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred)[\w\s.,()%^×÷+\-*/]*)")
 def _calc(m, s, st):
     if not re.search(r"(?:[+\-*/^×÷%]|\bplus\b|\bminus\b|\btimes\b|multiplied|divided|\bover\b|squared|cubed|square root|percent|power)", s):
         return None
@@ -708,7 +765,9 @@ def _calc(m, s, st):
     if v is None:
         return None
     said = re.sub(r"\s+", " ", m.group(1).strip())
-    return {"say": f"{cap(said)} is {fmt(v)}."}
+    import time as _t
+    LAST_CALC[0], LAST_CALC[1] = v, _t.time()
+    return {"say": f"{cap(said)} is {fmt(v)}.", "card": ("Calculator", f"{pretty(m.group(1))} = {fmt(v)}", "")}
 
 
 # ---- which mode it's in (2026-12-20: "are you in AI modes?" got "That one needs AI, and I'm in basic mode")

@@ -37,7 +37,7 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
   <p class="intro">Work down the list and tick each box. If a step fails, write what you saw next to it and carry on. Use the Bubbl Test Pad for the clicking steps: say "Hey Bubbl, open the test pad".</p>
   <div class="bar">
     <div class="track"><div class="fill" id="fill"></div></div>
-    <span class="count" id="count">0 of 75 done</span>
+    <span class="count" id="count">0 of 81 done</span>
     <button id="copy">Copy results</button>
     <button id="reset">Start over</button>
     <span class="copied" id="copied"></span>
@@ -159,9 +159,17 @@ code { font-family:Consolas, monospace; font-size:14px; background:var(--line); 
 <div class="step" data-n="73"><label><input type="checkbox" data-n="73"><span class="num">73</span><span class="txt">Without holding anything, say "what's three plus three". It doesn't answer; at most "Did you mean me? Say yes." Say "yes": it answers.</span></label><div class="row"><button class="fail" data-n="73">Failed</button><input class="note" data-n="73" placeholder="What you saw, if it went wrong"></div></div>
 <div class="step" data-n="74"><label><input type="checkbox" data-n="74"><span class="num">74</span><span class="txt">Say "Hey Bubbl, what time is it" without the key: it answers, as always. Tap Ctrl twice: paused; twice again: back.</span></label><div class="row"><button class="fail" data-n="74">Failed</button><input class="note" data-n="74" placeholder="What you saw, if it went wrong"></div></div>
 </section>
+<section><h2>Numbers, pointing and the lens (no AI)</h2>
+<div class="step" data-n="75"><label><input type="checkbox" data-n="75"><span class="num">75</span><span class="txt">Say "what's 3 plus 3": "6", and the card shows "3 + 3 = 6". Then "and then times 2": 12.</span></label><div class="row"><button class="fail" data-n="75">Failed</button><input class="note" data-n="75" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="76"><label><input type="checkbox" data-n="76"><span class="num">76</span><span class="txt">Say "open the calculator and do 45 times 12". Calculator opens, shows 540, and Bubbl says 540.</span></label><div class="row"><button class="fail" data-n="76">Failed</button><input class="note" data-n="76" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="77"><label><input type="checkbox" data-n="77"><span class="num">77</span><span class="txt">In Notepad type "Lunch 12.50, coffee 4, snack 3.25" and click in that line. Say "add up the numbers in this line": 19.75, with the working in a card. Say "type it": 19.75 is typed. Without "type it", nothing is typed.</span></label><div class="row"><button class="fail" data-n="77">Failed</button><input class="note" data-n="77" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="78"><label><input type="checkbox" data-n="78"><span class="num">78</span><span class="txt">Add a line "Call 555-123-4567 on 12/20/2026 at 3:30" and say "add all the numbers up": the phone number, date and time are left out, and it says so.</span></label><div class="row"><button class="fail" data-n="78">Failed</button><input class="note" data-n="78" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="79"><label><input type="checkbox" data-n="79"><span class="num">79</span><span class="txt">Say "average these and divide by the number of items": the working shows the count used.</span></label><div class="row"><button class="fail" data-n="79">Failed</button><input class="note" data-n="79" placeholder="What you saw, if it went wrong"></div></div>
+<div class="step" data-n="80"><label><input type="checkbox" data-n="80"><span class="num">80</span><span class="txt">Say "put an arrow pointing at Save As" in the Test Pad, "point at this" with the pointer on a button, "magnify the second paragraph" in a page with paragraphs, "square lens", then "close the lens".</span></label><div class="row"><button class="fail" data-n="80">Failed</button><input class="note" data-n="80" placeholder="What you saw, if it went wrong"></div></div>
+</section>
 </div></main>
 <script>
-const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 75;
+const KEY = "bubbl-hand-test:Bubbl 0.4.1 hand test", TOTAL = 81;
 let state = {};
 try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { state = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { } };

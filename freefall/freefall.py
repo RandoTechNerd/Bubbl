@@ -204,7 +204,7 @@ OUR_DRAW_TEXT = re.compile(r"^(?:write|label(?: it)?|add (?:the )?(?:text|words?
 OUR_DRAW_CHAIN = re.compile(r"^(?:draw|sketch|make)(?: me)? (?:a |an )?(?:diagram|flow ?chart|flow|chart|boxes|steps|process)(?: (?:of|with|for|showing|that shows|from))? (.+)$", re.I)
 OUR_DRAW_UNDO = re.compile(r"^(?:undo(?: that| it)?|remove (?:that|the last one)|take that (?:off|away)|erase (?:that|the last one))$", re.I)
 OUR_DRAW_CLEAR = re.compile(r"^(?:clear|erase|wipe)(?: the| my)? (?:drawing|sketch|canvas|board|whiteboard|everything)$|^start (?:the drawing )?over$", re.I)
-OUR_DRAW_CLOSE = re.compile(r"^(?:close|hide|put away|done with|finish|get rid of|remove|dismiss|clear)(?: the| my| your| that| this)? (?:drawing|sketch|sketch ?pad|canvas|board|whiteboard|diagram|chart|shape|model|picture|image|card|bubble window|freefall window|overlay|zoom|close-? ?up|magnified (?:view|bit|part)|magnifier)(?: .*)?$"
+OUR_DRAW_CLOSE = re.compile(r"^(?:close|hide|put away|done with|finish|get rid of|remove|dismiss|clear)(?: the| my| your| that| this)? (?:drawing|sketch|sketch ?pad|canvas|board|whiteboard|diagram|chart|shape|model|picture|image|card|bubble window|freefall window|overlay|zoom|close-? ?up|magnified (?:view|bit|part)|magnifier|lens)(?: .*)?$"
                             r"|^(?:close|hide|put away|get rid of|dismiss)(?: your| the| that| this)? (?:window|thing|card|box) (?:that has|with|showing|that shows) .+$|^close your (?:window|drawing|diagram|shape)s?$|^(?:done|finished) drawing$", re.I)
 OUR_MODELS_LIST = re.compile(r"^(?:(?:list|show|what are|read)(?: me)?(?: the| all(?: the)?| your)? (?:brep ?code )?(?:models?|designs?|catalog(?:ue)?|things)(?: (?:you|it|brep ?code) (?:can make|ha(?:s|ve)|know))?(?: in brep ?code)?"
                              r"|what can (?:you|brep ?code|it) (?:make|model|build|design)(?: in brep ?code)?|what models (?:do you|does (?:it|brep ?code)) have|(?:brep ?code )?model list)$", re.I)
@@ -364,11 +364,11 @@ NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, 
 # (2026-12-20: "close this window" sat 30 s inside an import, reading a .py file; by then other windows were in front.)
 WARM_MODULES = ("appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "clips", "common", "edits",
                 "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
-                "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "ocr", "onscreen", "outputs", "quicknotes",
+                "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "quicknotes",
                 "readalong", "screen", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
-                "steer.models", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
+                "steer.models", "steer.numbers", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "sounddevice", "traceback", "py_compile", "shutil")
@@ -1223,6 +1223,7 @@ NOT_MINE = object()          # a stage of Steerer.handle passes a request on wit
 from steer.speech import SpeechMixin
 from steer.setup import SetupMixin
 from steer.windows import WindowsMixin
+from steer.numbers import NumbersMixin
 from steer.mail import MailMixin
 from steer.local import LocalMixin
 from steer.tabs import TabsMixin
@@ -1236,7 +1237,7 @@ from steer.improve import ImproveMixin
 from steer.routes import RoutesMixin
 
 
-class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, LocalMixin, MarksMixin, EditingMixin, BrepMixin,
+class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, LocalMixin, MarksMixin, EditingMixin, BrepMixin, NumbersMixin,
               WatchMixin, DictationMixin, ModelMixin, ImproveMixin, RoutesMixin):
     """Bubbl's steerer: hears a request, works out where it goes (handle), and does it. Its parts are in steer/."""
     def __init__(self, args, listener=None, mouth=None):
@@ -1304,6 +1305,17 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             self.cut_off = (time.time(), plain.strip(" .?!,"))          # cut off mid-sentence: ask locally, no model (it took 9 s on 2026-12-16)
             print(f"\n> {command}   (cut off: waiting for the rest)")
             self.say(f"{plain.strip(' .?!,')[:1].upper() + plain.strip(' .?!,')[1:]}... what?", "heard")
+            return
+        # Numbers, without AI (2026-12-20): the sum of what's on screen, Windows Calculator, and typing the answer when asked.
+        import numbersum
+        from steer.numbers import CALCULATOR, TYPE_RESULT
+        nreq = numbersum.parse(command) or numbersum.parse(plain)
+        if nreq:
+            return self.sum_on_screen(nreq, command)
+        cm = CALCULATOR.match(command.strip())
+        if cm and (cm.group("expr") or cm.group("expr2") or "").strip():
+            return self.on_calculator((cm.group("expr") or cm.group("expr2")).strip(), command)
+        if TYPE_RESULT.match(plain.strip()) and self.type_result(command):
             return
         if OUR_REOPEN.match(plain.strip(" .?!")):
             shut = [c for c in screen.RECENTLY_CLOSED if time.time() - c[0] < 600]

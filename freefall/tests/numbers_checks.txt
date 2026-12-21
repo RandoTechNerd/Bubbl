@@ -1,0 +1,24 @@
+# Numbers without AI (2026-12-20): sums of what's on screen, Windows Calculator, the last answer, pointing and the lens
+[Untitled - Notepad] add all the numbers up => numbers on screen: sum of
+[Untitled - Notepad] add up the numbers in this line => numbers on screen: sum of this line
+[Untitled - Notepad] add the numbers in this column => numbers on screen
+[Untitled - Notepad] add the selected numbers => numbers on screen
+[Untitled - Notepad] what's the total => numbers on screen
+[Untitled - Notepad] average these => numbers on screen: average
+[Untitled - Notepad] add the numbers in this line and divide by 20 => numbers on screen
+[Untitled - Notepad] how many numbers are there => numbers on screen: count
+open the calculator and do 45 times 12 => calculator: 45*12
+use the calculator to work out 100 divided by 8 => calculator: 100/8
+do 3 plus 3 on the calculator => calculator: 3+3
+what's 3 plus 3 => 3 + 3 = 6
+minus 5 plus 12 => built in: calc
+what's negative 5 times 3 => built in: calc
+add milk to my to-do list => !numbers on screen
+add a new page => !numbers on screen
+open the calculator => !calculator:
+[Untitled - Notepad] point at this => (point at: under the pointer
+[Untitled - Notepad] magnify this button => (magnify: under the pointer
+[Untitled - Notepad] zoom into paragraph 2 => second paragraph
+square lens => (lens shape: square)
+make the lens a rectangle => (lens shape: rectangle)
+[Untitled - Notepad] put an arrow pointing at Save As => (marks: arrow

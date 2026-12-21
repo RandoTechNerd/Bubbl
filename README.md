@@ -286,6 +286,19 @@ out, "fix that" has the model correct mishearings, "done" leaves it unsent.
 warns you first, and "wait" holds it. In mail, or anywhere to do with buying, it never sends by itself and always
 asks for a spoken yes, even when you say "send it".
 
+**Numbers, without AI.** "What's 3 plus 3", "12 times 7", "15 percent of 80", "negative 5 times 3": the answer, with the
+sum shown ("3 + 3 = 6"); then "and then times 2" goes on from it. "Open the calculator and do 45 times 12" keys it into
+Windows Calculator and reads the answer back. On screen: "add all the numbers up", "add up the numbers in this line",
+"add the numbers in this column", "add the selected numbers", "average these", "how many numbers are there", "...and
+divide by 20", "...and divide by the number of items". It uses the selection if there is one, otherwise the line, paragraph
+or column at the cursor, or all the text; reads money, thousands separators, decimals, minus signs and percents; leaves
+out dates, times and phone numbers and says so; and shows the working ("Added 6 numbers: 12 + 4.5 + ... = 87.5; ÷ 20 =
+4.375"). Say "type it" to put the answer at the cursor; it never types it otherwise.
+
+**Pointing and magnifying.** "Put an arrow pointing at Save As", "point at this" (what the pointer is on), "magnify the
+second paragraph", "zoom into paragraph 2", "magnify this button". "Square lens", "make the lens a rectangle", and "close
+the lens" when you're done.
+
 **Send by saying so.** In a chat or prompt box (Claude, ChatGPT and the like), end what you're saying with "send message",
 "end of message", "prompt now", "Bubbl enter", "Bubbl send" or "Bubbl click send", or say one on its own right after. No
 wake phrase. The phrase isn't typed: the bubble shows the whole message for a moment, then it's sent (Enter, or the app's

@@ -55,7 +55,8 @@ _LIKE = r"(?:to |into |like |look like |looks like |shaped like |in the shape of
 ASK = (re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*{_VERB} {LENS}(?: shape| outline)?(?: to be| be)? (?:{_LIKE})?(?:an? |the )?(?P<what>.+?)(?:[- ]shaped| shape)?$", re.I),
        re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*(?:(?:make|give me|use|i want|let's have|switch to|try) )?(?:an? |the )?(?P<what>.+?)[- ]shaped {LENS}$", re.I),
        re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*{LENS} shape(?: to| is| should be|:)? (?:an? |the )?(?P<what>.+)$", re.I),
-       re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*(?:shape|cut) {LENS} (?:like|into|as) (?:an? |the )?(?P<what>.+)$", re.I))
+       re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*(?:shape|cut) {LENS} (?:like|into|as) (?:an? |the )?(?P<what>.+)$", re.I),
+       re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*(?:(?:make it|use|i want|give me|switch to) )?(?:an? |the )?(?P<what>square|rectangle|oblong|round|circle|oval){{1}}(?:ular)? {LENS}$", re.I))
 RESET = re.compile(rf"^(?:(?:can you|could you|please|now)\s+)*(?:reset|restore|undo) {LENS} shape$|^{_VERB} {LENS} (?:round|a circle|normal|back to (?:normal|a circle|round))(?: again)?$", re.I)
 SHAPE_WORDS = re.compile(r"\b(?:shape|shaped|look like|looks like|like (?:a|an|the)|letter|word|number|emoji|outline|silhouette)\b", re.I)
 _NOT = re.compile(r"^(?:bigger|smaller|larger|wider|taller|narrower|stronger|weaker|closer|further|more|less|in|out|on|off|follow\b|stop|go\b|away|\d+(?:\.\d+)?\s*(?:x|times)\b|\d+(?:\.\d+)?$|twice|double|half|faster|slower|clear|see.?through|darker|lighter)\b", re.I)

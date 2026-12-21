@@ -10,6 +10,8 @@ from PyQt6.QtCore import QTimer
 
 STATE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.environ.get("TEMP", "."), "bubbl_edit_pad.json")
 TEXT = "hello world. this is the edit pad.\n" + "\n".join(f"Line {n}: the quick brown fox jumps over the lazy dog." for n in range(1, 121))
+if os.environ.get("BUBBL_EDIT_PAD_TEXT"):                  # a test's own text (numbers, paragraphs), from a file
+    TEXT = open(os.environ["BUBBL_EDIT_PAD_TEXT"], encoding="utf-8").read()
 
 app = QApplication(sys.argv)
 w = QMainWindow(); w.setWindowTitle("Bubbl Edit Pad"); w.resize(900, 640)
