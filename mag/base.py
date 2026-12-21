@@ -178,6 +178,35 @@ def set_dpi_aware():
 def restore_cursors(): P.restore_cursors()
 
 
+def mac_app_name():
+    """Called before the QApplication is made. On a Mac the lens is a plain Python process, so the Dock and the menu bar
+    called it "python3.12": it takes Bubbl's name instead. Nothing to do on Windows."""
+    if sys.platform != "darwin":
+        return
+    # Qt brings the whole app to the front whenever one of its windows is raised. The bubble raises itself each time it
+    # changes, so it kept taking the keyboard from whatever the person was typing in. Raised, never activated.
+    os.environ["QT_MAC_SET_RAISE_PROCESS"] = "0"
+    try:
+        from Foundation import NSBundle
+        info = NSBundle.mainBundle().infoDictionary()
+        info["CFBundleName"] = info["CFBundleDisplayName"] = "Bubbl"
+    except Exception as e:
+        log_msg(f"APP NAME: {e}")
+
+
+def mac_menu_bar_only():
+    """Called once the QApplication is made. On Windows the lens lives in the tray, never on the taskbar; on a Mac that is
+    the menu bar, with no Dock icon (an "accessory" app, as menu-bar utilities are). Its windows still show and take the
+    keyboard when asked."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
+        NSApplication.sharedApplication().setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+    except Exception as e:
+        log_msg(f"MENU BAR ONLY: {e}")
+
+
 def keep_tool_windows_shown(app):
     """macOS hides a tool window (Qt.Tool: the bubble, its cards, the outlines, the menus) whenever its app is not the one
     in front, so the bubble vanished as soon as the person clicked anywhere else. Each one is told to stay as it is shown.
