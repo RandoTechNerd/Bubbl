@@ -384,6 +384,24 @@ def warm_imports(names=WARM_MODULES):
     return time.perf_counter() - t0, failed
 
 
+def check_permissions():
+    """A Mac has to allow Bubbl to hear, see and press keys. Say plainly what is still off, and for which app, and show the
+    card with a button for each (Windows asks for none of these, so nothing happens there)."""
+    try:
+        perms = P.permissions()
+    except Exception as e:
+        print(f"   (could not check permissions: {type(e).__name__})"); return
+    missing = [p for p in perms if p["ok"] is not True]
+    if not missing:
+        return
+    app = missing[0]["app"]
+    print(f"\nmacOS has not allowed everything Bubbl needs yet. In System Settings > Privacy & Security, turn on {app} for:")
+    for p in missing:
+        print(f"   - {p['name']}: {p['why']}" + ("  (it will ask the first time)" if p["ok"] is None else ""))
+    print(f"The card on screen has a button for each. Some only count after {app} is quit and opened again.\n")
+    zoomer.permissions()
+
+
 def mic_index(name):
     """The sound device number for a microphone chosen by name, or None for the Windows default (or if it is gone)."""
     if not name:
@@ -1816,9 +1834,12 @@ def main():
     pass                    # voice is imported at the top
     mutex = P.claim_single("FreeFall.Steerer.Running" + os.environ.get("FREEFALL_INSTANCE", ""))
     if mutex is None:                                  # already running: one listener is plenty
+        print("Bubbl is already running (one copy at a time), so this one stops. To restart it, quit it from the bubble's\n"
+              "menu first, or use the start script, which closes the running copy.")
         zoomer.bubble("Already here.", "heard", ttl=4)
         return
     zoomer.ensure_running()
+    check_permissions()
     cached = os.path.isdir(os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub", f"models--Systran--faster-whisper-{args.whisper}"))
     zoomer.bubble("Getting my ears ready..." if cached else "First run: downloading the speech model. About a minute, once.", "working", ttl=600)
     print(f"Loading the speech model ({args.whisper})...")

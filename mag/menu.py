@@ -105,6 +105,10 @@ class BubblePanel(QWidget):
             rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
         head("Where it rests"); self.c_rest = QCheckBox("Rest in the taskbar until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
         b_home = QPushButton("Reset bubble position"); b_home.clicked.connect(lambda: self.owner.home.reset_home()); sl.addWidget(b_home)
+        if P.permissions():                       # a Mac: what it has to allow (Windows asks for none of it)
+            head("Permissions")
+            b_perm = QPushButton("Check what macOS allows"); sl.addWidget(b_perm)
+            b_perm.clicked.connect(lambda: __import__("mag.permissions", fromlist=["show_card"]).show_card())
         head("Bubble size")
         self.s_size = QSlider(Qt.Orientation.Horizontal); self.s_size.setRange(60, 200); self.s_size.setSingleStep(5); self.s_size.setPageStep(20)
         self.s_size.setStyleSheet("QSlider{min-height:26px;} QSlider::groove:horizontal{height:6px;background:#263244;border-radius:3px;}"

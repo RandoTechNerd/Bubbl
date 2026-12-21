@@ -275,6 +275,8 @@ class Magnifier(QWidget):
             return {"ok": True}
         if cmd == "coin": return {"ok": bool(self.home.coin(str(msg.get("result", "heads")), str(msg.get("finish", "silver")), bool(msg.get("sound"))))}
         if cmd == "awake": self.home.awake(float(msg.get("left", 0)), float(msg.get("total", 300))); return {"ok": True}
+        if cmd == "permissions":
+            from mag import permissions; return {"ok": bool(permissions.show_card())}
         if cmd == "setup_end":
             from mag import ready; ready.show_card(self); return {"ok": True}
         if cmd == "level": self.home.level(msg.get("v", 0)); self.spot.level(msg.get("v", 0)); return {"ok": True}      # microphone level, many times a second

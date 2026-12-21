@@ -258,6 +258,15 @@ class Platform:
         """Open the system's settings at a page: "bluetooth", or "bluetooth-pair" (adding a new device)."""
         self._todo("open_settings")
 
+    # ------------------------------------------------------------------ what the system must allow
+    def permissions(self):
+        """What the system has to allow before Bubbl can work: [{"key", "name", "why", "ok": True/False/None (not asked
+        yet)}], and "app": the app the person allows it for. Nothing on Windows, which asks for none of these."""
+        return []
+
+    def request_permission(self, key):
+        """Ask for one of permissions() (the system's own prompt) and open the settings page where it is turned on."""
+
     # ------------------------------------------------------------------ reading what is in a window
     def prepare_reading(self):
         """Load what reading windows needs. screen.py calls it on import, so the cost is paid at start-up."""

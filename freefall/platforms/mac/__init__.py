@@ -182,6 +182,16 @@ class MacPlatform(Platform):
         except Exception:
             return None
 
+    # ------------------------------------------------------------------ permissions (permissions.py)
+    def permissions(self):
+        from platforms.mac import permissions as pm
+        st, app = pm.status(), pm.responsible_app()
+        return [{"key": k, "name": pm.WHAT[k][0], "why": pm.WHAT[k][1], "ok": st.get(k), "app": app} for k in pm.WHAT]
+
+    def request_permission(self, key):
+        from platforms.mac import permissions as pm
+        pm.request(key)
+
     # ------------------------------------------------------------------ secrets (secrets.py: the Keychain)
     def protect_secret(self, text):
         from platforms.mac import secrets

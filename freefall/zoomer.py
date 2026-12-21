@@ -107,6 +107,11 @@ def panel(page="settings", section=None):
     return _send({"cmd": "panel", "page": page, **({"section": section} if section else {})})
 
 
+def permissions():
+    """Show what the system still has to allow (a Mac's privacy switches), with a button for each."""
+    return _send({"cmd": "permissions"})
+
+
 def panel_close():
     return _send({"cmd": "panel", "close": True})
 
