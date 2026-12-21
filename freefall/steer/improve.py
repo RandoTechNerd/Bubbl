@@ -46,7 +46,7 @@ class ImproveMixin:
                 self.say("Saved your feedback.", "happy")
                 return
             try:
-                hands._clip_set(13, prompt)                      # CF_UNICODETEXT: ready to paste into a coding agent or an issue
+                hands._clip_set(hands.CF_TEXT, prompt)           # ready to paste into a coding agent or an issue
             except Exception:
                 pass
             lack = "this is the installed app, which has no source code to edit" if why_not else "there is no coding agent on this PC"

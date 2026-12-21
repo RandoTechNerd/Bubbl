@@ -127,7 +127,7 @@ def engine_wanted():
     """"parakeet" (the default) or "whisper", from Bubbl's settings (speech_engine)."""
     import json, os
     try:
-        path = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "settings.json")
+        path = os.path.join(P.data_root(), "Bubbl", "settings.json")
         return str(json.load(open(path, encoding="utf-8")).get("speech_engine", "parakeet")).lower()
     except Exception:
         return "parakeet"
@@ -357,12 +357,11 @@ class Listener(threading.Thread):
         vks = tuple(self.ptt_vk) if isinstance(self.ptt_vk, (tuple, list)) else (self.ptt_vk,)
         if getattr(self, "_gate", None) is None or self._gate.vks != vks:
             self._gate = HoldGate(vks)
-        u = ctypes.windll.user32
-        if not any(u.GetAsyncKeyState(v) & 0x8000 for v in vks):
+        if not any(P.is_key_down(v) for v in vks):
             return self._gate.update(time.monotonic(), set())
         if getattr(self, "_wheel", None) is None:
             self._wheel = WheelWatch(); self._wheel.start()          # Ctrl+scroll: the wheel can't be read any other way
-        down = {v for v in range(1, 255) if u.GetAsyncKeyState(v) & 0x8001}
+        down = {v for v in range(1, 255) if P.key_down_or_pressed(v)}
         return self._gate.update(time.monotonic(), down, self._wheel.at)
 
     def run(self):
@@ -544,8 +543,9 @@ class Listener(threading.Thread):
 
 
 import os as _os
+from platforms import P
 
-VOICE_DIR = _os.path.join(_os.environ.get("APPDATA") or _os.path.expanduser("~"), "Bubbl", "voices")
+VOICE_DIR = _os.path.join(P.data_root(), "Bubbl", "voices")
 KOKORO_FILES = {"kokoro-v1.0.int8.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx",
                 "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"}
 # The optional voices. Each is an original blend of Kokoro's open voices (Apache 2.0, runs on this PC), with a Windows voice
@@ -615,9 +615,7 @@ class Mouth:
 
     def _speaker(self):
         try:
-            import comtypes, comtypes.client
-            comtypes.CoInitialize()
-            self.voice = comtypes.client.CreateObject("SAPI.SpVoice")
+            self.voice = P.speech_voice()                        # Windows: SAPI's SpVoice, made on (and owned by) this thread
             self.voice.Rate = 2
             self._default_token = self.voice.Voice
         except Exception:
@@ -682,15 +680,15 @@ class Mouth:
         import sounddevice as sd
         k = self._natural(); cfg = VOICES[vid]
         style = sum(w * k.get_voice_style(n) for n, w in cfg["blend"].items())
-        pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); x0, y0 = pt.x, pt.y
+        x0, y0 = P.cursor_pos()
         for chunk in re.findall(r"[^.!?]+[.!?]*", text) or [text]:
             if not chunk.strip():
                 continue
             audio, rate = k.create(chunk.strip(), voice=style, speed=cfg["speed"], lang="en-gb" if vid in ("storyteller", "gentle") else "en-us")
             sd.play(audio, rate); end = time.monotonic() + len(audio) / rate
             while time.monotonic() < end:
-                time.sleep(0.05); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
-                if ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000 or abs(pt.x - x0) + abs(pt.y - y0) > 60 or self.stopped:
+                time.sleep(0.05); x, y = P.cursor_pos()
+                if P.is_key_down(0x1B) or abs(x - x0) + abs(y - y0) > 60 or self.stopped:
                     sd.stop(); self.stopped = False; return
         sd.wait()
 
@@ -743,14 +741,14 @@ class Mouth:
             # Spoken in the background and watched: pressing Escape or moving the mouse stops it at once, so reading a long
             # page aloud never holds the PC hostage. (The microphone is closed while it speaks, so it cannot hear itself.)
             self.voice.Speak(pre + _xml(text) + post if pre else text, 1 | (8 if pre else 0))       # 8 = the text is SAPI XML
-            pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); x0, y0 = pt.x, pt.y
+            x0, y0 = P.cursor_pos()
             cap = time.monotonic() + 3.0 + 2.0 * (0.5 + 0.45 * len(text.split()))        # twice what the words need, and a little
             while not self.voice.WaitUntilDone(80):
                 if time.monotonic() > cap:
                     print("   (speech: the Windows voice stalled, so it was stopped)")
                     self.voice.Speak("", 2); break
-                ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
-                if ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000 or abs(pt.x - x0) + abs(pt.y - y0) > 60 or self.stopped:
+                x, y = P.cursor_pos()
+                if P.is_key_down(0x1B) or abs(x - x0) + abs(y - y0) > 60 or self.stopped:
                     self.voice.Speak("", 2); self.stopped = False; break       # purge: stop talking now
         finally:
             if self.listener:

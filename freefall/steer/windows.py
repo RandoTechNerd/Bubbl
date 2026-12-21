@@ -150,7 +150,7 @@ class WindowsMixin:
         if self.args.dry_run:
             return
         os.makedirs(os.path.dirname(log), exist_ok=True)
-        subprocess.Popen(cmd, creationflags=0x08000000 | 0x00000008)                  # no console window; not tied to Bubbl
+        subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))   # Windows: no console window; not tied to Bubbl
         for _ in range(60):
             time.sleep(0.1); h = screen.find_window(title)
             if h: break

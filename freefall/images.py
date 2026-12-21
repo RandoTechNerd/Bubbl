@@ -20,6 +20,7 @@ import base64
 import io
 import json
 import os
+from platforms import P
 import re
 import tempfile
 import time
@@ -121,7 +122,7 @@ GEMINI_PREFIXES = ("AIza", "AQ.")
 
 
 def _dir():
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl")
+    return os.path.join(P.data_root(), "Bubbl")
 
 
 def _settings():
@@ -133,20 +134,10 @@ def _settings():
 
 
 def _unprotect(hexed):
-    """Read back a secret stored with Windows DPAPI (only this Windows account can)."""
-    import ctypes
-    from ctypes import wintypes
-
-    class BLOB(ctypes.Structure):
-        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    """Read back a secret stored by the bubble menu (only this account on this computer can)."""
     try:
-        raw = bytes.fromhex(hexed)
-        src = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char))); out = BLOB()
-        if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
-            return ""
-        data = ctypes.string_at(out.pbData, out.cbData); ctypes.windll.kernel32.LocalFree(out.pbData)
-        return data.decode("utf-8")
-    except (ValueError, OSError, AttributeError):
+        return P.unprotect_secret(hexed)
+    except (ValueError, OSError, AttributeError, NotImplementedError):
         return ""
 
 

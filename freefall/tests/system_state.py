@@ -8,7 +8,8 @@ Covers: screen brightness, speaker volume and mute, microphone mute, the default
 Bluetooth (and any other radio Windows lists), Night light and Do not disturb. Tests must stub the calls that change
 these (tests/dryrun_leaks.py proves practice mode cannot); this is the net under that.
 """
-import json, os, subprocess, sys, winreg
+import json, os, subprocess, sys
+if sys.platform == "win32": import winreg
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, ROOT)
 
 
@@ -22,6 +23,8 @@ def _reg(path, name):
 
 
 def read():
+    if sys.platform != "win32":
+        return {"covered": f"nothing yet on {sys.platform}: this net reads Windows' own settings only (the Mac port's phase 1)"}
     import comtypes
     comtypes.CoInitialize()
     import sysctl, freefall

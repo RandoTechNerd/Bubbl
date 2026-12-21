@@ -8,6 +8,7 @@ A line may start with the window in front, in brackets, and end with what must h
 "=>" is a piece of the output that must be there; "!" in front means it must not. With any of those the run ends
 with a PASS/FAIL count and exit code 1 if one failed. A bracketed window is the only window open for that line."""
 import argparse, contextlib, io, os, re, sys, time, types
+if sys.platform != "win32": os.environ.setdefault("BUBBL_PLATFORM", "fake")      # the pretend computer (platforms/fake.py) off Windows
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT); os.chdir(ROOT)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import freefall, hands, screen, zoomer, everyday, subprocess, webbrowser

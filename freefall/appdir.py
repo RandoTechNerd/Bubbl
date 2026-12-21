@@ -5,9 +5,10 @@ the saved key, sticky notes, clips, voices, backups) is copied across. The old f
 FreeFall that is still installed keeps working with its own copy.
 """
 import os
+from platforms import P
 import shutil
 
-ROOT = os.environ.get("APPDATA") or os.path.expanduser("~")
+ROOT = P.data_root()
 DIR = os.path.join(ROOT, "Bubbl")
 OLD = os.path.join(ROOT, "FreeFall")
 

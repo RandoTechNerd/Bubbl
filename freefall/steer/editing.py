@@ -57,8 +57,7 @@ class EditingMixin:
         if plan.get("error"):
             self.say(plan["error"], "sad"); return True
         if plan.get("copy") is not None:
-            import win32clipboard as wc
-            hands._clip_set(wc.CF_UNICODETEXT, plan["copy"].replace("\r\n", "\n").replace("\n", "\r\n"), private=False)
+            hands._clip_set(hands.CF_TEXT, plan["copy"].replace("\r\n", "\n").replace("\n", "\r\n"), private=False)
             try:
                 clips.remember(plan["copy"], source=title) if hasattr(clips, "remember") else None
             except Exception:

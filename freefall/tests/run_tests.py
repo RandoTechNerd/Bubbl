@@ -10,6 +10,8 @@ import json
 import os
 # Never the person's own Bubbl: the live part starts its own lens on a test port (with its own registry settings and log).
 os.environ.setdefault("FREEFALL_PORT", "47836")
+# Anywhere but Windows the checks run against the pretend computer (platforms/fake.py): nothing real is pressed or read.
+if __import__("sys").platform != "win32": os.environ.setdefault("BUBBL_PLATFORM", "fake")
 import subprocess
 import sys
 import tempfile
@@ -481,7 +483,8 @@ def unit():
         check("bubble: double-click mutes and unmutes; triple-click pauses and carries on, and leaves mute as it was", (a, b, c, d, e) == ((True, False), (False, False), (False, True), (False, False), (False, False))
               and paused_text[0].startswith("Paused") and paused_text[1] == "muted" and said[-1][0] == "Listening", str((a, b, c, d, e)))
     finally:
-        os.environ["APPDATA"] = real_appdata
+        if real_appdata is None: os.environ.pop("APPDATA", None)          # a Mac has no APPDATA of its own
+        else: os.environ["APPDATA"] = real_appdata
     check("safety: 'print it' is a key that waits for a yes", __import__("freefall").local_key("print it")[0] in __import__("freefall").RISKY_KEYS and __import__("freefall").local_key("scroll down") is None
           or __import__("freefall").local_key("print it")[0] in __import__("freefall").RISKY_KEYS)
     check("stop word", bool(voice.STOP.match("Stop.")) and not voice.STOP.match("click stop sign"))

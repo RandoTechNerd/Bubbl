@@ -1,85 +1,48 @@
-"""Reads what is on screen as structure, not pixels: the Windows UI Automation tree of a window.
-
-One cached FindAll per window returns every visible control with its name, type and rectangle,
-so a whole window costs a single cross-process call instead of a screenshot and a vision model.
+"""Reads what is on screen as structure, not pixels: the controls of a window, as the platform's accessibility layer
+reports them (UI Automation on Windows: one cached FindAll per window, a single cross-process call instead of a
+screenshot and a vision model). The platform reads; which window is meant and what is worth keeping is decided here.
 """
-import ctypes
 import time
-from ctypes import wintypes
 
-try:
-    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # rectangles in raw pixels
-except Exception:
-    pass
+from platforms import P
 
-import comtypes
-import comtypes.client
+P.set_dpi_aware()                # rectangles in raw pixels
+P.prepare_reading()
 
-comtypes.client.GetModule("UIAutomationCore.dll")
-from comtypes.gen import UIAutomationClient as UIA  # noqa: E402
-
-_user32 = ctypes.windll.user32
-_uia = None
-
-# UIA property ids
+# UI Automation property ids, for the places that still talk to the Windows client directly (_client)
 P_RECT, P_TYPE, P_NAME, P_ENABLED, P_PASSWORD, P_OFFSCREEN, P_VALUE = 30001, 30003, 30005, 30010, 30019, 30022, 30045
 
-ROLES = {
-    50000: "button", 50002: "checkbox", 50003: "combobox", 50004: "edit", 50005: "link",
-    50007: "listitem", 50011: "menuitem", 50013: "radio", 50015: "slider", 50019: "tab",
-    50024: "treeitem", 50029: "dataitem", 50030: "document", 50031: "splitbutton", 50034: "header",
-}
-NAMELESS_OK = {"edit", "document", "combobox"}
 MAX_ELEMENTS = 300
 
 
 def _client():
-    global _uia
-    if _uia is None:
-        _uia = comtypes.CoCreateInstance(UIA.CUIAutomation._reg_clsid_, interface=UIA.IUIAutomation,
-                                         clsctx=comtypes.CLSCTX_INPROC_SERVER)
-    return _uia
+    return P.ui_client()
 
 
 def window_title(hwnd):
-    buf = ctypes.create_unicode_buffer(512)
-    _user32.GetWindowTextW(wintypes.HWND(hwnd), buf, 512)
-    return buf.value
+    return P.window_title(hwnd)
 
 
 def _pid(hwnd):
-    pid = wintypes.DWORD()
-    _user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
-    return pid.value
+    return P.window_pid(hwnd)
 
 
 def _top_windows(minimised=False):
-    out = []
-    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def cb(hwnd, _):
-        if _user32.IsWindowVisible(hwnd) and (minimised or not _user32.IsIconic(hwnd)):
-            out.append(int(hwnd))
-        return True
-
-    _user32.EnumWindows(proto(cb), 0)
-    return out  # top of the z-order first
+    return P.top_windows(minimised)  # top of the z-order first
 
 
 TERMINALS = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "mintty", "VirtualConsoleClass")
 
 
 def _class(hwnd):
-    buf = ctypes.create_unicode_buffer(128)
-    _user32.GetClassNameW(wintypes.HWND(hwnd), buf, 128)
-    return buf.value
+    return P.window_class(hwnd)
 
 
 def foreground_window(behind=False):
     """The window the person is working in. With behind=True (typed mode), a terminal in front is skipped,
     because that is just where the command was typed. Any other window in front is the target as it stands:
     guessing "the one behind" once sent keystrokes to the wrong app."""
-    fg = int(_user32.GetForegroundWindow() or 0)
+    fg = P.foreground_window()
     in_terminal = behind and fg and _class(fg) in TERMINALS
     if fg and not in_terminal and window_title(fg) not in OURS:
         return fg
@@ -219,58 +182,31 @@ def window_score(want):
 
 
 def activate(hwnd):
-    """Bring a window to the front. Windows refuses this from a background program unless we
-    briefly join the input queue of whatever is in front."""
-    k32 = ctypes.windll.kernel32
-    fg = _user32.GetForegroundWindow()
-    mine, theirs = k32.GetCurrentThreadId(), _user32.GetWindowThreadProcessId(fg, None)
-    if _user32.IsIconic(wintypes.HWND(hwnd)):
-        _user32.ShowWindow(wintypes.HWND(hwnd), 9)   # SW_RESTORE
-    _user32.AttachThreadInput(mine, theirs, True)
-    try:
-        _user32.BringWindowToTop(wintypes.HWND(hwnd))
-        _user32.SetForegroundWindow(wintypes.HWND(hwnd))
-    finally:
-        _user32.AttachThreadInput(mine, theirs, False)
-    if int(_user32.GetForegroundWindow() or 0) != int(hwnd):
-        # Windows said no (it does, to a program that has not just been clicked or typed into). A tap of Alt counts as
-        # the person's own input and lifts the lock; if even that fails, ask the shell to switch as Alt+Tab would.
-        _user32.keybd_event(0x12, 0, 0, 0); _user32.keybd_event(0x12, 0, 2, 0)
-        _user32.SetForegroundWindow(wintypes.HWND(hwnd))
-        if int(_user32.GetForegroundWindow() or 0) != int(hwnd):
-            _user32.SwitchToThisWindow(wintypes.HWND(hwnd), True)
-    return int(_user32.GetForegroundWindow() or 0) == int(hwnd)
-
-
-class _MONITORINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+    """Bring a window to the front. True if it got there."""
+    return P.activate(hwnd)
 
 
 def bring_here(hwnd, force=False):
     """Make sure a window is actually on a screen the person can see. force=True moves it to the screen the mouse
     is on even if it was fine where it was ("bring Chrome here"). Returns True if it had to move."""
-    if _user32.IsIconic(wintypes.HWND(hwnd)):
-        _user32.ShowWindow(wintypes.HWND(hwnd), 9)                     # SW_RESTORE
-    pt = wintypes.POINT(); _user32.GetCursorPos(ctypes.byref(pt))
-    _user32.MonitorFromPoint.restype = ctypes.c_void_p; _user32.MonitorFromWindow.restype = ctypes.c_void_p
-    here = _user32.MonitorFromPoint(pt, 2)                             # nearest monitor to the mouse
-    info = _MONITORINFO(); info.cbSize = ctypes.sizeof(_MONITORINFO)
-    _user32.GetMonitorInfoW(ctypes.c_void_p(here), ctypes.byref(info))
-    wl, wt, wr, wb = info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom
+    if P.is_minimised(hwnd):
+        P.show_window(hwnd, "restore")
+    here = P.monitor_at(*P.cursor_pos())                               # nearest monitor to the mouse
+    wl, wt, wr, wb = P.work_area(here) or (0, 0, 0, 0)
     l, t, r, b = _window_rect(hwnd)
     seen = max(0, min(r, wr) - max(l, wl)) * max(0, min(b, wb) - max(t, wt))       # how much of it is on this screen
-    elsewhere = _user32.MonitorFromWindow(wintypes.HWND(hwnd), 2) != here
-    lost = seen < 0.25 * max(1, (r - l) * (b - t)) and _user32.MonitorFromWindow(wintypes.HWND(hwnd), 0) is None   # off every screen
+    elsewhere = P.monitor_of(hwnd) != here
+    lost = seen < 0.25 * max(1, (r - l) * (b - t)) and P.monitor_of(hwnd, nearest=False) is None   # off every screen
     if not (lost or (force and (elsewhere or seen < 0.6 * max(1, (r - l) * (b - t))))):
         return False
-    was_max = bool(_user32.IsZoomed(wintypes.HWND(hwnd)))
+    was_max = P.is_maximised(hwnd)
     if was_max:
-        _user32.ShowWindow(wintypes.HWND(hwnd), 9)
+        P.show_window(hwnd, "restore")
         l, t, r, b = _window_rect(hwnd)
     w, h = min(r - l, wr - wl), min(b - t, wb - wt)
-    _user32.SetWindowPos(wintypes.HWND(hwnd), None, wl + (wr - wl - w) // 2, wt + (wb - wt - h) // 2, w, h, 0x0004 | 0x0010)   # centred on this screen
+    P.move_window(hwnd, wl + (wr - wl - w) // 2, wt + (wb - wt - h) // 2, w, h)   # centred on this screen
     if was_max:
-        _user32.ShowWindow(wintypes.HWND(hwnd), 3)
+        P.show_window(hwnd, "maximize")
     return True
 
 
@@ -278,16 +214,16 @@ RECENTLY_CLOSED = []          # (time, title, was a browser) for "open that back
 
 
 def still_open(hwnd):
-    return bool(hwnd) and bool(_user32.IsWindow(wintypes.HWND(hwnd))) and bool(_user32.IsWindowVisible(wintypes.HWND(hwnd)))
+    return bool(hwnd) and P.is_window(hwnd)
 
 
 def window_action(hwnd, what):
     """minimize / maximize / restore / close a window."""
     if what == "close":
         RECENTLY_CLOSED.append((time.time(), window_title(hwnd), is_browser(hwnd))); del RECENTLY_CLOSED[:-8]
-        _user32.PostMessageW(wintypes.HWND(hwnd), 0x0010, 0, 0)       # WM_CLOSE: the app still gets to ask about unsaved work
+        P.close_window(hwnd)                       # as its own close button: the app still gets to ask about unsaved work
     else:
-        _user32.ShowWindow(wintypes.HWND(hwnd), {"minimize": 6, "maximize": 3, "restore": 9}[what])
+        P.show_window(hwnd, what)
 
 
 def main_textbox(elements):
@@ -307,88 +243,39 @@ def main_textbox(elements):
 def off_screen(rect):
     """Is any of this rectangle (raw pixels) outside the work area of the screen it is mostly on?"""
     l, t, r, b = rect
-    mon = _user32.MonitorFromPoint(wintypes.POINT((l + r) // 2, (t + b) // 2), 2)     # the nearest screen
-    info = (ctypes.c_long * 10)(); info[0] = 40
-    if not _user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+    work = P.work_area(P.monitor_at((l + r) // 2, (t + b) // 2))                     # the nearest screen
+    if not work:
         return False
-    wl, wt, wr, wb = info[5], info[6], info[7], info[8]                                  # rcWork
+    wl, wt, wr, wb = work
     return l < wl or t < wt or r > wr or b > wb
 
 
 def into_view(hwnd):
     """Slide a window that hangs off its screen back onto it (keeping its size if it fits). True if it moved."""
     l, t, r, b = _window_rect(hwnd)
-    mon = _user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)
-    info = (ctypes.c_long * 10)(); info[0] = 40
-    if not _user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+    work = P.work_area(P.monitor_of(hwnd))
+    if not work:
         return False
-    wl, wt, wr, wb = info[5], info[6], info[7], info[8]
+    wl, wt, wr, wb = work
     w, h = min(r - l, wr - wl), min(b - t, wb - wt)
     x, y = max(wl, min(l, wr - w)), max(wt, min(t, wb - h))
     if (x, y, w, h) == (l, t, r - l, b - t):
         return False
-    _user32.SetWindowPos(wintypes.HWND(hwnd), 0, x, y, w, h, 0x0014)     # no z-order change, no activation
+    P.move_window(hwnd, x, y, w, h)                                       # no z-order change, no activation
     import hands
     hands.ACTS[0] += 1                                                    # everything read from it before has moved: read it afresh
     return True
 
 
 def _window_rect(hwnd):
-    r = wintypes.RECT()
-    _user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
-    return r.left, r.top, r.right, r.bottom
+    return P.window_rect(hwnd)
 
 
 def _read_one(hwnd, out, seen, rich=False):
-    uia = _client()
-    cr = uia.CreateCacheRequest()
-    for pid in (P_RECT, P_TYPE, P_NAME, P_ENABLED, P_PASSWORD, P_VALUE):
-        cr.AddProperty(pid)
-    cond = uia.CreateAndCondition(uia.ControlViewCondition, uia.CreatePropertyCondition(P_OFFSCREEN, False))
-    try:
-        root = uia.ElementFromHandle(ctypes.c_void_p(hwnd))
-        found = root.FindAllBuildCache(UIA.TreeScope_Descendants, cond, cr)
-    except comtypes.COMError:
-        return
-    wl, wt, wr, wb = _window_rect(hwnd)
-    room = MAX_ELEMENTS - len(out); got = []; texts = sum(1 for e in out if e["role"] == "text")
+    room = MAX_ELEMENTS - len(out); texts = sum(1 for e in out if e["role"] == "text")
     if room <= 0:
         return
-    for i in range(min(found.Length, 4000)):
-        if len(got) >= 1600:                  # a page can list thousands of rows: enough is gathered to choose well from
-            break
-        el = found.GetElement(i)
-        try:
-            role = ROLES.get(el.CachedControlType)
-            if role is None and rich and el.CachedControlType == 50020:
-                role = "text"   # plain words on the page: only wanted when a model needs to understand what is going on
-            if role is None or not el.CachedIsEnabled:
-                continue
-            if el.CachedIsPassword:
-                continue  # password fields are never read, shown to the model, or typed into
-            name = (el.CachedName or "").strip()
-            if not name and role not in NAMELESS_OK:
-                continue
-            if role == "text":
-                if len(name) < 2 or texts >= 90:
-                    continue
-                texts += 1
-            r = el.CachedBoundingRectangle
-            rect = (r.left, r.top, r.right, r.bottom)
-            if rect[2] - rect[0] < 3 or rect[3] - rect[1] < 3:
-                continue
-            if rect[2] <= wl or rect[0] >= wr or rect[3] <= wt or rect[1] >= wb:
-                continue
-            key = (role, name, rect)
-            if key in seen:
-                continue
-            seen.add(key)
-            value = ""
-            if role in ("edit", "combobox"):
-                value = str(el.GetCachedPropertyValue(P_VALUE) or "")[:80]
-            got.append({"role": role, "name": name[:140 if role == "text" else 80], "rect": rect, "value": value})
-        except comtypes.COMError:
-            continue
+    got = P.controls(hwnd, rich, seen, texts)
     if len(got) > room:
         got = _most_useful(got, room, _focus_box(hwnd))
     for e in got:
@@ -401,20 +288,7 @@ def _focus_box(hwnd):
     try:
         if foreground_window() != hwnd:
             return None                                         # the keyboard is in some other window
-        uia = _client(); el = uia.GetFocusedElement(); walker = uia.ControlViewWalker
-        wl, wt, wr, wb = _window_rect(hwnd); area = max(1, (wr - wl) * (wb - wt)); best = None
-        for _ in range(40):
-            if el is None:
-                break
-            r = el.CurrentBoundingRectangle; box = (r.left, r.top, r.right, r.bottom); a = (box[2] - box[0]) * (box[3] - box[1])
-            if box[0] < wl - 4 or box[1] < wt - 4 or box[2] > wr + 4 or box[3] > wb + 4:
-                return None if best is None else best          # the focus is not in this window at all
-            if 0 < a <= 0.62 * area:
-                best = box                                      # the largest thing round the focus that is still only part of the window
-            elif a > 0.62 * area:
-                break
-            el = walker.GetParentElement(el)
-        return best
+        return P.focus_box(hwnd)
     except Exception:
         return None
 
@@ -456,8 +330,8 @@ def popups(hwnd):
         l, t, r, b = _window_rect(h)
         if r - l < 60 or b - t < 40:
             continue
-        owned = _user32.GetWindow(wintypes.HWND(h), 4) == hwnd                       # GW_OWNER: a dialog this very window put up
-        dialog = _class(h) == "#32770"
+        owned = P.window_owner(h) == hwnd                                            # a dialog this very window put up
+        dialog = P.is_dialog(h)
         # Otherwise it only counts if it sits in front of the window, inside it, and is clearly smaller: a second document
         # window, a slide show, or a tool palette of the same program is not a pop-up, and must never be "dismissed".
         small_on_top = i < mine and (r - l) * (b - t) < 0.5 * max(1, (mr - ml) * (mb - mt)) and ml <= (l + r) / 2 <= mr and mt <= (t + b) / 2 <= mb
@@ -495,10 +369,7 @@ def warm(hwnd=None):
     done = threading.Event(); _WARMING[hwnd] = done
     def go():
         import hands
-        try:
-            import pythoncom; pythoncom.CoInitialize()
-        except Exception:
-            pass
+        P.thread_init()
         try:
             acts = hands.ACTS[0]; got = _read(hwnd, False)
             _WARM[hwnd] = (time.time(), acts, got)
@@ -534,7 +405,7 @@ def _read(hwnd, rich=False):
     for h in _top_windows():
         if h == hwnd or _pid(h) != pid:
             continue
-        l, t, r, b = _window_rect(h); mine = _user32.GetWindow(wintypes.HWND(h), 4) == hwnd          # GW_OWNER: something this window put up
+        l, t, r, b = _window_rect(h); mine = P.window_owner(h) == hwnd          # something this window put up
         apart = bool(window_title(h)) and not mine and ((r - l) * (b - t) > 0.35 * area or r <= ml or l >= mr or b <= mt or t >= mb)
         if not apart:              # another whole window of the same program (a second browser window, a second document) is not part of this one
             popups.append(h)
@@ -569,21 +440,7 @@ def _read(hwnd, rich=False):
 def focused_text(limit=3000):
     """The words in whatever has the keyboard right now (a message box, a document), for reading back. Never a password."""
     try:
-        el = _client().GetFocusedElement()
-        if el.GetCurrentPropertyValue(P_PASSWORD):
-            return ""
-        value = str(el.GetCurrentPropertyValue(P_VALUE) or "").strip()
-        if value:
-            return value[:limit]
-        try:
-            pattern = el.GetCurrentPattern(10014)                      # TextPattern: rich text boxes, editors, web pages
-            if pattern:
-                text = pattern.QueryInterface(UIA.IUIAutomationTextPattern).DocumentRange.GetText(limit)
-                if text and text.strip():
-                    return text.strip()
-        except Exception:
-            pass
-        return str(el.CurrentName or "").strip()[:limit]
+        return P.focused_text(limit)
     except Exception:
         return ""
 

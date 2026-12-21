@@ -3,11 +3,12 @@ recent files and the Windows search index. Local, no AI."""
 import os
 import re
 import screen
-import ctypes
+from platforms import P
 
 
 # Folders and files, by name. Local: it looks in the folder that is open, then in Documents, Desktop and Downloads.
-HOMES = {"documents": 5, "document": 5, "docs": 5, "desktop": 0, "music": 13, "videos": 14, "video": 14, "pictures": 39, "photos": 39, "downloads": None}
+HOMES = {"documents": "documents", "document": "documents", "docs": "documents", "desktop": "desktop", "music": "music", "videos": "videos",
+         "video": "videos", "pictures": "pictures", "photos": "pictures", "downloads": "downloads"}
 
 
 KINDS_OF_FILE = {"powerpoint": (".pptx", ".ppt"), "power point": (".pptx", ".ppt"), "word document": (".docx", ".doc"), "word doc": (".docx", ".doc"), "excel sheet": (".xlsx", ".xls", ".csv"), "excel file": (".xlsx", ".xls", ".csv"),
@@ -17,12 +18,8 @@ KINDS_OF_FILE = {"powerpoint": (".pptx", ".ppt"), "power point": (".pptx", ".ppt
 
 
 def home_folder(name):
-    """Where one of the personal folders really is on this PC (they are often moved, to OneDrive for one)."""
-    code = HOMES.get(name.lower())
-    if code is None:
-        return os.path.join(os.path.expanduser("~"), "Downloads")
-    buf = ctypes.create_unicode_buffer(260)
-    return buf.value if ctypes.windll.shell32.SHGetFolderPathW(None, code, None, 0, buf) == 0 and buf.value else os.path.join(os.path.expanduser("~"), name.title())
+    """Where one of the personal folders really is on this PC (they are often moved, to OneDrive for one). Anything else: Downloads."""
+    return P.home_folder(HOMES.get(name.lower(), "downloads"))
 
 
 def explorer_at(hwnd):

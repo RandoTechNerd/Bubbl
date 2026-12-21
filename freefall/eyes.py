@@ -8,13 +8,14 @@ recorded, saved or sent anywhere: frames are looked at and dropped.
 It is not exact enough to pick a word, only the top, middle or bottom of the screen, which is all reading needs.
 """
 import os
+from platforms import P
 import threading
 import time
 import ctypes
 import ctypes.wintypes
 
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
-MODEL = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Bubbl", "models", "face_landmarker.task")
+MODEL = os.path.join(P.data_root(), "Bubbl", "models", "face_landmarker.task")
 
 BOTTOM = 0.80        # past this far down (0 = top of the calibration, 1 = bottom), the reader has reached the end of what is shown
 TOP = 0.10           # above this, they have gone back up to re-read
