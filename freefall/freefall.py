@@ -30,6 +30,7 @@ import ctypes
 import apps
 import brepcode
 import everyday
+import screenrec        # screen recordings: the screen, never the camera
 import topics
 import selfedit
 import zoomer
@@ -363,7 +364,7 @@ NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, 
 WARM_MODULES = ("appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "clips", "common", "edits",
                 "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
                 "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "quicknotes",
-                "readalong", "screen", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
+                "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
                 "steer.models", "steer.numbers", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
@@ -1056,6 +1057,14 @@ def brep_in_front():
 
 
 _DOT_EXT = re.compile(r"\b(\w[\w-]*) dot (bat|cmd|exe|ps1|py|txt|md|pdf|png|jpe?g|gif|docx?|xlsx?|pptx?|csv|json|html?|zip|stl|3mf|mp4|mp3|wav)\b", re.I)
+
+
+def _save_recording(reloading):
+    """A screen recording that would end with this copy of Bubbl is saved first (screenrec.py). Never stops a reload or a quit."""
+    try:
+        return screenrec.before_exit(reloading)
+    except Exception as e:
+        return f"could not be saved ({e})"
 
 
 def tidy_heard(text):
@@ -1961,6 +1970,9 @@ def main():
             if isinstance(asked, (int, float)) and asked > started:
                 save_settings({"quit_request": None})
                 print("Quit from the bubble menu. Bye.")
+                said = _save_recording(reloading=False)
+                if said:
+                    print(f"   (screen recording: {said})")
                 os._exit(0)
     threading.Thread(target=quit_watch, daemon=True).start()
     # Paused or muted it still sends the level: the small bubble shows it hears (for "come back") while it stays paused.
@@ -2067,6 +2079,9 @@ def main():
     awake_sent = [-1.0]     # the awake time last shown on the bubble (its ring), so it is sent only when it changes
 
     def restart():
+        said = _save_recording(reloading=True)           # Bubbl's own recorder (Windows) dies with this copy: saved first
+        if said:
+            print(f"   (screen recording: {said})")
         P.release_single(mutex)
         zoomer._send({"cmd": "restart"})            # the lens reloads too, in case its file changed
         time.sleep(1.5)
@@ -2424,6 +2439,9 @@ def main():
             zoomer.release()
             continue
         if cmd.lower().rstrip(".!") in ("quit freefall", "exit freefall", "goodbye"):
+            said = _save_recording(reloading=False)
+            if said:
+                print(f"   (screen recording: {said})")
             zoomer.bubble("Bye.", "heard", ttl=3)
             time.sleep(1.0)
             zoomer.bubble_hide()

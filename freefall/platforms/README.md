@@ -128,6 +128,15 @@ list (windows.py looks there).
   Windows names mapped (Notepad is TextEdit); Windows-only addresses raise OSError. "Open X" looks in the Applications
   folders (`appfind.app_ids`).
 - Setup: the time to answer starts once Bubbl has said the question (`steer/speech.py` `finish_speaking`).
+- Screen recordings (`screenrec.py`, `platforms/mac/recorder.py`, `P.record_screen` / `stop_recording`): "record my
+  screen" starts one at once, "stop recording" saves it to Movies. The screen only (no camera, no sound), one at a time,
+  ended and saved after an hour if nobody stops it. On a Mac it is `screencapture -v` in its own session, so it outlives a
+  dev-mode reload. Found on macOS 26: only SIGINT saves the movie (SIGTERM or a kill leaves no file); with `-V` (its own
+  time limit) SIGINT is ignored, so the hour is a separate timer process; Bubbl's own screen pictures work while it
+  records. Windows has no recorder Bubbl can start without the person picking an area (Snipping Tool's launch protocol
+  always asks), so there Bubbl records the main screen itself: 8 pictures a second into an MP4 with OpenCV, and only
+  without OpenCV opens Snipping Tool's recorder. `voice.STOP` lets "stop recording" through. Tried live:
+  `tests/mac_screenrec_live.py`; `tests/screenrec_check.py` runs everywhere on the pretend computer.
 - Still Windows-only: the places that talk to UI Automation directly (below), OCR, the lens's tray and hotkeys.
 
 ## What still calls Windows directly

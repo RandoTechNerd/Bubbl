@@ -87,7 +87,8 @@ def name_from(heard):
     return re.sub(r"[^a-z0-9' ]", " ", t.lower()).strip()
 
 
-STOP = re.compile(r"^\W*(?:stop|cancel|abort|never ?mind|hold on|wait)\b", re.I)
+# "Stop recording" is a request (screenrec.py), not "stop what you are doing": it would never reach the recorder otherwise.
+STOP = re.compile(r"^\W*(?:stop|cancel|abort|never ?mind|hold on|wait)\b(?!\W+(?:the |my |this |that )?(?:screen[- ]?|video )?recording\b)", re.I)
 # A sentence that stops on one of these is not finished: wait for the rest instead of acting on half of it.
 UNFINISHED = re.compile(r"(?:\b(?:and|then|to|into|in|on|the|a|an|my|with|for|of|type|click|press|open|say|that|also|plus)|,)\W*$", re.I)
 # While it is already working, or just after a command, speech that starts like this counts as the next instruction

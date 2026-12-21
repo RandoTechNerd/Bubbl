@@ -267,6 +267,25 @@ class Platform:
     def request_permission(self, key):
         """Ask for one of permissions() (the system's own prompt) and open the settings page where it is turned on."""
 
+    # ------------------------------------------------------------------ screen recordings (screenrec.py)
+    def record_screen(self, path, most_seconds, log_path):
+        """Start the system's own screen recorder (the screen, never the camera; no sound) into path, ending by itself after
+        most_seconds. Returns a handle (a dict saved as JSON, so a reloaded Bubbl can stop it), or None when the system has
+        no recorder Bubbl can start without the person picking an area: then Bubbl records the screen itself. Raises
+        RuntimeError with the reason when the recorder refuses."""
+        return None
+
+    def recording_alive(self, handle):
+        return False
+
+    def stop_recording(self, handle):
+        """End a recording record_screen started and let it be saved. True once the file is there."""
+        return False
+
+    def recording_ext(self):
+        """The file type the system's own recorder writes."""
+        return ".mp4"
+
     # ------------------------------------------------------------------ reading what is in a window
     def prepare_reading(self):
         """Load what reading windows needs. screen.py calls it on import, so the cost is paid at start-up."""

@@ -196,6 +196,22 @@ class MacPlatform(Platform):
         from platforms.mac import permissions as pm
         pm.request(key)
 
+    # ------------------------------------------------------------------ screen recordings (recorder.py: screencapture -v)
+    def record_screen(self, path, most_seconds, log_path):
+        from platforms.mac import recorder
+        return recorder.start(path, most_seconds, log_path)
+
+    def recording_alive(self, handle):
+        from platforms.mac import recorder
+        return recorder.alive(handle)
+
+    def stop_recording(self, handle):
+        from platforms.mac import recorder
+        return recorder.stop(handle)
+
+    def recording_ext(self):
+        return ".mov"
+
     # ------------------------------------------------------------------ secrets (secrets.py: the Keychain)
     def protect_secret(self, text):
         from platforms.mac import secrets

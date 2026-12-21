@@ -12,6 +12,7 @@ import time
 
 import hands
 import screen
+import screenrec
 import zoomer
 
 # words people add that change nothing: "scroll down the page", "refresh this page for me", "zoom in on this webpage"
@@ -266,6 +267,52 @@ def search_pc(s, m):
     if not s.args.dry_run:
         os.startfile(f"search-ms:query={urllib.parse.quote(q)}&crumb=location:{urllib.parse.quote(where)}"); s.acted = True
     s.say(f"Searching your files for {q}.", "happy")
+
+
+def record_screen(s, m):
+    """Record the screen (never the camera), started at once: screenrec.py."""
+    print("   (screen recording: the screen only, no camera, no sound)")
+    if s.args.dry_run:
+        return
+    state, words = screenrec.start()
+    if state == "permission":
+        zoomer.permissions()
+    elif state == "snip":
+        press(s, "win+shift+r")                          # no OpenCV: Snipping Tool's recorder, where the area is picked by hand
+    s.acted = state in ("started", "snip")
+    s.say(words, "happy" if state in ("started", "already") else "heard")
+
+
+def stop_recording(s, m):
+    named = bool(m.group(0) and re.search(r"screen|video", m.group(0), re.I))
+    if not named and not screenrec.current() and not s.args.dry_run:
+        return False                                     # "stop recording" with no screen recording: an app's own recorder, maybe
+    print("   (stop the screen recording and save it)")
+    if s.args.dry_run:
+        return
+    ok, words, path = screenrec.stop()
+    if path:
+        print(f"   (saved: {path})")
+    s.acted = ok
+    s.say(words, "happy" if ok else "heard")
+
+
+def recording_now(s, m):
+    now = screenrec.current()
+    if now:
+        s.say(f"Yes, recording the screen for {screenrec.how_long(time.time() - now['started'])} so far. Say stop recording to save it.", "heard")
+    else:
+        s.say("No, I'm not recording the screen.", "heard")
+
+
+def open_recording(s, m):
+    path = screenrec.last_path()
+    if not path:
+        s.say("I haven't saved a screen recording yet.", "heard"); return
+    print(f"   (open {path})")
+    if not s.args.dry_run:
+        os.startfile(path); s.acted = True
+    s.say("Here's your last screen recording.", "happy")
 
 
 def recent_shot(s, m):
@@ -706,7 +753,17 @@ RULES = [(re.compile(p, re.I), f) for p, f in [
     (r"^(?:open|launch|show|bring up|start) (?:the )?(?:windows )?settings(?: app)?$", key("win+i")),
     (r"^(?:open|launch|show|bring up|start) (?:the )?task manager$", key("ctrl+shift+escape")),
     (r"^(?:open|start|show)(?: the)? (?:snipping tool|screen ?snip)$|^(?:snip|clip) (?:the |my )?screen$", key("win+shift+s")),
-    (r"^(?:start|begin)(?: a)? screen record(?:ing)?$|^record (?:the |my )?screen$", key("win+shift+r")),
+    # ---- screen recordings: the screen, never the camera (screenrec.py)
+    (r"^(?:start|begin|make|take|do|turn on)(?: a| the| my)?(?: new)? screen[- ]?record(?:ing)?(?: now)?$|^screen[- ]?record(?: this)?$"
+     r"|^(?:start |begin )?record(?:ing)? (?:a video of |video of )?(?:the |my |this )?(?:whole |entire )?(?:screen|desktop|computer screen)(?: now| for me)?$"
+     r"|^(?:start|begin) (?:a )?(?:video )?recording (?:of )?(?:the |my |this )?(?:whole |entire )?(?:screen|desktop)$"
+     r"|^(?:make|take) (?:a )?(?:video )?recording of (?:the |my |this )?(?:whole |entire )?(?:screen|desktop)$"
+     r"|^(?:capture|film) (?:the |my )?(?:whole |entire )?screen (?:as a |on |in )?video$", record_screen),
+    (r"^(?:stop|end|finish|cancel|save|turn off)(?: the| my| this| that)?(?: screen[- ]?)?(?: video)? ?recording(?: (?:of )?(?:the |my )?screen)?(?: now)?$"
+     r"|^stop recording (?:the |my )?(?:screen|desktop)$|^(?:i'?m|we'?re) done recording(?: the screen)?$", stop_recording),
+    (r"^(?:am i|are you|is it|is bubbl|is bubble) (?:still )?recording (?:the |my )?screen\??$|^is (?:the |my )?screen (?:still )?being recorded\??$"
+     r"|^is (?:the |a )?screen recording (?:still )?(?:on|going|running)\??$", recording_now),
+    (r"^(?:open|show|play|watch)(?: me)? (?:my |the )?(?:last |latest |newest |most recent )?screen[- ]?recording$", open_recording),
     # ---- browser
     (r"^(?:slowly )?scroll (?:slowly )?(?P<d>down|up)(?: a (?:little )?(?:bit|little)| some| more| further| again| slowly)*" + _T + r"$", scroll),
     (r"^(?:slowly )?scroll (?:slowly )?(?:all the way |right )(?:back )?up" + _T + r"$|^(?:slowly )?scroll up(?: slowly)?(?: and keep (?:scrolling|going))?(?: all the way)? (?:un)?til (?:you (?:get|are) (?:to|at) )?the top.*$", key("ctrl+home")),
