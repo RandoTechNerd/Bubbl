@@ -178,6 +178,32 @@ def set_dpi_aware():
 def restore_cursors(): P.restore_cursors()
 
 
+def keep_tool_windows_shown(app):
+    """macOS hides a tool window (Qt.Tool: the bubble, its cards, the outlines, the menus) whenever its app is not the one
+    in front, so the bubble vanished as soon as the person clicked anywhere else. Each one is told to stay as it is shown.
+    Nothing to do on Windows."""
+    if sys.platform != "darwin":
+        return
+    from PyQt6.QtCore import QObject, QEvent, Qt
+
+    class _Keep(QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() == QEvent.Type.Show and getattr(obj, "isWindow", None) and obj.isWindow() \
+                    and obj.windowType() == Qt.WindowType.Tool:
+                try:
+                    import objc
+                    view = objc.objc_object(c_void_p=int(obj.winId()))
+                    win = view.window()
+                    if win is not None:
+                        win.setHidesOnDeactivate_(False)
+                except Exception as e:
+                    log_msg(f"TOOL WINDOW: could not keep {type(obj).__name__} shown: {e}")
+            return False
+
+    app._keep_tool_windows = _Keep(app)               # kept on the app, so it lives as long as the app does
+    app.installEventFilter(app._keep_tool_windows)
+
+
 def create_blank_cursor():
     and_mask = (ctypes.c_ubyte * 128)(*(0xFF for _ in range(128)))
     xor_mask = (ctypes.c_ubyte * 128)(*(0x00 for _ in range(128)))

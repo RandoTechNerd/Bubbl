@@ -22,7 +22,7 @@ from mag.base import (
     VK_4, VK_8, VK_NUM0, VK_NUM1, VK_NUM2, VK_NUM3, VK_NUM4, VK_NUM8, STYLE_NORMAL, STYLE_LASER, STYLE_CROSSHAIR,
     CAP_STEALTH, CAP_PRESENTATION, CAP_LIVE, SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_RECTANGLE, REMOTE_PORT, BUD_TIME,
     AI_LAG, AI_COLOR, RAINBOW_COLORS, log_msg, is_key_pressed, cursor_phys, ff_load, ff_save, set_dpi_aware,
-    restore_cursors, create_blank_cursor, SETTINGS_SCOPE)
+    restore_cursors, create_blank_cursor, SETTINGS_SCOPE, keep_tool_windows_shown)
 from mag.paint import paint_oil, oil_glare, text_capsule, bubble_pixmap, get_bubbl_icon
 from mag.lens import lens_unit_path, lens_path, WinLiveMagnifier
 from mag.bubble import HomeBubble
@@ -807,6 +807,7 @@ class Magnifier(QWidget):
 def main():
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"): QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     set_dpi_aware(); restore_cursors(); app = QApplication(sys.argv); app.setWindowIcon(get_bubbl_icon())
+    keep_tool_windows_shown(app)
     if "--make-icon" in sys.argv:   # render the bubble logo to a PNG (used by the installer build)
         bubble_pixmap(512, 1.3).save(sys.argv[sys.argv.index("--make-icon") + 1], "PNG"); return
     # Single-instance guard: if create() fails, another copy is already running -> exit
