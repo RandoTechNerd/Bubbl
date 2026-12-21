@@ -13,7 +13,7 @@ import json
 APP_NAME = "Bubbl"
 
 
-BUBBL_VERSION = "0.4.2"   # keep in step with freefall/installer.nsi
+BUBBL_VERSION = "0.4.3"   # keep in step with freefall/installer.nsi
 
 
 OKZ_REPO = "https://github.com/RandoTechNerd/OK-Zoomer-Pointer"

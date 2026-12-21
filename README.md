@@ -137,6 +137,16 @@ It listens the way a person does:
 Settings also has a **Speed or accuracy** slider, five optional **voices** (natural voices fetched once; a tuned Windows voice
 stands in until then) and **Bubble clicks** (what double, triple and middle clicks on the bubble do).
 
+## New in 0.4.3
+
+| Say or do | What happens |
+|---|---|
+| Hold **Ctrl** and talk, or say "Hey Bubbl" | **No name needed while you hold Ctrl.** This is now the normal way it listens; wake phrase only and push to talk only are still in Settings |
+| "what's three plus three" (without the name) | **"Did you mean me? Say yes."** for everyday questions said without the name, instead of silence. Nothing is done without the yes |
+| "add up the numbers in this line", "average these", "...and divide by the number of items" | **Math on the numbers on screen**, with the working shown. Dates, times and phone numbers are left out. "type it" puts the answer at the cursor |
+| "what's 3 plus 3", "and then times 2", "open the calculator and do 45 times 12" | **Calculator.** The sum is shown with the answer, negatives work, and Windows Calculator can do it for you |
+| "point at this", "magnify the second paragraph", "magnify this button", "square lens", "close the lens" | **Arrows and magnifying** on what the pointer is on, or a paragraph by number |
+
 ## New in 0.4.2
 
 | Say or do | What happens |
