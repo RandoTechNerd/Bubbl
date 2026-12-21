@@ -34,12 +34,22 @@ def leftover_test_copies():
     named. A second bubble left on their screen is a failure (2026-12-18: "two are open??")."""
     me = os.path.normcase(os.path.dirname(ROOT))
     if sys.platform != "win32":
-        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
+        # Off Windows the person's own Bubbl also runs from this repo (2026-12-21: this closed the real Bubbl on a Mac).
+        # Theirs holds its one-copy lock in their real Bubbl folder; a test copy's is in the test's folder, or it has none.
+        import psutil
+        theirs = os.path.join(os.path.expanduser("~/Library/Application Support") if sys.platform == "darwin"
+                              else os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "Bubbl")
+        out = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
         left = []
         for line in out.splitlines():
             pid, _, cmdline = line.strip().partition(" ")
             if pid.isdigit() and me in cmdline and int(pid) != os.getpid() and "run_all.py" not in cmdline and \
                     any(n in cmdline for n in ("magnifier.py", "freefall.py", "test_pad.py")):
+                try:
+                    if any(f.path.startswith(theirs + os.sep) for f in psutil.Process(int(pid)).open_files()):
+                        continue                                  # the person's own Bubbl or lens: never closed
+                except (psutil.Error, OSError):
+                    pass
                 left.append(f"{pid} {cmdline.strip()[-70:]}")
                 subprocess.run(["kill", pid], capture_output=True)
         return left

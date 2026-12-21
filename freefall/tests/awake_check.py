@@ -91,4 +91,4 @@ for name, ok, extra in results:
     print(("PASS " if ok else "FAIL ") + name + (f"  [{extra}]" if extra else ""))
 bad = [r for r in results if not r[1]]
 print(f"{len(results) - len(bad)} of {len(results)} passed")
-os._exit(1 if bad or not results else 0)
+sys.stdout.flush(); os._exit(1 if bad or not results else 0)      # os._exit skips the flush: piped, the results were lost

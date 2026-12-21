@@ -2144,6 +2144,15 @@ def main():
     stamps, last_look, bad = (watched_files() if args.dev else {}), 0.0, None
     if args.dev:
         print(f"Dev mode: recording every request to {SESSIONS}, reloading when the code changes.")
+        import faulthandler, signal
+        faulthandler.enable()                         # a crash in native code prints where Python was, not nothing (2026-12-21: Bubbl stopped with no word)
+        def told_to_stop(sig, _frame):
+            print(f"\nBubbl was told to stop by the system (signal {sig}). Bye."); log_note(f"stopped by signal {sig}")
+            os._exit(1)
+        for sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+            if sig is not None:
+                try: signal.signal(sig, told_to_stop)
+                except (ValueError, OSError): pass
     if args.record:
         log_note("Bubbl started" + (" (dev mode)" if args.dev else ""))
     if not args.dev and not selfedit.available() and selfedit.pending() and selfedit.agent(load_settings()):
