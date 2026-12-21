@@ -3,6 +3,7 @@
 Everything runs on this PC. Nothing is recorded to disk and no audio leaves the machine.
 """
 import queue
+import sys
 import re
 import threading
 import time
@@ -22,6 +23,10 @@ def start_level(floor, sens="normal"):
     k = SENSITIVITY.get(sens, 1.0)
     return max(MIN_GATE, floor * 3.5) * k
 FRAME = 480  # 30 ms
+# Above this a microphone is "sending sound" (setup's "No audio detected" check). A quiet room through a Mac's microphone
+# sits far lower than through a PC's (2026-12-21: 0.0002 on a Shure MV7+, against 0.0008 here), while a muted one sends
+# exact zeros: on a Mac anything above digital silence counts.
+SOUNDING = 0.00003 if sys.platform == "darwin" else 0.0008
 
 # "Hey Bubbl" (Bubbl was FreeFall until 2026-12-17: "Hey FreeFall" / "OK FreeFall" still work), plus the ways speech
 # recognition tends to spell them. "OK Bubbl" counts too: people say it (his own voice, 2026-12-18, "Okay, bubble. What
@@ -400,9 +405,10 @@ class Listener(threading.Thread):
                 if frame is None:
                     continue
                 rms = float(np.sqrt(np.mean(frame * frame))); self.rms = rms; self.frames_at = time.monotonic()
-                if rms > 0.0008: self.sound_at = self.frames_at          # above digital silence: the microphone is picking something up
+                if rms > SOUNDING: self.sound_at = self.frames_at        # above digital silence: the microphone is picking something up
                 if self.muted.is_set():
                     pre, buf, voiced, quiet, talking = [], [], 0, 0, False
+                    self.talking = False                 # what was being said when Bubbl started talking is dropped: not "still talking"
                     continue
                 # Push to talk: what is said with the key held is a request. Said without it, it is only checked for the wake
                 # phrase (on this PC, never shown, kept or acted on), so "Hey Bubbl" can get a reminder to hold the key (2026-12-20).

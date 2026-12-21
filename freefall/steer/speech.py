@@ -324,6 +324,8 @@ class SpeechMixin:
                 self.text_until = time.monotonic() + wait + 4
             if expect or card:
                 self.show_read("")
+            if prompt:
+                self.finish_speaking()                  # the time to answer starts once the question has been asked, not before
             got = self.answer.get(timeout=wait)
             if (expect or card) and got:
                 time.sleep(1.4)                     # the finished read-along stays a moment, so the result can be seen
@@ -334,6 +336,18 @@ class SpeechMixin:
             self.answer = None; self.expect = None
             if expect and not card:
                 zoomer.readalong(clear=True)
+
+    def finish_speaking(self, most=30.0):
+        """Wait until Bubbl has finished saying what it is saying (at most `most` seconds). The question said aloud took
+        most of the time setup gave for the answer: with a natural voice, 6 of 9 seconds (2026-12-21), so a person who waited
+        for the end of the question had 3 seconds left and "wasn't heard"."""
+        mouth = getattr(self, "mouth", None)
+        if mouth is None or self.args.quiet:
+            return
+        end, q = time.monotonic() + most, getattr(mouth, "_q", None)
+        time.sleep(0.1)                                 # the words just queued reach the speaking thread
+        while time.monotonic() < end and (getattr(mouth, "speaking", False) or (q is not None and not q.empty())):
+            time.sleep(0.05)
 
     def show_read(self, heard="", listening=False, final=False):
         """What is being heard, in the bubble: the read-along of a sentence asked for, or during setup the words of an answer
