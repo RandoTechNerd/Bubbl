@@ -10,8 +10,25 @@ from PyQt6.QtGui import QGuiApplication
 from mag.base import (
     APP_NAME, APP_DIR, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, FF_MODELS, OKZ_REPO, REMOTE_PORT,
     SHAPE_CIRCLE, SHAPE_RECTANGLE, SHAPE_SQUARE, STYLE_CROSSHAIR, STYLE_HIDDEN, STYLE_LASER, STYLE_NORMAL,
-    VERSION, VK_ALT, VK_MBUTTON, VK_SHIFT, ff_load, ff_save)
+    VERSION, VK_ALT, VK_MBUTTON, VK_SHIFT, PANEL_QSS, P, ff_load, ff_save)
 from mag.paint import get_bubbl_icon
+
+# The same look as the Bubbl menu: dark, rounded, Bubbl blue. It used to be OK Zoomer's light grey (2026-12-21).
+SLIDER_QSS = ("QSlider{min-height:26px;} QSlider::groove:horizontal{height:6px;background:#263244;border-radius:3px;}"
+              "QSlider::sub-page:horizontal{background:#7DD3FC;border-radius:3px;} QSlider::handle:horizontal{width:18px;margin:-7px 0;border-radius:9px;background:#EEF3F9;}")
+SETTINGS_QSS = PANEL_QSS + SLIDER_QSS + """
+QWidget#settingswin { background:#0F1724; }
+QTabWidget::pane { border:1px solid rgba(125,211,252,45); border-radius:16px; background:rgba(255,255,255,6); top:-1px; }
+QTabWidget::tab-bar { alignment:center; }
+QTabBar::tab { background:rgba(255,255,255,14); border:1px solid rgba(125,211,252,70); border-radius:13px; padding:5px 9px; margin:0 2px 8px 2px; color:#C9D4E3; font-size:10pt; }
+QTabBar::tab:hover { background:rgba(255,255,255,32); }
+QTabBar::tab:selected { background:rgba(125,211,252,70); border-color:rgba(190,235,255,200); color:#FFFFFF; }
+QScrollArea, QScrollArea > QWidget > QWidget { background:transparent; }
+QLabel#note { color:#8D9BB0; font-size:9.5pt; }
+QPushButton#primary { background:rgba(125,211,252,80); border-color:rgba(190,235,255,210); font-weight:700; padding:8px 16px; }
+QPushButton#primary:hover { background:rgba(125,211,252,120); }
+QMessageBox { background:#0F1724; }
+"""
 
 
 class SettingsWindow(QWidget):
@@ -19,15 +36,15 @@ class SettingsWindow(QWidget):
         super().__init__()
         self.magnifier = magnifier; self.setWindowTitle(f"{APP_NAME} Settings"); self.setWindowIcon(get_bubbl_icon())
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
+        self.setObjectName("settingswin"); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True); self.setStyleSheet(SETTINGS_QSS)
 
-        root = QVBoxLayout(self); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(10)
+        root = QVBoxLayout(self); root.setContentsMargins(18, 16, 18, 16); root.setSpacing(12)
 
         # --- Header (logo + title) ---
         header = QHBoxLayout(); logo = QLabel(); logo.setPixmap(get_bubbl_icon().pixmap(48, 48)); header.addWidget(logo)
         vbox = QVBoxLayout(); vbox.setSpacing(0)
-        vbox.addWidget(QLabel(f"<span style='font-size:19px; font-weight:bold; color:#2c3e50;'>Bubbl</span>"
-                              f"&nbsp;<span style='color:#7f8c8d;'>{BUBBL_VERSION}</span>"))
-        vbox.addWidget(QLabel("<span style='font-size:11px; color:#95a5a6;'>powered by OK Zoomer</span>"))
+        t = QLabel(f"Bubbl <span style='color:#8D9BB0; font-size:10pt; font-weight:400;'>{BUBBL_VERSION}</span>"); t.setObjectName("title"); vbox.addWidget(t)
+        sub = QLabel("Lens settings  ·  lens by OK Zoomer"); sub.setObjectName("note"); vbox.addWidget(sub)
         header.addLayout(vbox); header.addStretch()
         b_about = QPushButton("About"); b_about.setToolTip("What Bubbl is built on"); b_about.clicked.connect(self.show_about)
         header.addWidget(b_about, 0, Qt.AlignmentFlag.AlignTop); root.addLayout(header)
@@ -63,11 +80,11 @@ class SettingsWindow(QWidget):
         info = QLabel("Hold your activation key to zoom. <b>Live</b> is smoothest for video; "
                       "<b>Presentation</b> is a frozen snapshot; <b>Stealth</b> hides from recording. "
                       "Screen size &amp; scaling are auto-detected.")
-        info.setWordWrap(True); info.setStyleSheet("color:#555;"); cp.addWidget(info)
+        info.setWordWrap(True); info.setObjectName("note"); cp.addWidget(info)
         cp.addWidget(self._hdr("Capture Mode")); self.cap_group = QButtonGroup(self)
         r1 = QRadioButton("STEALTH  (invisible to recording)"); self.cap_group.addButton(r1, CAP_STEALTH); cp.addWidget(r1)
-        r2 = QRadioButton("PRESENTATION  (snapshot: visible to OBS, freezes video)"); r2.setStyleSheet("font-weight:bold; color:#27ae60;"); self.cap_group.addButton(r2, CAP_PRESENTATION); cp.addWidget(r2)
-        r3 = QRadioButton("LIVE  (smooth: best for video/animation, visible to OBS)"); r3.setStyleSheet("font-weight:bold; color:#2980b9;"); self.cap_group.addButton(r3, CAP_LIVE); cp.addWidget(r3)
+        r2 = QRadioButton("PRESENTATION  (snapshot: visible to OBS, freezes video)"); r2.setStyleSheet("font-weight:600; color:#5EE6A8;"); self.cap_group.addButton(r2, CAP_PRESENTATION); cp.addWidget(r2)
+        r3 = QRadioButton("LIVE  (smooth: best for video/animation, visible to OBS)"); r3.setStyleSheet("font-weight:600; color:#7DD3FC;"); self.cap_group.addButton(r3, CAP_LIVE); cp.addWidget(r3)
         r1.clicked.connect(self.update_capture); r2.clicked.connect(self.update_capture); r3.clicked.connect(self.update_capture)
         cp.addStretch()
 
@@ -79,16 +96,17 @@ class SettingsWindow(QWidget):
         for cb in [self.alt_cb, self.shift_cb, self.mid_cb]: cb.setCheckable(True); cb.clicked.connect(self.update_keys); kl.addWidget(cb)
         ct.addLayout(kl)
         ct.addWidget(self._hdr("AI Follow"))
-        self.remote_cb = QCheckBox(f"Let apps on this PC steer the lens (127.0.0.1, UDP port {REMOTE_PORT})")
+        self.remote_cb = QCheckBox("Let apps on this computer steer the lens")
         self.remote_cb.clicked.connect(self.update_remote); ct.addWidget(self.remote_cb)
+        port = QLabel(f"They send to 127.0.0.1, UDP port {REMOTE_PORT}."); port.setObjectName("note"); ct.addWidget(port)
         hint = QLabel("While zooming (hold a keypad number): <b>0</b> pointer · <b>1</b> border · <b>2</b> rainbow · "
                       "<b>4</b> shape · <b>8</b> spotlight · <b>arrows</b> zoom/size.")
-        hint.setWordWrap(True); hint.setStyleSheet("color:#777; margin-top:6px;"); ct.addWidget(hint)
+        hint.setWordWrap(True); hint.setObjectName("note"); ct.addWidget(hint)
         ct.addStretch()
 
         # Calibration tab
         cb = self._tab("Calibration")
-        cb.addWidget(QLabel("Auto-detect handles scaling. Only touch these if the zoom looks misaligned."))
+        cal = QLabel("Auto-detect handles scaling. Only touch these if the zoom looks misaligned."); cal.setWordWrap(True); cal.setObjectName("note"); cb.addWidget(cal)
         cb.addWidget(self._hdr("Zoom Trim (1.0 = Auto)"))
         self.dpi_s = QSlider(Qt.Orientation.Horizontal); self.dpi_s.setRange(5, 20); self.dpi_s.valueChanged.connect(self.update_dpi); cb.addWidget(self.dpi_s)
         self.dpi_l = QLabel(""); cb.addWidget(self.dpi_l)
@@ -96,7 +114,7 @@ class SettingsWindow(QWidget):
         self.offx_s = QSlider(Qt.Orientation.Horizontal); self.offx_s.setRange(-200, 200); self.offx_s.valueChanged.connect(self.update_offset_x); cb.addWidget(self.offx_s)
         cb.addWidget(self._hdr("Vertical Fine-Tune"))
         self.offy_s = QSlider(Qt.Orientation.Horizontal); self.offy_s.setRange(-200, 200); self.offy_s.valueChanged.connect(self.update_offset_y); cb.addWidget(self.offy_s)
-        self.reset_cal_btn = QPushButton("↺ Reset to Auto (Recommended)"); self.reset_cal_btn.setStyleSheet("background-color:#3498db; color:white; font-weight:bold; padding:6px;"); self.reset_cal_btn.clicked.connect(self.reset_calibration); cb.addWidget(self.reset_cal_btn)
+        self.reset_cal_btn = QPushButton("↺ Reset to Auto (Recommended)"); self.reset_cal_btn.setObjectName("primary"); self.reset_cal_btn.clicked.connect(self.reset_calibration); cb.addWidget(self.reset_cal_btn)
         cb.addStretch()
 
         # Bubbl tab (only when the steerer sits beside this file)
@@ -105,28 +123,31 @@ class SettingsWindow(QWidget):
             ff = self._tab("Bubbl"); self.ff_tab_index = self.tabs.count() - 1
             note = QLabel("Bubbl is the voice steerer. Say <b>Hey Bubbl</b>, then what you want. "
                           "Double-click its bubble, or say <b>Bubbl settings</b>, to come back here.")
-            note.setWordWrap(True); note.setStyleSheet("color:#555;"); ff.addWidget(note)
+            note.setWordWrap(True); note.setObjectName("note"); ff.addWidget(note)
             ff.addWidget(self._hdr("How it listens")); self.ff_mode = QButtonGroup(self)
-            for label, key in (("Hey Bubbl, or hold Ctrl and talk", 2), ("Wake phrase only (always listening, on this PC only)", 0), ("Push to talk only (hold Ctrl)", 1)):
+            for label, key in (("Hey Bubbl, or hold Ctrl and talk", 2), ("Wake phrase only (always listening, on this computer only)", 0), ("Push to talk only (hold Ctrl)", 1)):
                 rb = QRadioButton(label); self.ff_mode.addButton(rb, key); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
             ff.addWidget(self._hdr("Claude model for harder commands")); self.ff_model = QButtonGroup(self)
             for i, (label, mid) in enumerate(FF_MODELS):
                 rb = QRadioButton(label); self.ff_model.addButton(rb, i); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
             self.ff_speak = QCheckBox("Speak replies out loud"); self.ff_speak.clicked.connect(self.save_freefall); ff.addWidget(self.ff_speak)
             self.ff_note = QLabel("The listening choice takes effect the next time Bubbl starts. The rest applies to the next command.")
-            self.ff_note.setWordWrap(True); self.ff_note.setStyleSheet("color:#777; margin-top:6px;"); ff.addWidget(self.ff_note)
+            self.ff_note.setWordWrap(True); self.ff_note.setObjectName("note"); ff.addWidget(self.ff_note)
             ff.addStretch(); self.load_freefall()
 
         # --- Footer buttons ---
-        self.apply_btn = QPushButton("Save && Close"); self.apply_btn.clicked.connect(self.hide); self.apply_btn.setStyleSheet("background-color:#2c3e50; color:white; font-weight:bold; padding:9px;"); root.addWidget(self.apply_btn)
-        self.restart_btn = QPushButton("♻ Restart App"); self.restart_btn.setStyleSheet("background-color:#e67e22; color:white; font-weight:bold; padding:6px;"); self.restart_btn.clicked.connect(self.magnifier.restart_app); root.addWidget(self.restart_btn)
+        foot = QHBoxLayout(); foot.setSpacing(10)
+        self.restart_btn = QPushButton("Restart Bubbl"); self.restart_btn.clicked.connect(self.magnifier.restart_app); foot.addWidget(self.restart_btn)
+        foot.addStretch()
+        self.apply_btn = QPushButton("Save && Close"); self.apply_btn.setObjectName("primary"); self.apply_btn.clicked.connect(self.hide); foot.addWidget(self.apply_btn)
+        root.addLayout(foot)
 
         self.setMinimumSize(360, 420); self._restore_geometry(); self.refresh_ui()
 
     def show_about(self):
         box = QMessageBox(self); box.setWindowTitle("About Bubbl"); box.setIconPixmap(get_bubbl_icon().pixmap(64, 64))
         box.setTextFormat(Qt.TextFormat.RichText)
-        box.setText(f"<b>Bubbl {BUBBL_VERSION}</b><br>A voice steerer for Windows by RandoTechNerd.")
+        box.setText(f"<b>Bubbl {BUBBL_VERSION}</b><br>A voice steerer for {P.os_label} by RandoTechNerd.")
         box.setInformativeText(
             "Bubbl's lens is built on <b>OK Zoomer</b>, the open-source screen magnifier and pointer "
             f"(OK Zoomer {VERSION}). Its lens tools come along as a bonus: shapes, zoom, pointer styles, "
@@ -138,12 +159,13 @@ class SettingsWindow(QWidget):
 
     def _tab(self, title):
         """Create a scrollable tab and return its content layout (so it works at any window size)."""
-        content = QWidget(); lay = QVBoxLayout(content); lay.setContentsMargins(14, 14, 14, 14); lay.setSpacing(8)
+        content = QWidget(); lay = QVBoxLayout(content); lay.setContentsMargins(16, 14, 16, 14); lay.setSpacing(8)
         sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QFrame.Shape.NoFrame); sa.setWidget(content)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)       # the lines wrap: never a sideways scroll bar
         self.tabs.addTab(sa, title); return lay
 
     def _hdr(self, text):
-        l = QLabel(f"<b>{text}</b>"); l.setStyleSheet("color:#2c3e50; margin-top:6px;"); return l
+        l = QLabel(text); l.setObjectName("head"); return l
 
     def load_freefall(self):
         cfg = ff_load()

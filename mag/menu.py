@@ -27,26 +27,26 @@ KEY_KINDS = (("sk-ant-", "Claude", ""), ("sk-or-", "OpenRouter", "https://openro
 WELCOME_HTML = """
 <p style='font-size:13pt'><b>Welcome to Bubbl.</b></p>
 <p>It already works, with no AI and nothing to sign up for. Say <b>Hey Bubbl</b> and it can <b>click, type, scroll, press keys,
-open apps and websites, take screenshots, read the screen aloud, highlight things and take dictation</b>. All of that stays on this PC.</p>
+open apps and websites, take screenshots, read the screen aloud, highlight things and take dictation</b>. All of that stays on this computer.</p>
 <p><b style='color:#7DD3FC'>Add an AI key and it can also think.</b><br>Then it answers questions about what is on screen, works through
 jobs with several steps, walks you through an app, corrects dictation, and looks at the screen as a picture when an app does not describe itself.</p>
 <p><b style='color:#7DD3FC'>Which key?</b><br>We recommend <b>Claude</b>: it is what Bubbl is built and tested on, and it is the quickest.
 Get a key at console.anthropic.com under API keys. It is pay as you go, a cent or two for a typical request.</p>
 <p><b style='color:#7DD3FC'>Any other key works too.</b><br>Paste a key from OpenAI, OpenRouter, Google Gemini, Groq or xAI and Bubbl recognises it.
 A model running on your own PC (Ollama, LM Studio) needs no key at all, just its address. These work a step at a time, so they are slower than Claude.</p>
-<p style='color:#8D9BB0'>Keys are stored encrypted on this PC and are sent only to the provider you chose. You can add or change one any time: double-click the bubble.</p>
+<p style='color:#8D9BB0'>Keys are stored encrypted on this computer and are sent only to the provider you chose. You can add or change one any time: double-click the bubble.</p>
 """
 
 
 FAQ_HTML = """
 <p><b style='color:#7DD3FC'>How do I talk to it?</b><br>Say <b>Hey Bubbl</b>, then what you want: <i>click Save</i>, <i>type hello</i>, <i>press control S</i>, <i>scroll down</i>, or a whole sentence like <i>save this and open the settings</i>.</p>
 <p><b style='color:#7DD3FC'>What does Bubbl keep and send?</b><br>It listens for <b>Hey Bubbl</b>, then stays awake for a few minutes (Settings, Microphone).
-Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what you say to Bubbl goes to your AI provider. Basic mode sends nothing to AI.
+Room audio stays on this computer for 1 hour, then it's deleted. In AI mode, only what you say to Bubbl goes to your AI provider. Basic mode sends nothing to AI.
 <b>Clear recent audio now</b> is in Settings, Microphone.</p>
 <p><b style='color:#7DD3FC'>How do I stop it?</b><br>Say <b>stop</b>, or just move the mouse. It lets go and floats back to its bubble.</p>
 <p><b style='color:#7DD3FC'>Will it do something drastic on its own?</b><br>No. Send, delete, buy, publish and the like wait for you to say <b>yes</b>.</p>
 <p><b style='color:#7DD3FC'>What do the colours mean?</b><br>Clear: resting. Lavender: it heard you. Amber: working. Green hop: done. Red shake: that didn't work. Blue: you took over.</p>
-<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this PC and nothing is saved. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
+<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this computer and nothing is saved. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
 <p><b style='color:#7DD3FC'>Can I move the bubble?</b><br>Drag it anywhere. Right-click it for quick settings and this menu.</p>
 <p><b style='color:#7DD3FC'>How do I make it stop listening?</b><br><b>Double-click the bubble</b>, or say <b>mute</b>. It shows a crossed-out microphone and hears nothing but <i>Hey Bubbl, unmute</i>. Double-click again to bring it back.</p>
 <p><b style='color:#7DD3FC'>Is there a keyboard shortcut?</b><br>Tap <b>Ctrl twice</b> to pause or unpause, <b>three times</b> to mute or unmute. Only quick taps of the key on its own count, so Ctrl+C and the like still just work. Pick another key, or turn it off, in Settings, Pause and mute keys.</p>
@@ -227,7 +227,7 @@ class BubblePanel(QWidget):
         mh.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); sl.addWidget(mh)
         # Know me: things that help the AI understand you. Every one is off until you switch it on.
         self.l_knowme = QLabel("Know me"); self.l_knowme.setObjectName("head"); sl.addWidget(self.l_knowme)
-        km = QLabel("Optional. Each one is off until you switch it on. Bubbl only reads (never changes) these, they stay on this PC, and they are only sent along with AI-mode requests. Never passwords, cookies or autofill.")
+        km = QLabel("Optional. Each one is off until you switch it on. Bubbl only reads (never changes) these, they stay on this computer, and they are only sent along with AI-mode requests. Never passwords, cookies or autofill.")
         km.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); km.setWordWrap(True); sl.addWidget(km)
         self.c_know = {}
         for key, label, note in (("know_bookmarks", "Chrome and Edge bookmarks", "Reads your bookmarks' names and web addresses. Not history, passwords, cookies or autofill."),

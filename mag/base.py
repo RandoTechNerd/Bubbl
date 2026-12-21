@@ -268,7 +268,7 @@ def force_foreground(hwnd):
 # The end of setup, and Settings > Privacy: what Bubbl listens for, what it keeps, what it sends, where to find more.
 READY_LINES = (
     "You're set up. Say \"Hey Bubbl\", or hold Ctrl and talk. Then I stay awake for a few minutes.",
-    "Room audio stays on this PC for 1 hour, then it's deleted.",
+    "Room audio stays on this computer for 1 hour, then it's deleted.",
     "In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI.",
     "Right-click the bubble for Settings and more.",
 )
@@ -292,11 +292,15 @@ QCheckBox::indicator { width:13px; height:13px; border-radius:4px; border:1.5px 
 QCheckBox::indicator:checked { background:#7DD3FC; border:3px solid #10202E; }
 QLabel#head { color:#7DD3FC; font-weight:600; margin-top:8px; }
 QLabel#title { font-size:17pt; font-weight:800; }
-QComboBox { background:rgba(255,255,255,16); border:1px solid rgba(125,211,252,90); border-radius:10px; padding:4px 10px; }
+QComboBox { background:rgba(255,255,255,16); border:1px solid rgba(125,211,252,90); border-radius:15px; padding:5px 14px; }
+QComboBox:hover { background:rgba(255,255,255,30); }
+QComboBox::drop-down { border:none; width:26px; subcontrol-origin:padding; subcontrol-position:center right; }
+QComboBox::down-arrow { image:url(%ARROW%); width:12px; height:8px; margin-right:12px; }
 QComboBox QAbstractItemView { background:#0B1220; color:#EEF3F9; selection-background-color:#1E3A52; }
-QLineEdit { background:rgba(255,255,255,16); border:1px solid rgba(125,211,252,90); border-radius:10px; padding:5px 10px; selection-background-color:#7DD3FC; }
+QLineEdit { background:rgba(255,255,255,16); border:1px solid rgba(125,211,252,90); border-radius:15px; padding:5px 14px; selection-background-color:#7DD3FC; }
+QLineEdit:focus { border-color:rgba(190,235,255,220); }
 QScrollArea { border:none; }
 QScrollBar:vertical { background:transparent; width:8px; }
 QScrollBar::handle:vertical { background:rgba(255,255,255,60); border-radius:4px; min-height:30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
-"""
+""".replace("%ARROW%", os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrow_down.svg").replace("\\", "/"))

@@ -52,7 +52,7 @@ def device_index(name):
 
 
 def clear_recent():
-    """Delete the last hour of audio and words kept on this PC (the recent folder)."""
+    """Delete the last hour of audio and words kept on this computer (the recent folder)."""
     d = recent_audio_dir()
     for n in os.listdir(d) if os.path.isdir(d) else []:
         try: os.remove(os.path.join(d, n))
@@ -185,7 +185,7 @@ class MicPanel(QWidget):
         self.l_test = QLabel("Press it, then say \"Hey Bubbl\" as you normally would."); self.l_test.setWordWrap(True); trow.addWidget(self.l_test, 1); v.addLayout(trow)
         self.l_win = QLabel(""); self.l_win.setObjectName("hint"); self.l_win.setWordWrap(True); v.addWidget(self.l_win)
         crow = QHBoxLayout(); self.b_clear = QPushButton("Clear recent audio now"); self.b_clear.clicked.connect(lambda: (clear_recent(), self.b_clear.setText("Cleared")))
-        cl = QLabel("Room audio stays on this PC for 1 hour, then it's deleted."); cl.setObjectName("hint"); cl.setWordWrap(True)
+        cl = QLabel("Room audio stays on this computer for 1 hour, then it's deleted."); cl.setObjectName("hint"); cl.setWordWrap(True)
         crow.addWidget(self.b_clear); crow.addWidget(cl, 1); v.addLayout(crow)
         self._asked = 0.0; self.poll = QTimer(self); self.poll.timeout.connect(self._result)
         self.resize(560, 420)
