@@ -2,7 +2,7 @@
 
 P is the platform Bubbl is running on (see base.py for what it can do):
     win    Windows (the real thing)
-    mac    macOS (a stub in phase 1 of the Mac port: see mac/__init__.py)
+    mac    macOS (see mac/__init__.py for what is there and what is not yet)
     fake   a pretend computer for tests (fake.py)
 
 BUBBL_PLATFORM picks one by name; otherwise it follows the operating system.

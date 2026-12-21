@@ -32,10 +32,11 @@ if sys.platform == "win32":
     check("win: every method of base.Platform is filled in", not missing(WinPlatform), ", ".join(missing(WinPlatform)))
 mac = MacPlatform()
 try:
-    mac.cursor_pos(); said = ""
+    mac.protect_secret("x"); said = ""                    # not on a Mac yet (the Keychain): see platforms/mac/__init__.py
 except NotImplementedError as e:
     said = str(e)
-check("mac (phase 1 stub): a missing piece says which one it is", "cursor_pos" in said and "mac" in said, said)
+check("mac: a piece not ported yet says which one it is", "protect_secret" in said and "mac" in said, said)
+check("mac: the class loads anywhere (pyobjc only once something is asked of the Mac)", "Quartz" not in sys.modules or sys.platform == "darwin")
 check("mac: Bubbl's things live in Application Support (unless APPDATA says otherwise)",
       mac.default_data_root().endswith(os.path.join("Library", "Application Support")) and mac.home_folder("videos").endswith("Movies"))
 

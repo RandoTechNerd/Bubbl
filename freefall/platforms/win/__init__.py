@@ -178,6 +178,10 @@ class WinPlatform(Platform):
         from platforms.win import keywatch
         keywatch.watch(on_key, on_tick, busy, started, handle)
 
+    def watch_wheel(self, on_turn, handle):
+        from platforms.win import keywatch
+        keywatch.watch_wheel(on_turn, handle)
+
     # sounds
     def beep(self, freq, ms):
         import winsound

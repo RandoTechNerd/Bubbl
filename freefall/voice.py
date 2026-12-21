@@ -2,8 +2,6 @@
 
 Everything runs on this PC. Nothing is recorded to disk and no audio leaves the machine.
 """
-import ctypes
-import ctypes.wintypes
 import queue
 import re
 import threading
@@ -285,27 +283,15 @@ class WheelWatch:
     """When the mouse wheel last turned, from a watch-only mouse hook on its own thread (push to talk only, so Ctrl+scroll is
     not taken for talking). The hook passes every event on unchanged and does nothing else."""
     def __init__(self):
-        self.at = 0.0; self._proc = None
+        self.at = 0.0
 
     def start(self):
         threading.Thread(target=self._run, name="ptt-wheel", daemon=True).start()
 
     def _run(self):
-        from ctypes import wintypes
-        u = ctypes.windll.user32; LRESULT = ctypes.c_ssize_t
-        HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-        u.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]; u.CallNextHookEx.restype = LRESULT
-        u.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]; u.SetWindowsHookExW.restype = wintypes.HHOOK
-        def proc(code, wparam, lparam):
-            if code == 0 and wparam in (0x020A, 0x020E):
-                self.at = time.monotonic()
-            return u.CallNextHookEx(None, code, wparam, lparam)
-        self._proc = HOOKPROC(proc)
-        if not u.SetWindowsHookExW(14, self._proc, None, 0):        # WH_MOUSE_LL
-            return
-        msg = wintypes.MSG()
-        while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            u.TranslateMessage(ctypes.byref(msg)); u.DispatchMessageW(ctypes.byref(msg))
+        def turned():
+            self.at = time.monotonic()
+        P.watch_wheel(turned, {})
 
 
 class Listener(threading.Thread):

@@ -16,9 +16,10 @@ P.data_root()                  # the folder Bubbl's own folder lives in
 |---|---|
 | `base.py` | Everything Bubbl asks of an operating system, with what each answer means. A method a platform has not filled in raises `NotImplementedError` naming itself |
 | `win/` | Windows: `inputs` (SendInput), `windows` (user32), `uia` (UI Automation), `clipboard` (pywin32), `dpapi` (secrets), `glass` (the lens's live Magnification window), `sysctl` (volume, devices, radios) |
-| `mac/` | macOS. Phase 1: a stub. Only the folders are real (`~/Library/Application Support/Bubbl`, `~/Movies` for videos); the docstring says what each piece will use |
+| `mac/` | macOS: `inputs` (Quartz events), `keys` (Windows key codes to Mac ones), `windows` (CGWindowList, Accessibility, NSScreen), `clipboard` (NSPasteboard), `speech` (`say`, shaped like SAPI), `keywatch` (listen-only event taps), `bluetooth` (`system_profiler`, IOBluetooth). The folders are `~/Library/Application Support/Bubbl` and `~/Movies` for videos |
 | `fake.py` | A pretend computer for tests: its own windows, pointer, clipboard and keyboard, and a list of every input event it was sent |
 | `winapi.py` | Windows DLLs for code that has not moved here yet (see below) |
+| `tether.py` | Runs a program for as long as another process lives: a test's lens on a Mac (Windows uses a job object) |
 
 `BUBBL_PLATFORM` (`win`, `mac` or `fake`) chooses one; otherwise it follows the operating system.
 
@@ -27,31 +28,53 @@ Python's own `platform` module from every library that uses it (the Anthropic on
 
 ## The shared vocabulary
 
-Windows are int handles, rectangles are `(left, top, right, bottom)` in raw pixels, keys are Windows virtual-key codes
+Windows are int handles (the HWND; on a Mac the CGWindowID), rectangles are `(left, top, right, bottom)` in raw pixels
+(on a Mac in points, the space Quartz events, Accessibility, CGWindowList and Qt share), keys are Windows virtual-key codes
 (`hands.VK`), input events are `("key", vk, scan, flags)`, `("mouse", flags, data)` and `("move", x, y)` with SendInput's
 flag bits, and clipboard formats are Windows' numbers (`CF_TEXT` 13, `CF_DIB` 8, `CF_HDROP` 15 with a list of paths).
-Bubbl's logic was written against these; the Mac platform translates (Ctrl shortcuts to Cmd where the Mac uses Cmd, VK
-codes to Mac key codes, flipped screen coordinates).
+Bubbl's logic was written against these; the Mac platform translates:
+
+- A shortcut goes with the Mac's own modifier: Ctrl+C is Cmd+C, Ctrl+Left and Ctrl+Backspace (a word) are Option+Left and
+  Option+Delete, Ctrl+Home/End are Cmd+Up/Down, Ctrl+Tab stays Ctrl+Tab, Alt+Tab is Cmd+Tab, Alt+F4 is Cmd+W, the Windows
+  key is Cmd, Alt otherwise is Option. Ctrl+click is Cmd+click. A modifier alone sends nothing.
+- Reading keys is the other way round: the Mac's Control key is Ctrl (push to talk, the Ctrl taps), Option is Alt.
+- Screens are NSScreen flipped to a top-left origin; a screen grab is scaled to one pixel per point.
+- "Maximised" is filling the screen's work area (or full screen); restoring puts back the frame from before.
+- Bluetooth: the class of device comes from `system_profiler`'s device type.
 
 ## Running the checks on a Mac
 
 ```
 cd freefall
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python PyQt6 numpy sounddevice anthropic pillow pypdf psutil python-docx tzdata
+uv pip install --python .venv/bin/python PyQt6 numpy sounddevice anthropic pillow pypdf psutil python-docx tzdata \
+    pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa pyobjc-framework-IOBluetooth
 .venv/bin/python tests/run_tests.py --unit       # 175 checks
 .venv/bin/python tests/platform_check.py         # the layer itself
+.venv/bin/python tests/mac_input_check.py        # the Mac's key and mouse translation, nothing pressed
 .venv/bin/python tests/run_all.py                # everything that has no live part
 ```
 
 `run_tests.py`, `run_all.py`, `route_check.py` and `dryrun_leaks.py` use the fake platform by themselves when not on
 Windows. Any other check run by hand on a Mac needs `BUBBL_PLATFORM=fake` in front of it.
 
-On a Mac (2026-12-20) everything in `run_all.py` passes except ten checks that drive code still Windows-only:
-`auto_improve_check`, `bubble_media_check`, `headphones_check` (win32api), `awake_check`, `pause_voice_check`,
-`ready_check`, `privacy_check` (`freefall.main()` imports winsound), `ctrl_taps_check`, `livefacts_check` (windll),
-`images_check` (screen grab). In the phrase files, window snapping and layouts (`feature_checks`, `actions_checks`)
-and pairing headphones (`headphone_checks`) fail the same way. Each one passing is a sign that piece is ported.
+On a Mac (2026-12-20, phase 2) everything in `run_all.py` passes, on the fake platform. `ctrl_taps_check` installs the
+real Mac key watch when run by hand.
+
+### What a Mac asks for
+
+The app that runs Bubbl (Terminal, or Bubbl.app once there is one) needs, in System Settings > Privacy & Security:
+
+| Permission | For | Without it |
+|---|---|---|
+| Accessibility | sending keys and clicks; moving, raising, minimising and closing windows; what is under the pointer | events are dropped silently; window calls do nothing |
+| Screen Recording | other apps' window titles in the window list; screen grabs | titles come from Accessibility instead; grabs show only the desktop |
+| Input Monitoring | the Ctrl taps and Ctrl+scroll (listen-only event taps) | `Hook.ok` is False: the taps do nothing |
+| Bluetooth | connecting and disconnecting (IOBluetooth) | macOS ends a process that touches IOBluetooth without declaring it in its Info.plist, so it runs in a child process: run from source it is refused, Bubbl says so and opens Bluetooth settings. A Bubbl.app has to declare `NSBluetoothAlwaysUsageDescription` |
+
+Two things found on macOS 15: events from a private event source are dropped at the HID tap but arrive at the session tap
+(inputs.py posts there), and CGWindowListCopyWindowInfo will not return a minimised window on its own, only in the whole
+list (windows.py looks there).
 
 ## Phase 1 (done)
 
@@ -64,6 +87,21 @@ and pairing headphones (`headphone_checks`) fail the same way. Each one passing 
 - Found on the way: `brepbuild.mjs` exited before its answer had been written to the pipe, which cut the BREPcode
   catalogue short on a Mac (Windows writes to pipes at once, so it never showed there).
 
+## Phase 2 (done)
+
+- The rest of the pieces behind the platform, Windows code moved unchanged: screens (`monitors`, `monitor_rect`,
+  `frame_margins`), `screen_grab` (every `ImageGrab.grab`), `element_at` ("point at this"), `idle_seconds`, `beep`,
+  `play_sound`, `claim_single` (one listener at a time), `watch_keys` and `watch_wheel` (the Ctrl taps, Ctrl+scroll),
+  Bluetooth (`bluetooth_devices`, `bluetooth_switch`, `open_settings`), `start_detached` (the lens), `restore_cursors`,
+  `vk_from_native` (Settings' key picker).
+- The Mac platform for: keyboard and mouse, the clipboard, windows and screens (snapping, layouts, fill, minimise,
+  activate, close), screen grabs, the system voice, startup and timer sounds, the one-listener lock, the Ctrl taps and
+  Ctrl+scroll, Bluetooth headphones.
+- Tried live on a Mac (2026-12-20), on a window of the test's own: moving, every spot, fill and restore, minimise,
+  activate, close; typing, shortcuts, pasting, undo; the clipboard's text, pictures and files; the Ctrl taps (a tap from
+  the hardware source pauses, Bubbl's own taps are ignored); the voice (to a file); grabs; the paired-device list.
+  Not tried: connecting real headphones, and anything on a Retina screen (this Mac's is 1920x1080 at 1x).
+
 ## What still calls Windows directly
 
 Each of these loads on a Mac but its Windows calls raise when used there (through `platforms.winapi`, or because the
@@ -71,12 +109,12 @@ import of a Windows-only package sits inside the function). `grep -rn "windll\|c
 
 | Where | What it does with Windows | Mac will use |
 |---|---|---|
-| `steer/windows.py`, `freefall.py`, `everyday.py`, `extras.py` | Window spots and snapping, brightness (PowerShell/WMI), Explorer folders, Visio, screenshots, the Start menu | AX window moves, `brightness`/IOKit, Finder (AppleScript), `screencapture` |
+| `steer/windows.py`, `freefall.py`, `everyday.py`, `extras.py` | Brightness (PowerShell/WMI), Explorer folders and the Recycle Bin, Windows Sticky Notes, Visio, the Start menu | `brightness`/IOKit, Finder (AppleScript) |
+| `platforms/win/sysctl.py` | Volume and devices (Core Audio), radios | CoreAudio, `networksetup` |
+| `platforms/mac` itself | Reading a window's controls (`controls`, `focus_box`, `focused_text`), secrets | AXUIElement children; the Keychain |
 | `edits.py`, `mailfields.py`, `seek.py`, `keyspeak.py`, `textmove.py`, `source.py`, `steer/models.py`, `steer/mail.py` | UI Automation directly (`screen._client()`): text ranges, focused element, fields by name | AXUIElement (AXSelectedTextRange, AXFocusedUIElement) |
-| `mag/ctrltap.py`, `voice.py` (`WheelWatch`) | Low-level keyboard and mouse hooks (Ctrl taps, Ctrl+scroll) | CGEventTap (needs Input Monitoring) |
-| `mag/shelves.py`, `mag/base.py` (`force_foreground`, cursors) | Global hotkey, giving focus back, hiding the system cursor | Carbon hotkeys or a CGEventTap, NSRunningApplication, NSCursor |
+| `mag/shelves.py`, `mag/base.py` (`force_foreground`, the blank cursor) | Global hotkey, giving focus back, hiding the system cursor | Carbon hotkeys or a CGEventTap, NSRunningApplication, NSCursor |
 | `ocr.py` | Windows.Media.Ocr (winrt) | Vision framework (VNRecognizeTextRequest) |
-| `bluetooth.py`, `platforms/win/sysctl.py` | Bluetooth devices, Core Audio, radios | IOBluetooth, CoreAudio, `networksetup` |
 | `apps.py`, `appfind.py`, `knowme.py`, `findfiles.py`, `usage.py` | Start menu shortcuts, the registry, Recent files, the search index, the clipboard watcher | `/Applications` + LaunchServices, Spotlight (`mdfind`), NSPasteboard change count |
 | `eyes.py`, `clips.py`, `zoomer.py` | Window lookups, the copy watcher, starting the lens detached | as above; `subprocess` with `start_new_session` |
 | `magnifier.py`, `mag/menu.py`, `mag/panels.py` | Tray and window flags tuned for Windows | Qt does most of it; menu bar item instead of the tray |

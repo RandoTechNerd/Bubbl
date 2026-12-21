@@ -46,3 +46,28 @@ def watch(on_key, on_tick, busy, started, handle):
             on_tick()
     finally:
         u.UnhookWindowsHookEx(hook)
+
+
+def watch_wheel(on_turn, handle):
+    """A watch-only low-level mouse hook: on_turn() when the wheel turns (moved here from voice.WheelWatch)."""
+    u = ctypes.windll.user32; LRESULT = ctypes.c_ssize_t
+    HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+    u.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]; u.CallNextHookEx.restype = LRESULT
+    u.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]; u.SetWindowsHookExW.restype = wintypes.HHOOK
+
+    def proc(code, wparam, lparam):
+        if code == 0 and wparam in (0x020A, 0x020E):         # WM_MOUSEWHEEL, WM_MOUSEHWHEEL
+            on_turn()
+        return u.CallNextHookEx(None, code, wparam, lparam)
+    hookproc = HOOKPROC(proc)
+    tid = ctypes.windll.kernel32.GetCurrentThreadId()
+    handle["stop"] = lambda: u.PostThreadMessageW(tid, WM_QUIT, 0, 0)
+    hook = u.SetWindowsHookExW(14, hookproc, None, 0)        # WH_MOUSE_LL
+    if not hook:
+        return
+    msg = wintypes.MSG()
+    try:
+        while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            u.TranslateMessage(ctypes.byref(msg)); u.DispatchMessageW(ctypes.byref(msg))
+    finally:
+        u.UnhookWindowsHookEx(hook)

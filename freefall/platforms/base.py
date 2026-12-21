@@ -212,6 +212,9 @@ class Platform:
         Monitoring permission), and then this returns at once."""
         started(False)
 
+    def watch_wheel(self, on_turn, handle):
+        """Like watch_keys, for the mouse wheel: on_turn() each time it turns, either way, until handle["stop"]()."""
+
     # ------------------------------------------------------------------ sounds
     def beep(self, freq, ms):
         """A plain tone, played to the end before this returns (as Windows' Beep)."""
