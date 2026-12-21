@@ -596,6 +596,22 @@ for cannot easily patch it themselves.
 - A change Bubbl made to itself ("improve yourself so...") is a normal change: review it, then send it.
 - Keep the things that keep people in charge: the pause before risky clicks, the mouse takeover, password privacy.
 
+## Credits
+
+Bubbl stands on these open projects. Thank you to everyone who made them.
+
+| Part | Project | License |
+|---|---|---|
+| Speech recognition | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA, run through [onnx-asr](https://github.com/istupakov/onnx-asr) | CC-BY-4.0 (model), MIT |
+| Live words and fallback recognition | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (OpenAI Whisper on CTranslate2) | MIT |
+| Natural voices (optional) | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, run through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) | Apache-2.0, MIT |
+| Seeing (opt-in) | [MediaPipe](https://github.com/google/mediapipe) by Google | Apache-2.0 |
+| Windows UI | [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) | GPL-3.0 |
+| The lens | [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer) | GPL-3.0 |
+| Voice of the [bubbl.my](https://bubbl.my/#desktop) web demo | [PiVo-1.4M](https://huggingface.co/empero-ai/PiVo-1.4M) by Empero Research (Leon Lehmann), with its FARGAN-derived vocoder (Xiph/Opus) and the CMU Pronouncing Dictionary, in the browser on [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) | Apache-2.0, BSD-3-Clause, CMU dictionary license, MIT |
+
+The web demo's voice credits and license texts are also at [bubbl.my/pivo/README.txt](https://bubbl.my/pivo/README.txt).
+
 ## License
 
 GPL-3.0. Bubbl is built with PyQt6, which is GPL-licensed. Its lens is built on [OK Zoomer](https://github.com/RandoTechNerd/OK-Zoomer-Pointer).

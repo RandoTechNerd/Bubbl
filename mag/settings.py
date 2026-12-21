@@ -131,8 +131,14 @@ class SettingsWindow(QWidget):
             "Bubbl's lens is built on <b>OK Zoomer</b>, the open-source screen magnifier and pointer "
             f"(OK Zoomer {VERSION}). Its lens tools come along as a bonus: shapes, zoom, pointer styles, "
             "presentation and stealth capture. Explore them in these tabs.<br><br>"
+            "<b>Built with</b> (thank you):<br>"
+            "Parakeet TDT 0.6B v2 by NVIDIA (CC-BY-4.0) via onnx-asr (MIT)<br>"
+            "faster-whisper (MIT) &middot; Kokoro-82M by hexgrad (Apache-2.0) via kokoro-onnx (MIT)<br>"
+            "MediaPipe by Google (Apache-2.0) &middot; PyQt6 (GPL-3.0)<br>"
+            "Web demo voice on bubbl.my: PiVo-1.4M by Empero Research (Apache-2.0)<br><br>"
             f"<a href='{OKZ_REPO}'>OK Zoomer on GitHub</a><br>"
-            "<a href='https://github.com/RandoTechNerd/Bubbl'>Bubbl on GitHub</a>")
+            "<a href='https://github.com/RandoTechNerd/Bubbl'>Bubbl on GitHub</a><br>"
+            "<a href='https://github.com/RandoTechNerd/Bubbl#credits'>Full credits and licenses</a>")
         for l in box.findChildren(QLabel): l.setOpenExternalLinks(True)
         box.setStandardButtons(QMessageBox.StandardButton.Close); box.exec()
 
