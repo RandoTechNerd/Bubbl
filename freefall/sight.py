@@ -172,7 +172,7 @@ def screen_objects(region=None):
     """Detections on the screen (or in region), in screen pixels."""
     import numpy as np
     from PIL import ImageGrab
-    img = ImageGrab.grab(bbox=region, all_screens=region is None).convert("RGB"); arr = np.asarray(img)
+    img = P.screen_grab(bbox=region, all_screens=region is None).convert("RGB"); arr = np.asarray(img)
     found = detect(arr)
     if found is None:
         return None

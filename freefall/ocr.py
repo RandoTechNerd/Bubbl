@@ -2,6 +2,7 @@
 (3D tools, some slicers, remote desktops, pictures of text). Uses the OCR engine built into Windows,
 so nothing is downloaded and nothing leaves the PC."""
 import asyncio
+from platforms import P
 
 _engine = None
 
@@ -59,7 +60,7 @@ def _read_rect(rect, max_lines):
     r, b = min(vx + u.GetSystemMetrics(78), int(rect[2])), min(vy + u.GetSystemMetrics(79), int(rect[3]))
     if r - l < 20 or b - t < 20:
         return []
-    img = ImageGrab.grab(bbox=(l, t, r, b), all_screens=True).convert("RGBA")
+    img = P.screen_grab(bbox=(l, t, r, b), all_screens=True).convert("RGBA")
     scale = 1.0
     limit = 4000                                     # keeps big screens quick; the engine's own cap is higher
     if max(img.size) > limit:

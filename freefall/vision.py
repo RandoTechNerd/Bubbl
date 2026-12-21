@@ -15,6 +15,7 @@ import hands
 import mapper
 import ocr
 import screen
+from platforms import P
 
 
 def _owner(x, y):
@@ -28,7 +29,7 @@ def _owner(x, y):
 
 def grab(hwnd):
     from PIL import ImageGrab
-    return ImageGrab.grab(bbox=screen._window_rect(hwnd), all_screens=True).convert("RGB")
+    return P.screen_grab(bbox=screen._window_rect(hwnd), all_screens=True).convert("RGB")
 
 
 def changed(a, b):

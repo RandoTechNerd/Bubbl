@@ -6,8 +6,9 @@ fast to type, what to keep when a window has too many controls. Only the asking 
 
 Shared vocabulary, so the logic above does not change between platforms:
 
-- A window is an int handle. On Windows it is the HWND; other platforms hand out their own numbers. 0 or None is "none".
-- Rectangles are (left, top, right, bottom) in raw screen pixels.
+- A window is an int handle. On Windows it is the HWND; on a Mac the CGWindowID. 0 or None is "none".
+- Rectangles are (left, top, right, bottom), top-left origin: raw pixels on Windows, points on a Mac (the space Quartz
+  events, Accessibility, CGWindowList and Qt all share; a Retina screen has two pixels to a point).
 - Keys are Windows virtual-key codes (hands.VK). Bubbl was written against them; another platform maps them to its own.
 - Input goes in batches of events, sent together (so Ctrl+S arrives as one chord, never as Ctrl, a pause, then S):
     ("key", vk, scan, flags)     flags as SendInput: 1 extended, 2 key up, 4 scan is a UTF-16 code unit (a typed character)
@@ -48,6 +49,9 @@ class Platform:
     def set_dpi_aware(self):
         """Work in raw pixels, so rectangles read from windows and the pointer agree."""
 
+    def restore_cursors(self):
+        """Put the system's own pointers back, in case a crash left one hidden (the lens hides it while it shows its own)."""
+
     def thread_init(self):
         """Called first thing on a new thread that will read windows (Windows: COM)."""
 
@@ -72,6 +76,10 @@ class Platform:
         """Is this key held now, or was it pressed since the last time anyone asked? (One question, asked once: on Windows
         asking clears the "pressed since" half, so is_key_down then this would lose a quick tap.)"""
         self._todo("key_down_or_pressed")
+
+    def vk_from_native(self, code):
+        """The Windows virtual-key code for a key code as this platform's own events give it (Qt's nativeVirtualKey)."""
+        return code
 
     def key_for_char(self, ch):
         """(vk, shift) for the key that types ch on this keyboard layout, or None when no plain key does."""
@@ -167,6 +175,85 @@ class Platform:
     def work_area(self, monitor):
         """The usable part of a screen (without the taskbar or menu bar), or None."""
         self._todo("work_area")
+
+    def monitor_rect(self, monitor):
+        """The whole of a screen, taskbar or menu bar included, or None."""
+        self._todo("monitor_rect")
+
+    def monitors(self):
+        """The work areas of every screen, left to right: [(left, top, right, bottom)]. Never empty."""
+        self._todo("monitors")
+
+    def frame_margins(self, hwnd):
+        """(left, top, right, bottom): how far a window's rectangle reaches past the edges you can see (Windows 10 and 11
+        draw an invisible border round most windows). Placing a window by its visible edges takes these off."""
+        return 0, 0, 0, 0
+
+    def screen_grab(self, bbox=None, all_screens=True):
+        """A picture (PIL, RGB) of part of the screen, one picture pixel per screen unit, so a spot in it is a spot on the
+        screen. bbox None: every screen (all_screens) or the main one."""
+        from PIL import ImageGrab
+        return ImageGrab.grab(bbox=bbox, all_screens=all_screens).convert("RGB")
+
+    def element_at(self, x, y):
+        """(rect, name) of the smallest control under the point, from the accessibility layer, or None."""
+        return None
+
+    # ------------------------------------------------------------------ the person
+    def idle_seconds(self):
+        """How long since the person last touched the mouse or keyboard."""
+        return 0.0
+
+    def watch_keys(self, on_key, on_tick, busy, started, handle):
+        """Watch every key pressed anywhere, without ever swallowing, changing or sending one, on the calling thread, until
+        handle["stop"]() is called (from any thread). on_key(down, vk, injected) for each key (vk as Windows numbers it;
+        injected: typed by a program, Bubbl included, not by a person). on_tick() after each key, and every 10 ms while
+        busy() is true. started(ok) is called once: False when the watch could not be set up (on a Mac: no Input
+        Monitoring permission), and then this returns at once."""
+        started(False)
+
+    # ------------------------------------------------------------------ sounds
+    def beep(self, freq, ms):
+        """A plain tone, played to the end before this returns (as Windows' Beep)."""
+
+    def play_sound(self, path):
+        """Play a WAV file in the background."""
+
+    # ------------------------------------------------------------------ other programs
+    def start_detached(self, cmd, cwd=None, tie_to_me=False):
+        """Start a program of Bubbl's own (the lens) on its own: no console, not holding this process's output open.
+        tie_to_me: it ends when this process ends (a test's copy). Returns the Popen."""
+        import subprocess
+        import sys
+        if tie_to_me:                                  # under a tether that ends it when this process is gone (tether.py)
+            cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tether.py"), str(os.getpid()), *cmd]
+        return subprocess.Popen(cmd, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # ------------------------------------------------------------------ one copy at a time
+    def claim_single(self, name):
+        """Claim a name machine-wide for this run ("FreeFall.Steerer.Running"). A handle, or None when another running
+        copy holds it already. Let go with release_single, or by exiting."""
+        return object()
+
+    def release_single(self, handle):
+        pass
+
+    # ------------------------------------------------------------------ Bluetooth
+    os_label = "the system"          # how replies name the operating system ("Windows wouldn't let me...")
+
+    def bluetooth_devices(self):
+        """The paired devices: [{"name", "connected", "cod", "address", "_dev"}]. [] when there is no Bluetooth.
+        cod is the device's Bluetooth class of device (bluetooth.kind_of reads it); _dev is the platform's own handle."""
+        return []
+
+    def bluetooth_switch(self, dev, on):
+        """Connect (on) or disconnect a paired device. (worked, error code)."""
+        self._todo("bluetooth_switch")
+
+    def open_settings(self, page):
+        """Open the system's settings at a page: "bluetooth", or "bluetooth-pair" (adding a new device)."""
+        self._todo("open_settings")
 
     # ------------------------------------------------------------------ reading what is in a window
     def prepare_reading(self):

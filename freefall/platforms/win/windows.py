@@ -134,3 +134,45 @@ def set_dpi_aware():
         except Exception:
             try: _user32.SetProcessDPIAware()
             except Exception: pass
+
+
+def monitor_rect(mon):
+    info = _MONITORINFO(); info.cbSize = ctypes.sizeof(_MONITORINFO)
+    if not _mon.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(info)):
+        return None
+    return info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.bottom
+
+
+def monitors():
+    """Work areas of every screen, left to right (moved here from extras.py)."""
+    out = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(wintypes.RECT), ctypes.c_ssize_t)
+
+    def each(hmon, hdc, rect, data):
+        w = work_area(hmon)
+        if w: out.append(w)
+        return 1
+    _mon.EnumDisplayMonitors(None, None, proc(each), 0)
+    return sorted(out) or [(0, 0, 1920, 1040)]
+
+
+def frame_margins(hwnd):
+    """Windows 10 and 11 draw an invisible border round most windows (moved here from extras.py)."""
+    try:
+        ext = wintypes.RECT()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(ext), ctypes.sizeof(ext))     # DWMWA_EXTENDED_FRAME_BOUNDS
+        l, t, r, b = rect(hwnd)
+        return ext.left - l, ext.top - t, r - ext.right, b - ext.bottom
+    except Exception:
+        return 0, 0, 0, 0
+
+
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+
+def idle_seconds():
+    info = _LASTINPUTINFO(); info.cbSize = ctypes.sizeof(info)
+    if not _user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return max(0.0, (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000.0)

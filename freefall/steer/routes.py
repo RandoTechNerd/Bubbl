@@ -23,6 +23,7 @@ import knowme
 import mailfields
 import livefacts
 import bluetooth
+from platforms import P
 import videos
 import lensshape
 import freefall as ff
@@ -89,7 +90,7 @@ class RoutesMixin:
             print(f"\n> {command}   (bluetooth devices)")
             if self.args.dry_run:
                 return
-            words = bluetooth.describe(); zoomer.answer("Bluetooth", words, "Windows", "", ttl=30); self.say(words, "heard"); return
+            words = bluetooth.describe(); zoomer.answer("Bluetooth", words, P.os_label, "", ttl=30); self.say(words, "heard"); return
         if bluetooth.OPEN.match(plain):
             print(f"\n> {command}   (bluetooth settings)")
             if not self.args.dry_run:

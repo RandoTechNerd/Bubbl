@@ -6,8 +6,6 @@ only when one is connected; without one they still work, more simply, from what 
 
 Spoken requests come in through handle(steerer, plain, command), which returns True when one of these took it.
 """
-import ctypes
-import ctypes.wintypes as wt
 import json
 import math
 import os
@@ -24,7 +22,6 @@ import zoomer
 DIR = os.path.join(P.data_root(), "Bubbl")
 STICKIES = os.path.join(DIR, "stickies.json")
 COLOURS = ("yellow", "pink", "blue", "green", "orange")
-from platforms.winapi import user32 as _user32  # not ported yet: see platforms/winapi.py
 
 
 def _settings():
@@ -237,26 +234,9 @@ def notes_cmd(st, plain, command):
 
 
 # ------------------------------------------------------------------ windows in set places
-class RECT(ctypes.Structure):
-    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-
-
-class MONITORINFO(ctypes.Structure):
-    _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", ctypes.c_ulong)]
-
-
 def monitors():
     """Work areas of every screen, left to right: [(left, top, right, bottom)]."""
-    out = []
-    proc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_ssize_t)
-
-    def each(hmon, hdc, rect, data):
-        mi = MONITORINFO(); mi.cbSize = ctypes.sizeof(MONITORINFO)
-        _user32.GetMonitorInfoW(ctypes.c_void_p(hmon), ctypes.byref(mi))
-        w = mi.rcWork; out.append((w.left, w.top, w.right, w.bottom))
-        return 1
-    _user32.EnumDisplayMonitors(None, None, proc(each), 0)
-    return sorted(out) or [(0, 0, 1920, 1040)]
+    return P.monitors() or [(0, 0, 1920, 1040)]
 
 
 def monitor_of(hwnd):
@@ -271,21 +251,18 @@ def monitor_of(hwnd):
 def _frame_margins(hwnd):
     """Windows 10 and 11 draw an invisible border round most windows. Placing by the visible edges needs it taken off."""
     try:
-        ext = RECT()
-        ctypes.windll.dwmapi.DwmGetWindowAttribute(wt.HWND(hwnd), 9, ctypes.byref(ext), ctypes.sizeof(ext))     # DWMWA_EXTENDED_FRAME_BOUNDS
-        l, t, r, b = screen._window_rect(hwnd)
-        return ext.left - l, ext.top - t, r - ext.right, b - ext.bottom
+        return P.frame_margins(hwnd)
     except Exception:
         return 0, 0, 0, 0
 
 
 def place_window(hwnd, rect):
     """Put a window's visible edges on rect (left, top, right, bottom), un-maximising it first."""
-    if _user32.IsZoomed(wt.HWND(hwnd)) or _user32.IsIconic(wt.HWND(hwnd)):
-        _user32.ShowWindow(wt.HWND(hwnd), 9); time.sleep(0.12)                  # SW_RESTORE
+    if P.is_maximised(hwnd) or P.is_minimised(hwnd):
+        P.show_window(hwnd, "restore"); time.sleep(0.12)
     ml, mt, mr, mb = _frame_margins(hwnd)
     l, t, r, b = rect
-    _user32.SetWindowPos(wt.HWND(hwnd), None, int(l - ml), int(t - mt), int(r - l + ml + mr), int(b - t + mt + mb), 0x0004 | 0x0010)   # NOZORDER | NOACTIVATE
+    P.move_window(hwnd, int(l - ml), int(t - mt), int(r - l + ml + mr), int(b - t + mt + mb))
 
 
 SPOTS = {  # fractions of the screen's work area: left, top, right, bottom
@@ -372,8 +349,8 @@ def windows_cmd(st, plain, command, save_settings):
     if m:
         name = m.group("name").strip().lower(); mons = monitors(); kept = []
         for h, title in screen.list_windows():
-            if title and not _user32.IsIconic(wt.HWND(h)):
-                i = monitor_of(h); kept.append({"exe": _exe(h), "title": title[-60:], "mon": i, "frac": _fractions(h, mons[i]), "max": bool(_user32.IsZoomed(wt.HWND(h)))})
+            if title and not P.is_minimised(h):
+                i = monitor_of(h); kept.append({"exe": _exe(h), "title": title[-60:], "mon": i, "frac": _fractions(h, mons[i]), "max": bool(P.is_maximised(h))})
         print(f"\n> {command}   (layout {name}: {len(kept)} windows)")
         if not st.args.dry_run:
             layouts[name] = kept[:24]; save_settings({"window_layouts": layouts})
@@ -391,7 +368,7 @@ def windows_cmd(st, plain, command, save_settings):
             if not st.args.dry_run:
                 mon = mons[min(w["mon"], len(mons) - 1)]
                 _apply(hit, w["frac"], mon)
-                if w.get("max"): _user32.ShowWindow(wt.HWND(hit), 3)
+                if w.get("max"): P.show_window(hit, "maximize")
         st.acted = True; st.say(f"Put {done} windows back where they were." if done else "None of those windows are open now.", "happy" if done else "heard")
         return True
     m = OUR_MOVE.match(plain)
@@ -421,8 +398,8 @@ def windows_cmd(st, plain, command, save_settings):
         if len(mons) == 1:
             st.say("There's only one screen.", "heard"); return True
         if not st.args.dry_run:
-            was_max = bool(_user32.IsZoomed(wt.HWND(hwnd))); _apply(hwnd, _fractions(hwnd, mons[here]), mons[to])
-            if was_max: _user32.ShowWindow(wt.HWND(hwnd), 3)
+            was_max = bool(P.is_maximised(hwnd)); _apply(hwnd, _fractions(hwnd, mons[here]), mons[to])
+            if was_max: P.show_window(hwnd, "maximize")
         st.acted = True; st.say(f"Moved {title} to screen {to + 1}.", "happy"); return True
     frac = SPOTS[spot] if spot else named["frac"]; mon = mons[here] if spot else mons[min(named.get("mon", 0), len(mons) - 1)]
     print(f"\n> {command}   (window spot: {spot or where})")
@@ -458,7 +435,7 @@ def faces_on_screen():
     if not model:
         return None
     mons = monitors(); left = min(m[0] for m in mons); top = min(m[1] for m in mons)
-    img = ImageGrab.grab(all_screens=True).convert("RGB"); arr = np.asarray(img)
+    img = P.screen_grab(all_screens=True).convert("RGB"); arr = np.asarray(img)
     lm = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_path=model), running_mode=vision.RunningMode.IMAGE, num_faces=8))
     try:
         res = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=arr))
@@ -933,7 +910,7 @@ def words_per_pixel(rect):
     """How many words there are per pixel of height in this part of the screen: from the picture of the text, else the OCR."""
     try:
         from PIL import ImageGrab
-        d = text_density(ImageGrab.grab(bbox=tuple(int(v) for v in rect)).convert("L"))
+        d = text_density(P.screen_grab(bbox=tuple(int(v) for v in rect), all_screens=False).convert("L"))
         if d:
             return d
     except Exception:

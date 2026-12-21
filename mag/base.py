@@ -175,7 +175,7 @@ def set_dpi_aware():
     P.set_dpi_aware()
 
 
-def restore_cursors(): ctypes.windll.user32.SystemParametersInfoW(0x0057, 0, None, 0)
+def restore_cursors(): P.restore_cursors()
 
 
 def create_blank_cursor():

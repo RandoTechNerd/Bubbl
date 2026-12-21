@@ -2,9 +2,10 @@
 import json
 import os
 import socket
-import subprocess
 import sys
 import time
+
+from platforms import P
 
 tint = None      # the colour of the brain in use, (r, g, b): shown when it connects and while it is thinking
 presence = 2     # how visible Bubbl is, 0..4 (the "presence" setting): 0 works out of sight, 4 is front and centre
@@ -205,35 +206,6 @@ def release():
     return _send({"cmd": "release"})
 
 
-_JOB = []
-
-
-def _tie_to_me(proc):
-    """Put a lens this process started into a Windows job that is closed, and so ended, when this process ends."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        k = ctypes.windll.kernel32
-        k.CreateJobObjectW.restype = wintypes.HANDLE
-        job = k.CreateJobObjectW(None, None)
-
-        class BASIC(ctypes.Structure):
-            _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD), ("c", ctypes.c_size_t), ("d", ctypes.c_size_t),
-                        ("e", wintypes.DWORD), ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
-
-        class IO(ctypes.Structure):
-            _fields_ = [(n, ctypes.c_uint64) for n in ("r", "w", "o", "rb", "wb", "ob")]
-
-        class EXT(ctypes.Structure):
-            _fields_ = [("basic", BASIC), ("io", IO), ("pm", ctypes.c_size_t), ("jm", ctypes.c_size_t), ("ppm", ctypes.c_size_t), ("pjm", ctypes.c_size_t)]
-
-        info = EXT(); info.basic.LimitFlags = 0x2000                     # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        k.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info))
-        k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(int(proc._handle)))
-        _JOB.append(job)                                                  # kept open as long as this process lives
-    except Exception:
-        pass
-
 
 def ensure_running():
     """Start OK Zoomer from source (quietly, in the tray) if nothing answers on the port."""
@@ -245,9 +217,8 @@ def ensure_running():
         script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "magnifier.py")
         exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
         cmd, cwd = [exe if os.path.exists(exe) else sys.executable, script, "--tray"], os.path.dirname(script)
-    proc = subprocess.Popen(cmd, cwd=cwd, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
-    if PORT != 47800:
-        _tie_to_me(proc)        # a test copy's lens goes when the test copy does: never a second bubble left on their screen (2026-12-18)
+    # A test copy's lens goes when the test copy does: never a second bubble left on their screen (2026-12-18)
+    P.start_detached(cmd, cwd, tie_to_me=PORT != 47800)
     for _ in range(40):
         time.sleep(0.2)
         if ping():

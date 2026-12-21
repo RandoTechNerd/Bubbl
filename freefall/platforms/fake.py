@@ -41,6 +41,11 @@ class FakePlatform(Platform):
         self.closed = []
         self.spoken = []                # everything the fake voice was asked to say
         self.screens = {1: (0, 0, 1920, 1040)}      # monitor -> work area
+        self.sounds = []                # every beep (freq, ms) and sound file played
+        self.claimed = set()            # names held by claim_single
+        self.bt = []                    # paired Bluetooth devices: dicts as bluetooth_devices returns them
+        self.opened = []                # settings pages opened
+        self.idle = 0.0
         self._next = 100
         self._root = None
         if not empty:
@@ -194,6 +199,76 @@ class FakePlatform(Platform):
 
     def work_area(self, monitor):
         return self.screens.get(monitor)
+
+    def monitor_rect(self, monitor):
+        w = self.screens.get(monitor)
+        return (w[0], w[1], w[2], w[3] + 40) if w else None          # the taskbar below the work area
+
+    def monitors(self):
+        return sorted(self.screens.values())
+
+    def screen_grab(self, bbox=None, all_screens=True):
+        from PIL import Image
+        l, t, r, b = bbox or (self.monitor_rect(1) if not all_screens else
+                              (min(v[0] for v in self.screens.values()), min(v[1] for v in self.screens.values()),
+                               max(v[2] for v in self.screens.values()), max(v[3] for v in self.screens.values()) + 40))
+        return Image.new("RGB", (max(1, int(r - l)), max(1, int(b - t))), (240, 240, 240))
+
+    def element_at(self, x, y):
+        for h in self._visible(False):
+            l, t, r, b = self.windows[h]["rect"]
+            if not (l <= x < r and t <= y < b):
+                continue
+            hits = [c for c in self.windows[h]["controls"] if c["rect"][0] <= x < c["rect"][2] and c["rect"][1] <= y < c["rect"][3]]
+            if hits:
+                c = min(hits, key=lambda c: (c["rect"][2] - c["rect"][0]) * (c["rect"][3] - c["rect"][1]))
+                return tuple(c["rect"]), c["name"]
+            return (l, t, r, b), self.windows[h]["title"]
+        return None
+
+    # ------------------------------------------------------------------ the person
+    def idle_seconds(self):
+        return self.idle
+
+    def watch_keys(self, on_key, on_tick, busy, started, handle):
+        """Installs at once and waits to be stopped: a test feeds keys to the counting itself (mag.ctrltap.Taps)."""
+        import threading
+        done = threading.Event(); handle["stop"] = done.set
+        started(True)
+        while not done.wait(0.01 if busy() else 0.2):
+            on_tick()
+
+    # ------------------------------------------------------------------ sounds
+    def beep(self, freq, ms):
+        self.sounds.append((freq, ms))
+
+    def play_sound(self, path):
+        self.sounds.append(path)
+
+    # ------------------------------------------------------------------ one copy at a time
+    def claim_single(self, name):
+        if name in self.claimed:
+            return None
+        self.claimed.add(name)
+        return name
+
+    def release_single(self, handle):
+        self.claimed.discard(handle)
+
+    # ------------------------------------------------------------------ Bluetooth
+    os_label = "the pretend computer"
+
+    def bluetooth_devices(self):
+        return [dict(d) for d in self.bt]
+
+    def bluetooth_switch(self, dev, on):
+        for d in self.bt:
+            if d["address"] == dev["address"]:
+                d["connected"] = bool(on)
+        return True, 0
+
+    def open_settings(self, page):
+        self.opened.append(page)
 
     # ------------------------------------------------------------------ reading what is in a window
     def controls(self, hwnd, rich, seen, texts):

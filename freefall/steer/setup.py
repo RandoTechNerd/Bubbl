@@ -349,8 +349,8 @@ class SetupMixin:
         def show(i, step, extra=()):
             caption = {"kind": "caption", "x": 1440, "y": 1660, "text": f"Step {i + 1} of {len(steps)}. {step['tell']}"}
             try:
-                import win32api
-                l, t, r, b = win32api.GetMonitorInfo(win32api.MonitorFromPoint(hands.cursor(), 2))["Work"]; caption.update(x=(l + r) // 2, y=b - 140)
+                from platforms import P
+                l, t, r, b = P.work_area(P.monitor_at(*hands.cursor())); caption.update(x=(l + r) // 2, y=b - 140)
             except Exception:
                 pass
             extras.annotate([caption] + list(extra), ttl=600)

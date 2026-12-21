@@ -31,7 +31,9 @@ def _top_windows(minimised=False):
     return P.top_windows(minimised)  # top of the z-order first
 
 
-TERMINALS = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "mintty", "VirtualConsoleClass")
+TERMINALS = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "mintty", "VirtualConsoleClass",
+             "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
+             "org.alacritty", "io.alacritty", "com.github.wez.wezterm")      # a Mac's window "class" is its app's bundle id
 
 
 def _class(hwnd):
@@ -54,16 +56,16 @@ def foreground_window(behind=False):
 
 def under_mouse(x=None, y=None):
     """(rect, name) of the control under the mouse pointer, or (None, ""): "magnify this button", "point at this"."""
-    import ctypes.wintypes
     try:
         if x is None:
-            pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)); x, y = pt.x, pt.y
-        el = _client().ElementFromPoint(UIA.tagPOINT(int(x), int(y)))
-        r = el.CurrentBoundingRectangle
-        l, t, rr, b = int(r.left), int(r.top), int(r.right), int(r.bottom)
+            x, y = P.cursor_pos()
+        hit = P.element_at(int(x), int(y))
+        if not hit:
+            return (x - 40, y - 20, x + 40, y + 20), ""
+        (l, t, rr, b), name = hit
         if rr - l < 4 or b - t < 4 or (rr - l) * (b - t) > 1600 * 1000:       # nothing, or the whole window: just the spot under the pointer
             return (x - 40, y - 20, x + 40, y + 20), ""
-        return (l, t, rr, b), str(el.CurrentName or "").strip()[:60]
+        return (l, t, rr, b), str(name or "").strip()[:60]
     except Exception:
         return ((x - 40, y - 20, x + 40, y + 20), "") if x is not None else (None, "")
 

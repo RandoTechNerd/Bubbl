@@ -13,6 +13,7 @@ import brepcode
 import zoomer
 import extras
 import freefall as ff
+from platforms import P
 
 
 class WatchMixin:
@@ -331,7 +332,7 @@ class WatchMixin:
             import numpy as np
             from PIL import ImageGrab, ImageChops
             view = (l + (r - l) // 6, t + (b - t) // 5, r - (r - l) // 6, b - (b - t) // 8)
-            look = lambda: ImageGrab.grab(bbox=view).convert("L")
+            look = lambda: P.screen_grab(bbox=view, all_screens=False).convert("L")
             x0, y0 = hands.cursor()
             def hands_off():
                 return not (self.stopped() or abs(hands.cursor()[0] - x0) + abs(hands.cursor()[1] - y0) > 40 or screen.foreground_window() != hwnd)

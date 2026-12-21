@@ -11,6 +11,7 @@ import hands
 import screen
 import source
 import ctypes
+import types
 import apps
 import brepcode
 import zoomer
@@ -20,6 +21,7 @@ import fileops
 import keyspeak
 import videos
 import freefall as ff
+from platforms import P
 
 
 # Where to type, said as "here" rather than an app's name: the window in front.
@@ -108,8 +110,8 @@ class WindowsMixin:
         its model framed and the bubble tucked into the corner, so what is on screen is the part and not the furniture."""
         if not hwnd or self.args.dry_run:
             return
-        if ff.presence() >= 4 and not ctypes.windll.user32.IsZoomed(ctypes.c_void_p(hwnd)):
-            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 3); time.sleep(0.35)        # SW_MAXIMIZE
+        if ff.presence() >= 4 and not P.is_maximised(hwnd):
+            P.show_window(hwnd, "maximize"); time.sleep(0.35)
         title = screen.window_title(hwnd).lower()
         if "brepcode" in title and not screen.is_browser(hwnd) and not was_front:
             self.stage_brepcode(hwnd)
@@ -133,7 +135,7 @@ class WindowsMixin:
                 self.say("The test pad isn't open.", "heard"); return
             print("\n> close the test pad   (test pad: close)")
             if not self.args.dry_run:
-                ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0); self.acted = True        # WM_CLOSE to the pad itself
+                P.close_window(h); self.acted = True                                        # the pad itself, as its close button
             self.say("Closed the test pad.", "happy"); return
         if h:
             print("\n> open the test pad   (test pad: already open, to the front)")
@@ -256,11 +258,8 @@ class WindowsMixin:
         hwnd = (screen.match_window(name) or screen.guess_window(name)) if name and name.lower() not in ("it", "this", "that", "window", "the window") else self.window()
         if not hwnd:
             self.say(f"I can't find a window called {name}.", "sad"); return
-        u = ctypes.windll.user32
-        class RECT(ctypes.Structure): _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
-        class MI(ctypes.Structure): _fields_ = [("size", ctypes.c_ulong), ("mon", RECT), ("work", RECT), ("flags", ctypes.c_ulong)]
-        mi = MI(); mi.size = ctypes.sizeof(MI); u.GetMonitorInfoW(u.MonitorFromWindow(ctypes.c_void_p(hwnd), 2), ctypes.byref(mi))
-        L, T, W, H = mi.work.l, mi.work.t, mi.work.r - mi.work.l, mi.work.b - mi.work.t
+        wl, wt_, wr, wb = P.work_area(P.monitor_of(hwnd))
+        L, T, W, H = wl, wt_, wr - wl, wb - wt_
         a, b = (a or "").lower().replace("center", "centre").replace("upper", "top").replace("lower", "bottom").replace("middle", "centre"), (b or "").lower().replace("center", "centre").replace("middle", "centre")
         if a in ("left", "right") and b in ("", "centre"): x, y, w, h = (0 if a == "left" else 0.5), 0, 0.5, 1
         elif a in ("top", "bottom") and b in ("left", "right"): x, y, w, h = (0 if b == "left" else 0.5), (0 if a == "top" else 0.5), 0.5, 0.5
@@ -271,7 +270,7 @@ class WindowsMixin:
         print(f"   -> move {title!r} to the {words}")
         if self.args.dry_run:
             return
-        screen.activate(hwnd); u.ShowWindow(ctypes.c_void_p(hwnd), 9); time.sleep(0.25)        # out of full screen first, so it can travel
+        screen.activate(hwnd); P.show_window(hwnd, "restore"); time.sleep(0.25)        # out of full screen first, so it can travel
         l, t, r, bt = screen._window_rect(hwnd); gx = min(r - l - 220, max(160, (r - l) // 2)); gy = 16       # where the pointer holds the title bar
         zoomer.bubble(f"Moving {title} to the {words}", "working", ttl=10)
         hands.glide_to(l + gx, t + gy, 0.3); time.sleep(0.15); put = (l + gx, t + gy)
@@ -281,8 +280,8 @@ class WindowsMixin:
                 self.give_way(); return
             k = i / 28.0; k = k * k * (3 - 2 * k)
             nx, ny = int(l + (tx - l) * k), int(t + (ty - t) * k); nw, nh = int((r - l) + (tw - (r - l)) * k), int((bt - t) + (th - (bt - t)) * k)
-            u.SetWindowPos(ctypes.c_void_p(hwnd), None, nx, ny, nw, nh, 0x0004 | 0x0010); put = (nx + min(gx, nw - 60), ny + gy); u.SetCursorPos(*put); time.sleep(0.016)
-        u.SetWindowPos(ctypes.c_void_p(hwnd), None, tx, ty, tw, th, 0x0004 | 0x0010)
+            P.move_window(hwnd, nx, ny, nw, nh); put = (nx + min(gx, nw - 60), ny + gy); P.set_cursor_pos(*put); time.sleep(0.016)
+        P.move_window(hwnd, tx, ty, tw, th)
         self.acted = True; zoomer.bubble("", "happy", ttl=15)
 
     def explorer_job(self, p, command, hwnd, title=""):
@@ -397,7 +396,7 @@ class WindowsMixin:
             return True
         if not hwnd:
             self.say(f"I can't find {what} open.", "sad"); return True
-        pid = wintypes.DWORD(); ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        pid = types.SimpleNamespace(value=P.window_pid(hwnd))
         try:
             import psutil
             name = psutil.Process(pid.value).name()
@@ -554,7 +553,7 @@ class WindowsMixin:
         A window that is minimised or has drifted off every screen is pulled back; here=True moves it to this screen."""
         hwnd = ff.find_app(name) if loose else screen.match_window(name)
         if hwnd:
-            was_front = int(ctypes.windll.user32.GetForegroundWindow() or 0) == int(hwnd)
+            was_front = int(P.foreground_window() or 0) == int(hwnd)
             screen.bring_here(hwnd, force=here)
             screen.activate(hwnd)
             time.sleep(0.25)

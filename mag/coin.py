@@ -78,8 +78,8 @@ def sounds(folder):
 
 def play(path):
     try:
-        import winsound
-        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        from platforms import P
+        P.play_sound(path)
     except Exception:
         pass
 

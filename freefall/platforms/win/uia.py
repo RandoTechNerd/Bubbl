@@ -127,3 +127,10 @@ def focused_text(limit=3000):
         return str(el.CurrentName or "").strip()[:limit]
     except Exception:
         return ""
+
+
+def element_at(x, y):
+    """(rect, name) of the control under a point (moved here from screen.under_mouse)."""
+    el = client().ElementFromPoint(UIA.tagPOINT(int(x), int(y)))
+    r = el.CurrentBoundingRectangle
+    return (int(r.left), int(r.top), int(r.right), int(r.bottom)), str(el.CurrentName or "")

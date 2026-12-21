@@ -15,6 +15,7 @@ import time
 
 import hands
 import screen
+from platforms import P
 
 NAV = ("tab", "treeitem", "listitem")                 # roles that take you somewhere rather than do something
 SKIP = re.compile(r"\b(?:save|send|submit|delete|remove|erase|discard|print|pay|buy|order now|sign ?out|log ?out|exit|quit|close|cancel|ok|apply|"
@@ -30,7 +31,7 @@ def _safe(name):
 def _shot(hwnd, path):
     from PIL import ImageGrab
     l, t, r, b = screen._window_rect(hwnd)
-    ImageGrab.grab(bbox=(l, t, r, b), all_screens=True).save(path)
+    P.screen_grab(bbox=(l, t, r, b), all_screens=True).save(path)
 
 
 def _wait_settled(hwnd, tries=8):

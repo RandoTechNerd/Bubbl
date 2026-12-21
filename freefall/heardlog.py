@@ -4,6 +4,7 @@ import os
 import re
 import time
 import freefall as ff
+from platforms import P
 
 
 KEEP_REQUESTS = 300
@@ -57,7 +58,7 @@ def grab_screen(path):
         if secret_on_screen():
             _grey((1700, 956), "Not pictured: a window that looks like it holds keys or passwords was on screen.").save(path, "JPEG", quality=72)
             return os.path.basename(path)
-        im = ImageGrab.grab(all_screens=False).convert("RGB")
+        im = P.screen_grab(all_screens=False).convert("RGB")
         im.thumbnail((1700, 1700))
         im.save(path, "JPEG", quality=72)
         return os.path.basename(path)
@@ -83,7 +84,7 @@ class Filmstrip:
                 if secret_on_screen():
                     im = _grey((640, 360), "Not pictured: keys or passwords on screen")
                 else:
-                    im = ImageGrab.grab(all_screens=False).convert("RGB")
+                    im = P.screen_grab(all_screens=False).convert("RGB")
                 im.thumbnail((640, 640))
                 self.frames.append((time.perf_counter() - self.t0, im))
             except Exception:

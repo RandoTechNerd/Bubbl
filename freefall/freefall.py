@@ -266,10 +266,7 @@ def watch_message(act):
 
 def idle_seconds():
     """How long since the person last touched the mouse or keyboard."""
-    class LASTINPUTINFO(ctypes.Structure): _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
-    info = LASTINPUTINFO(); info.cbSize = ctypes.sizeof(info)
-    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)): return 0.0
-    return max(0.0, (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000.0)
+    return P.idle_seconds()
 
 
 # A new email, by voice, with no AI: "compose an email to sam@example.com and say I'm running late". The words are put in
@@ -1814,13 +1811,11 @@ def main():
                 zoomer.bubble_hide()
                 return
 
-    import ctypes
     import queue
     import threading
-    import winsound
     pass                    # voice is imported at the top
-    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "FreeFall.Steerer.Running" + os.environ.get("FREEFALL_INSTANCE", ""))
-    if ctypes.windll.kernel32.GetLastError() == 183:   # already running: one listener is plenty
+    mutex = P.claim_single("FreeFall.Steerer.Running" + os.environ.get("FREEFALL_INSTANCE", ""))
+    if mutex is None:                                  # already running: one listener is plenty
         zoomer.bubble("Already here.", "heard", ttl=4)
         return
     zoomer.ensure_running()
@@ -2051,7 +2046,7 @@ def main():
     awake_sent = [-1.0]     # the awake time last shown on the bubble (its ring), so it is sent only when it changes
 
     def restart():
-        ctypes.windll.kernel32.CloseHandle(mutex)
+        P.release_single(mutex)
         zoomer._send({"cmd": "restart"})            # the lens reloads too, in case its file changed
         time.sleep(1.5)
         subprocess.Popen([sys.executable] + sys.argv, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
@@ -2081,8 +2076,7 @@ def main():
             time.sleep(4.0)
 
     def worker():
-        import comtypes
-        comtypes.CoInitialize()                      # screen reading and speech both use COM, on this thread
+        P.thread_init()                              # Windows: screen reading and speech both use COM, on this thread
         s.mouth = voice.Mouth(listener)
         while True:
             cmd, heard = jobs.get()
@@ -2379,7 +2373,7 @@ def main():
         while not busy and (not cmd or voice.UNFINISHED.search(cmd)):
             trailing = False
             if not cmd:
-                winsound.Beep(880, 70)
+                P.beep(880, 70)
             zoomer.bubble("" if cmd else "Listening...", "heard", ttl=10, heard=(f"{cmd} ..." if cmd else None))
             more = listener.next(timeout=1.4 if trailing else (6 if not cmd else 3))
             if not more:

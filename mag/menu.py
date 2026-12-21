@@ -554,17 +554,17 @@ class BubblePanel(QWidget):
         """Pick any single key by pressing it, for pause and mute or for push to talk. Keys that type or close things are refused, with the reason."""
         from PyQt6.QtWidgets import QDialog
         from PyQt6.QtGui import QKeySequence
-        import ctypes
+        from platforms import P
         title = "Push to talk key" if which == "ptt_key" else "Pause and mute key"
         dlg = QDialog(self); dlg.setWindowTitle(title); dlg.setStyleSheet(self.styleSheet()); dlg.setMinimumWidth(320)
         v = QVBoxLayout(dlg); msg = QLabel("Press the key to hold while you speak." if which == "ptt_key" else "Press the key to tap: twice to pause, three times to mute."); msg.setWordWrap(True); v.addWidget(msg)
         b = QPushButton("Cancel"); b.clicked.connect(dlg.reject); b.setFocusPolicy(Qt.FocusPolicy.NoFocus); v.addWidget(b)
         side = {0x10: ((0xA0, "Left Shift"), (0xA1, "Right Shift")), 0x11: ((0xA2, "Left Ctrl"), (0xA3, "Right Ctrl")), 0x12: ((0xA4, "Left Alt"), (0xA5, "Right Alt"))}
         def key(e):
-            vk = int(e.nativeVirtualKey()); name = QKeySequence(e.key()).toString() or hex(vk)
+            vk = P.vk_from_native(int(e.nativeVirtualKey())); name = QKeySequence(e.key()).toString() or hex(vk)
             if vk in side:
                 for svk, sname in side[vk]:
-                    if ctypes.windll.user32.GetAsyncKeyState(svk) & 0x8000: vk, name = svk, sname
+                    if P.is_key_down(svk): vk, name = svk, sname
             why = ctrltap.refused(vk)
             if why:
                 msg.setText(f"Not {name}: {why}, so using it would get in the way. Press another key."); return

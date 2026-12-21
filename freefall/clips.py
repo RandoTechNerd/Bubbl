@@ -178,7 +178,7 @@ def grab_screen(window_only=False):
         box = None
         if hwnd:
             l, t, r, b = screen._window_rect(hwnd); box = (max(0, l), max(0, t), r, b)
-        shot = ImageGrab.grab(bbox=box, all_screens=box is None)
+        shot = P.screen_grab(bbox=box, all_screens=box is None)
     finally:
         zoomer.bubble("", "listening", ttl=15)
     return add_image(shot, src)

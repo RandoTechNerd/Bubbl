@@ -9,7 +9,6 @@ counts up with no card ("start a stopwatch", "how long has the stopwatch been ru
 and says so, and keeps chiming every few seconds for a minute, until "stop", "OK" or a click on the card (no wake phrase
 needed while it rings).
 """
-import ctypes
 import datetime
 import re
 import threading
@@ -183,12 +182,12 @@ _RINGER = {"thread": None}
 
 
 def _chime():
+    from platforms import P
     try:
-        import winsound
         for f in (880, 1175, 1568):
-            winsound.Beep(f, 140)
+            P.beep(f, 140)
     except Exception:
-        ctypes.windll.user32.MessageBeep(0x40)
+        pass
 
 
 def _ensure_ringer():

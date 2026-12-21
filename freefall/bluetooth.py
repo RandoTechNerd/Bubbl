@@ -1,61 +1,21 @@
 """Bluetooth by voice: "what bluetooth devices do I have", "connect my earbuds", "disconnect the speaker", "pair new headphones".
 
-Windows' own Bluetooth API (bthprops.cpl) through ctypes, so nothing extra is installed:
+The platform talks to the Bluetooth hardware (platforms: Windows' bthprops.cpl, the Mac's IOBluetooth); what a spoken name
+means, the waiting and the words are here.
   * devices(): the paired (remembered) devices, with whether each is connected and what kind it is (headphones, speaker,
     keyboard, mouse, phone...), from the device's class.
-  * connect(name) / disconnect(name): for audio devices, switch the device's audio services (A2DP sink, Hands-Free,
-    Headset) on or off with BluetoothSetServiceState. Windows then connects or drops the device, which takes a few
-    seconds. Pairing is never undone. Windows may refuse that switch on some PCs; then Bubbl opens Bluetooth settings
-    and says what to click, so it never just fails.
-  * pair(): Windows' "Add a device" window (the device has to be put in pairing mode by hand; that is the device's own
-    button and cannot be done from the PC).
+  * connect(name) / disconnect(name): Windows switches the device's audio services on or off; a Mac opens or closes the
+    connection. Either then connects or drops the device, which takes a few seconds. Pairing is never undone. The system
+    may refuse; then Bubbl opens Bluetooth settings and says what to click, so it never just fails.
+  * pair(): the system's own "add a device" page (the device has to be put in pairing mode by hand; that is the device's
+    own button and cannot be done from the computer).
 """
-import ctypes
-import os
 import re
 import time
-from ctypes import wintypes
 
-_AUDIO = ("0000110b-0000-1000-8000-00805f9b34fb",   # A2DP audio sink (music)
-          "0000111e-0000-1000-8000-00805f9b34fb",   # Hands-Free (calls, the microphone)
-          "00001108-0000-1000-8000-00805f9b34fb")   # Headset
+from platforms import P
+
 MAJOR = {0x01: "computer", 0x02: "phone", 0x03: "network", 0x04: "audio", 0x05: "input", 0x06: "imaging", 0x07: "wearable", 0x08: "toy", 0x09: "health"}
-
-
-class _ST(ctypes.Structure):
-    _fields_ = [(n, wintypes.WORD) for n in ("y", "mo", "dw", "d", "h", "mi", "s", "ms")]
-
-
-class _INFO(ctypes.Structure):
-    _fields_ = [("dwSize", wintypes.DWORD), ("Address", ctypes.c_ulonglong), ("ulClassofDevice", wintypes.ULONG), ("fConnected", wintypes.BOOL),
-                ("fRemembered", wintypes.BOOL), ("fAuthenticated", wintypes.BOOL), ("stLastSeen", _ST), ("stLastUsed", _ST), ("szName", wintypes.WCHAR * 248)]
-
-
-class _SEARCH(ctypes.Structure):
-    _fields_ = [("dwSize", wintypes.DWORD), ("fReturnAuthenticated", wintypes.BOOL), ("fReturnRemembered", wintypes.BOOL), ("fReturnUnknown", wintypes.BOOL),
-                ("fReturnConnected", wintypes.BOOL), ("fIssueInquiry", wintypes.BOOL), ("cTimeoutMultiplier", ctypes.c_ubyte), ("hRadio", wintypes.HANDLE)]
-
-
-class _GUID(ctypes.Structure):
-    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
-
-    @classmethod
-    def of(cls, s):
-        h = s.replace("-", ""); g = cls(int(h[:8], 16), int(h[8:12], 16), int(h[12:16], 16))
-        for i in range(8):
-            g.Data4[i] = int(h[16 + i * 2:18 + i * 2], 16)
-        return g
-
-
-def _api():
-    bt = ctypes.WinDLL("bthprops.cpl")
-    bt.BluetoothFindFirstDevice.restype = wintypes.HANDLE
-    bt.BluetoothFindFirstDevice.argtypes = [ctypes.POINTER(_SEARCH), ctypes.POINTER(_INFO)]
-    bt.BluetoothFindNextDevice.argtypes = [wintypes.HANDLE, ctypes.POINTER(_INFO)]
-    bt.BluetoothFindDeviceClose.argtypes = [wintypes.HANDLE]
-    bt.BluetoothSetServiceState.argtypes = [wintypes.HANDLE, ctypes.POINTER(_INFO), ctypes.POINTER(_GUID), wintypes.DWORD]
-    bt.BluetoothSetServiceState.restype = wintypes.DWORD
-    return bt
 
 
 def kind_of(cod):
@@ -68,29 +28,14 @@ def kind_of(cod):
 
 
 def devices():
-    """[{"name", "connected", "kind", "address", "_info"}] of the paired devices. [] when there is no Bluetooth."""
+    """[{"name", "connected", "kind", "address", "_dev"}] of the paired devices. [] when there is no Bluetooth."""
     try:
-        bt = _api()
-    except OSError:
+        found = P.bluetooth_devices()
+    except Exception:
         return []
-    sp = _SEARCH(ctypes.sizeof(_SEARCH), True, True, False, True, False, 0, None)
-    info = _INFO(); info.dwSize = ctypes.sizeof(_INFO)
-    h = bt.BluetoothFindFirstDevice(ctypes.byref(sp), ctypes.byref(info))
-    out = []
-    if not h:
-        return out
-    try:
-        while True:
-            if info.fRemembered or info.fAuthenticated:
-                keep = _INFO(); ctypes.memmove(ctypes.byref(keep), ctypes.byref(info), ctypes.sizeof(_INFO))
-                out.append({"name": info.szName or "Unnamed device", "connected": bool(info.fConnected), "kind": kind_of(info.ulClassofDevice),
-                            "address": f"{info.Address:012X}", "_info": keep})
-            info = _INFO(); info.dwSize = ctypes.sizeof(_INFO)
-            if not bt.BluetoothFindNextDevice(h, ctypes.byref(info)):
-                break
-    finally:
-        bt.BluetoothFindDeviceClose(h)
-    return out
+    for d in found:
+        d["kind"] = kind_of(d.pop("cod", 0) or 0)
+    return found
 
 
 _WORDS = {"earbuds": ("buds", "pods", "earbud", "airpods", "galaxy buds", "pixel buds"), "headphones": ("headphone", "headset", "cans", "wh-", "wf-", "bose", "sony", "beats", "jabra"),
@@ -124,14 +69,8 @@ def find(name, devs=None):
 
 
 def _switch(dev, on):
-    """Audio services on (connect) or off (disconnect). (worked, error code)."""
-    bt = _api(); errs = []
-    for g in _AUDIO:
-        guid = _GUID.of(g)
-        r = bt.BluetoothSetServiceState(None, ctypes.byref(dev["_info"]), ctypes.byref(guid), 1 if on else 0)
-        if r not in (0, 87, 1168):          # 87: that service is not on this device; 1168: already in that state
-            errs.append(r)
-    return (not errs), (errs[0] if errs else 0)
+    """Connected (on) or not. (worked, error code)."""
+    return P.bluetooth_switch(dev, on)
 
 
 def connect(name, wait=12.0):
@@ -142,19 +81,19 @@ def connect(name, wait=12.0):
     if dev["connected"]:
         return True, f"{dev['name']} is already connected."
     if dev["kind"] not in ("audio", "headset", "hands-free", "speaker", "headphones", "car audio"):
-        return False, f"{dev['name']} isn't an audio device, so Windows connects it by itself when it is on and nearby."
+        return False, f"{dev['name']} isn't an audio device, so {P.os_label} connects it by itself when it is on and nearby."
     ok, err = _switch(dev, False)                      # off and on again: that is what makes Windows reach out to it now
     time.sleep(0.8)
     ok, err = _switch(dev, True)
     if not ok:
-        return False, f"Windows wouldn't let me switch {dev['name']} on (error {err})."
+        return False, f"{P.os_label} wouldn't let me switch {dev['name']} on (error {err})."
     end = time.monotonic() + wait
     while time.monotonic() < end:
         now = find(dev["name"])
         if now and now["connected"]:
             return True, f"{dev['name']} is connected."
         time.sleep(1.0)
-    return False, f"I asked Windows to connect {dev['name']}, but it hasn't connected. Is it switched on and out of its case?"
+    return False, f"I asked {P.os_label} to connect {dev['name']}, but it hasn't connected. Is it switched on and out of its case?"
 
 
 def disconnect(name):
@@ -165,20 +104,17 @@ def disconnect(name):
         return True, f"{dev['name']} isn't connected."
     ok, err = _switch(dev, False)
     if not ok:
-        return False, f"Windows wouldn't let me disconnect {dev['name']} (error {err})."
+        return False, f"{P.os_label} wouldn't let me disconnect {dev['name']} (error {err})."
     return True, f"{dev['name']} is disconnected. Say connect {dev['name']} to bring it back."
 
 
 def settings():
-    os.startfile("ms-settings:bluetooth")
+    P.open_settings("bluetooth")
 
 
 def pair():
-    """Windows' Add a device window, straight to Bluetooth."""
-    try:
-        os.startfile("ms-settings-connectabledevices:devicediscovery")
-    except OSError:
-        os.startfile("ms-settings:bluetooth")
+    """The system's own add-a-device page, straight to Bluetooth."""
+    P.open_settings("bluetooth-pair")
 
 
 def describe(devs=None):

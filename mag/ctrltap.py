@@ -5,12 +5,10 @@ A tap is a Ctrl press and release on its own: held under 0.25 s, with no other k
 Taps must follow each other within 0.4 s, and the count is read 0.4 s after the last one, so Ctrl+C, Ctrl+V,
 Ctrl+click and a held Ctrl never count. The hook runs on its own thread with its own message loop and does almost
 nothing per key, so typing elsewhere is not slowed down."""
-import ctypes
 import os
 import json
 import threading
 import time
-from ctypes import wintypes
 
 TAP_MAX = 0.25        # longest a tap is held
 GAP_MAX = 0.40        # longest wait between one tap's release and the next press, and before the count is read
@@ -152,26 +150,7 @@ def powertoys_find_my_mouse(check_running=True):
 
 
 def _running(name):
-    class PE(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
-    k = ctypes.windll.kernel32
-    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    snap = k.CreateToolhelp32Snapshot(0x2, 0)
-    if not snap or snap == wintypes.HANDLE(-1).value:
-        return False
-    try:
-        e = PE(); e.dwSize = ctypes.sizeof(PE)
-        ok = k.Process32FirstW(snap, ctypes.byref(e))
-        while ok:
-            if e.szExeFile.lower() == name.lower():
-                return True
-            ok = k.Process32NextW(snap, ctypes.byref(e))
-    finally:
-        k.CloseHandle(snap)
-    return False
+    return name.lower() in _processes()
 
 
 JETBRAINS = ("idea64.exe", "idea.exe", "pycharm64.exe", "pycharm.exe", "webstorm64.exe", "clion64.exe", "rider64.exe", "goland64.exe",
@@ -179,22 +158,12 @@ JETBRAINS = ("idea64.exe", "idea.exe", "pycharm64.exe", "pycharm.exe", "webstorm
 
 
 def _processes():
-    class PE(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
-    k = ctypes.windll.kernel32; k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    snap = k.CreateToolhelp32Snapshot(0x2, 0); names = set()
-    if not snap or snap == wintypes.HANDLE(-1).value:
-        return names
+    """The names of the programs running now, lower case ("pycharm64.exe" on Windows)."""
     try:
-        e = PE(); e.dwSize = ctypes.sizeof(PE); ok = k.Process32FirstW(snap, ctypes.byref(e))
-        while ok:
-            names.add(e.szExeFile.lower()); ok = k.Process32NextW(snap, ctypes.byref(e))
-    finally:
-        k.CloseHandle(snap)
-    return names
+        import psutil
+        return {(p.info.get("name") or "").lower() for p in psutil.process_iter(["name"])}
+    except Exception:
+        return set()
 
 
 def conflicts(procs=None, exists=os.path.isdir):
@@ -226,64 +195,37 @@ def conflict_note(cfg, found):
 # ---- the hook
 
 class Hook:
-    """An observe-only low-level keyboard hook on its own thread. on_action("pause" | "mute") is called from that thread."""
-    WM_QUIT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP = 0x0012, 0x0100, 0x0104, 0x0101, 0x0105
+    """An observe-only keyboard watch on its own thread (the platform's: a low-level hook on Windows, a listen-only event
+    tap on a Mac). on_action("pause" | "mute") is called from that thread. ok is False when the watch could not start."""
 
     def __init__(self, keys, on_action):
         self.taps = Taps(keys); self.keys = keys; self.on_action = on_action
-        self.thread = None; self.tid = 0; self._proc = None; self.ok = False
+        self.thread = None; self.ok = False; self._handle = {}
 
     def start(self):
         self.thread = threading.Thread(target=self._run, name="ctrl-taps", daemon=True); self.thread.start()
 
     def stop(self):
-        if self.tid:
-            ctypes.windll.user32.PostThreadMessageW(self.tid, self.WM_QUIT, 0, 0)
+        stop = self._handle.get("stop")
+        if stop:
+            stop()
 
     def _run(self):
-        u = ctypes.windll.user32
-        LRESULT = ctypes.c_ssize_t
-        HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-
-        class KB(ctypes.Structure):
-            _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD), ("flags", wintypes.DWORD),
-                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
-        u.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]; u.CallNextHookEx.restype = LRESULT
-        u.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]; u.SetWindowsHookExW.restype = wintypes.HHOOK
+        from platforms import P
         taps = self.taps
 
-        def proc(code, wparam, lparam):
-            if code == 0:                                       # read, then pass it on unchanged: never swallowed
-                try:
-                    k = ctypes.cast(lparam, ctypes.POINTER(KB)).contents
-                    inj = bool(k.flags & 0x10)
-                    if wparam in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN): taps.key_down(k.vkCode, time.monotonic(), inj)
-                    elif wparam in (self.WM_KEYUP, self.WM_SYSKEYUP): taps.key_up(k.vkCode, time.monotonic(), inj)
-                except Exception:
-                    pass
-            return u.CallNextHookEx(None, code, wparam, lparam)
-        self._proc = HOOKPROC(proc)
-        self.tid = ctypes.windll.kernel32.GetCurrentThreadId()
-        hook = u.SetWindowsHookExW(13, self._proc, None, 0)     # WH_KEYBOARD_LL
-        self.ok = bool(hook)
-        if not hook:
-            return
-        msg = wintypes.MSG()
-        try:
-            while True:
-                now = time.monotonic(); dl = taps.deadline()
-                if taps.holding() or dl is not None: wait = 10  # a tap under way: look at the mouse buttons every 10 ms
-                else: wait = 0xFFFFFFFF                         # nothing going on: sleep until a key arrives
-                u.MsgWaitForMultipleObjects(0, None, False, wait, 0x04FF)
-                while u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
-                    if msg.message == self.WM_QUIT:
-                        return
-                    u.TranslateMessage(ctypes.byref(msg)); u.DispatchMessageW(ctypes.byref(msg))
-                if (taps.holding() or taps.count) and any(u.GetAsyncKeyState(b) & 0x8000 for b in (1, 2, 4, 5, 6)):
-                    taps.mouse()                                # Ctrl+click, or a click between the taps
-                act = taps.due(time.monotonic())
-                if act:
-                    try: self.on_action(act)
-                    except Exception: pass
-        finally:
-            u.UnhookWindowsHookEx(hook)
+        def on_key(down, vk, injected):
+            (taps.key_down if down else taps.key_up)(vk, time.monotonic(), injected)
+
+        def on_tick():
+            if (taps.holding() or taps.count) and any(P.is_key_down(b) for b in (1, 2, 4, 5, 6)):
+                taps.mouse()                                    # Ctrl+click, or a click between the taps
+            act = taps.due(time.monotonic())
+            if act:
+                try: self.on_action(act)
+                except Exception: pass
+
+        def started(ok):
+            self.ok = ok
+
+        P.watch_keys(on_key, on_tick, lambda: taps.holding() or taps.deadline() is not None, started, self._handle)

@@ -260,20 +260,10 @@ def save_ref(img, name):
 def grab_screen():
     """The monitor the mouse is on, as a saved picture. Returns the path, or ''."""
     try:
-        import ctypes
-        from ctypes import wintypes
-        from PIL import ImageGrab
-        pt = wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
-
-        class MI(ctypes.Structure):
-            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
-        mi = MI(); mi.cbSize = ctypes.sizeof(MI)
-        mon = ctypes.windll.user32.MonitorFromPoint(pt, 2)
-        bbox = None
-        if mon and ctypes.windll.user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
-            r = mi.rcMonitor; bbox = (r.left, r.top, r.right, r.bottom)
-        img = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
-        return save_ref(img, "screen")
+        from platforms import P
+        mon = P.monitor_at(*P.cursor_pos())
+        bbox = P.monitor_rect(mon) if mon else None
+        return save_ref(P.screen_grab(bbox=bbox), "screen")
     except Exception as e:
         print(f"   (screen grab failed: {type(e).__name__}: {e})")
         return ""

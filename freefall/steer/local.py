@@ -208,9 +208,8 @@ class LocalMixin:
             centre = bool(k.CENTRE.match(p))
             print(f"\n> {command}   ({'centre the mouse' if centre else 'park the mouse'})")
             if not self.args.dry_run:
-                import win32api
-                mon = win32api.GetMonitorInfo(win32api.MonitorFromPoint(hands.cursor(), 2))["Work"]
-                l, t, r, b = mon
+                from platforms import P
+                l, t, r, b = P.work_area(P.monitor_at(*hands.cursor()))
                 x, y = (((l + r) // 2, (t + b) // 2) if centre else (r - 4, t + (b - t) * 3 // 4))      # the right edge, not a corner (a corner can show the desktop)
                 hands.glide_to(x, y, 0.2); self.acted = True
             self.say("", "happy"); return True

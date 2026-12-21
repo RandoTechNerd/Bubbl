@@ -19,8 +19,8 @@ class MarksMixin:
     def marks_screen(self):
         if self.args.dry_run:
             return (0, 0, 2880, 1800)
-        import win32api
-        return tuple(win32api.GetMonitorInfo(win32api.MonitorFromPoint(hands.cursor(), 2))["Work"])
+        from platforms import P
+        return tuple(P.work_area(P.monitor_at(*hands.cursor())))
 
     def marks_show(self, state):
         if self.args.dry_run:

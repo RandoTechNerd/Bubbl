@@ -24,6 +24,7 @@ import edits
 import outputs
 import common
 import freefall as ff
+from platforms import P
 
 
 class ModelMixin:
@@ -85,7 +86,7 @@ class ModelMixin:
             box = None
             if hwnd:
                 l, t, r, b = screen._window_rect(hwnd); box = (max(0, l), max(0, t), r, b)
-            shot = ImageGrab.grab(bbox=box, all_screens=box is None)
+            shot = P.screen_grab(bbox=box, all_screens=box is None)
             try:
                 ff._clip_image(shot)                                   # on the clipboard, ready to paste
             except Exception:
@@ -406,7 +407,7 @@ class ModelMixin:
             if target and target != back:
                 screen.activate(target); time.sleep(0.5)
 
-            time.sleep(0.15); picture = ImageGrab.grab(bbox=screen._window_rect(target) if target else None, all_screens=False)
+            time.sleep(0.15); picture = P.screen_grab(bbox=screen._window_rect(target) if target else None, all_screens=False)
             if target and back and target != back:
                 screen.activate(back); time.sleep(0.45)
             ok = hands.paste_image(picture); self.acted = True

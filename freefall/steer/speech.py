@@ -239,8 +239,8 @@ class SpeechMixin:
 
     def user_busy(self):
         """True when the person is moving the mouse or holding a button right now."""
-        import ctypes
-        if ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000 or ctypes.windll.user32.GetAsyncKeyState(0x02) & 0x8000:
+        from platforms import P
+        if P.is_key_down(0x01) or P.is_key_down(0x02):                 # a mouse button held
             return True
         x0, y0 = hands.cursor()
         time.sleep(0.05)
