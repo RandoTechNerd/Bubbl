@@ -811,8 +811,16 @@ def main():
         bubble_pixmap(512, 1.3).save(sys.argv[sys.argv.index("--make-icon") + 1], "PNG"); return
     # Single-instance guard: if create() fails, another copy is already running -> exit
     # (otherwise multiple magnifiers stack and overlapping lenses flicker/bend at edges).
-    shared_mem = QSharedMemory(APP_ID + os.environ.get("FREEFALL_PORT", ""))
-    if not shared_mem.create(1):
+    if sys.platform == "win32":
+        shared_mem = QSharedMemory(APP_ID + os.environ.get("FREEFALL_PORT", ""))
+        claimed = shared_mem.create(1)
+    else:
+        # Elsewhere Qt's shared memory outlives a lens that was stopped (macOS keeps the segment), and the next lens would
+        # think one is still running: a file lock instead, which the system lets go of when the process ends.
+        from platforms import P
+        shared_mem = P.claim_single("OKZoomer" + os.environ.get("FREEFALL_PORT", ""))
+        claimed = shared_mem is not None
+    if not claimed:
         log_msg("Another instance is already running. Exiting.")
         sys.exit(0)
     app.setQuitOnLastWindowClosed(False); app.aboutToQuit.connect(restore_cursors)

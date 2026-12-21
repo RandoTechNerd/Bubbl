@@ -342,7 +342,7 @@ class ModelMixin:
                     zoomer.release()
                     return "cancelled by voice"
                 mx, my = hands.cursor()
-                if math.hypot(mx - cx, my - cy) > 14:
+                if not self.args.dry_run and math.hypot(mx - cx, my - cy) > 14:     # a dry run never moved the pointer there
                     return self.give_way()
             if (action.get("risky") or brain.RISKY.search(name)) and not self.confirm(f"About to click {name}"):
                 zoomer.release()

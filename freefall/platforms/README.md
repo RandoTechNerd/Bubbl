@@ -42,17 +42,19 @@ Bubbl's logic was written against these; the Mac platform translates:
 - "Maximised" is filling the screen's work area (or full screen); restoring puts back the frame from before.
 - Bluetooth: the class of device comes from `system_profiler`'s device type.
 
-## Running the checks on a Mac
+## Running Bubbl and the checks on a Mac
+
+Double-click `freefall/Set up from source.command` once (it makes `.venv` with uv or python3.12 and installs
+requirements.txt), then `freefall/Start Bubbl (dev).command` to start it. Words after the start script's name go to
+Bubbl, so in Terminal `./"Start Bubbl (dev).command" --text --no-llm` types commands instead of speaking.
 
 ```
 cd freefall
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python PyQt6 numpy sounddevice anthropic pillow pypdf psutil python-docx tzdata \
-    pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa pyobjc-framework-IOBluetooth
 .venv/bin/python tests/run_tests.py --unit       # 175 checks
 .venv/bin/python tests/platform_check.py         # the layer itself
 .venv/bin/python tests/mac_input_check.py        # the Mac's key and mouse translation, nothing pressed
 .venv/bin/python tests/run_all.py                # everything that has no live part
+.venv/bin/python tests/mac_reading_live.py       # live: reads two windows of its own (needs Accessibility)
 ```
 
 `run_tests.py`, `run_all.py`, `route_check.py` and `dryrun_leaks.py` use the fake platform by themselves when not on
@@ -67,7 +69,7 @@ The app that runs Bubbl (Terminal, or Bubbl.app once there is one) needs, in Sys
 
 | Permission | For | Without it |
 |---|---|---|
-| Accessibility | sending keys and clicks; moving, raising, minimising and closing windows; what is under the pointer | events are dropped silently; window calls do nothing |
+| Accessibility | sending keys and clicks; reading windows' controls; moving, raising, minimising and closing windows; what is under the pointer | events are dropped silently; window calls do nothing; windows read as empty |
 | Screen Recording | other apps' window titles in the window list; screen grabs | titles come from Accessibility instead; grabs show only the desktop |
 | Input Monitoring | the Ctrl taps and Ctrl+scroll (listen-only event taps) | `Hook.ok` is False: the taps do nothing |
 | Bluetooth | connecting and disconnecting (IOBluetooth) | macOS ends a process that touches IOBluetooth without declaring it in its Info.plist, so it runs in a child process: run from source it is refused, Bubbl says so and opens Bluetooth settings. A Bubbl.app has to declare `NSBluetoothAlwaysUsageDescription` |
@@ -100,7 +102,25 @@ list (windows.py looks there).
 - Tried live on a Mac (2026-12-20), on a window of the test's own: moving, every spot, fill and restore, minimise,
   activate, close; typing, shortcuts, pasting, undo; the clipboard's text, pictures and files; the Ctrl taps (a tap from
   the hardware source pauses, Bubbl's own taps are ignored); the voice (to a file); grabs; the paired-device list.
-  Not tried: connecting real headphones, and anything on a Retina screen (this Mac's is 1920x1080 at 1x).
+  Not tried: connecting real headphones.
+
+## Phase 3 (in progress)
+
+- Reading windows (`platforms/mac/ax.py`): `controls`, `focus_box`, `focused_text`. The window's Accessibility tree is
+  walked, one AXUIElementCopyMultipleAttributeValues per element; a subtree wholly outside the window or its scroll area
+  is not entered, so a long list costs only its rows on screen (a window reads in well under 0.2 s). Roles get the
+  Windows names (button, edit, link, listitem, tab...). Password fields are never read: AXSecureTextField, and a value
+  made only of dots (Qt does not mark its password boxes).
+- Chrome and Electron apps keep their pages out of Accessibility until asked: AXManualAccessibility (Electron) and, for
+  the browsers, AXEnhancedUserInterface (what VoiceOver sets) are set once per app; moving a window turns the second off
+  for the move, as Rectangle does, since some apps fight a move while it is on.
+- The lens's one-copy guard is a file lock off Windows: Qt's shared memory outlives a stopped lens on a Mac, and the next
+  lens quit thinking one was still running.
+- `Set up from source.command` and `Start Bubbl (dev).command`.
+- Tried live (2026-12-21): `tests/mac_reading_live.py`; Bubbl itself (`--once`, local matching) clicked a button, a
+  check box, a tab and a text box and typed into it, in a window of the test's own, with the lens up and gone after;
+  reading System Settings, Notes, Terminal, Chrome and Electron windows (counts and timings only).
+- Still Windows-only: the places that talk to UI Automation directly (below), OCR, the lens's tray and hotkeys.
 
 ## What still calls Windows directly
 
@@ -111,7 +131,7 @@ import of a Windows-only package sits inside the function). `grep -rn "windll\|c
 |---|---|---|
 | `steer/windows.py`, `freefall.py`, `everyday.py`, `extras.py` | Brightness (PowerShell/WMI), Explorer folders and the Recycle Bin, Windows Sticky Notes, Visio, the Start menu | `brightness`/IOKit, Finder (AppleScript) |
 | `platforms/win/sysctl.py` | Volume and devices (Core Audio), radios | CoreAudio, `networksetup` |
-| `platforms/mac` itself | Reading a window's controls (`controls`, `focus_box`, `focused_text`), secrets | AXUIElement children; the Keychain |
+| `platforms/mac` itself | Secrets | the Keychain |
 | `edits.py`, `mailfields.py`, `seek.py`, `keyspeak.py`, `textmove.py`, `source.py`, `steer/models.py`, `steer/mail.py` | UI Automation directly (`screen._client()`): text ranges, focused element, fields by name | AXUIElement (AXSelectedTextRange, AXFocusedUIElement) |
 | `mag/shelves.py`, `mag/base.py` (`force_foreground`, the blank cursor) | Global hotkey, giving focus back, hiding the system cursor | Carbon hotkeys or a CGEventTap, NSRunningApplication, NSCursor |
 | `ocr.py` | Windows.Media.Ocr (winrt) | Vision framework (VNRecognizeTextRequest) |

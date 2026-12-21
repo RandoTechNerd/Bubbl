@@ -14,8 +14,9 @@ Coordinates are points, top-left origin (base.py). What each piece uses:
   picture is a spot on the screen.
 - sounds: a tone written once as a WAV, played with `afplay`.
 
-Not yet: reading a window's controls (AXUIElement children: controls, focus_box, focused_text), secrets (the Keychain),
-and the rest listed in platforms/README.md. Those raise NotImplementedError naming themselves, or return nothing.
+- reading a window's controls (ax.py): its Accessibility tree, walked once per read. Needs Accessibility.
+
+Not yet: secrets (the Keychain), and the rest listed in platforms/README.md. Those raise NotImplementedError naming themselves, or return nothing.
 """
 import importlib
 import os
@@ -37,7 +38,7 @@ class _Lazy:
         return getattr(self._mod, attr)
 
 
-_clip, _in, _w = _Lazy("clipboard"), _Lazy("inputs"), _Lazy("windows")
+_clip, _in, _w, _ax = _Lazy("clipboard"), _Lazy("inputs"), _Lazy("windows"), _Lazy("ax")
 
 
 class MacPlatform(Platform):
@@ -178,6 +179,19 @@ class MacPlatform(Platform):
             return _w.element_at(x, y)
         except Exception:
             return None
+
+    # ------------------------------------------------------------------ reading what is in a window (ax.py)
+    def controls(self, hwnd, rich, seen, texts):
+        try:
+            return _ax.controls(hwnd, rich, seen, texts)
+        except Exception:
+            return []
+
+    def focus_box(self, hwnd):
+        return _ax.focus_box(hwnd)
+
+    def focused_text(self, limit=3000):
+        return _ax.focused_text(limit)
 
     # ------------------------------------------------------------------ the person
     def idle_seconds(self):

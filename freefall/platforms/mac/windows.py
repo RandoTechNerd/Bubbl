@@ -293,7 +293,17 @@ def move(hwnd, x, y, w, h, activate_it=False):
     el = ax_window(hwnd)
     if el is None:
         return
-    _frame(el, float(x), float(y), float(w), float(h))
+    # With AXEnhancedUserInterface on (ax.py turns it on in browsers, so their pages can be read) some apps animate and
+    # fight a move: it is off while the window moves, as Rectangle does.
+    app = AX.AXUIElementCreateApplication(pid(hwnd))
+    enhanced = bool(_attr(app, "AXEnhancedUserInterface"))
+    if enhanced:
+        _set(app, "AXEnhancedUserInterface", False)
+    try:
+        _frame(el, float(x), float(y), float(w), float(h))
+    finally:
+        if enhanced:
+            _set(app, "AXEnhancedUserInterface", True)
     if activate_it:
         activate(hwnd)
 
