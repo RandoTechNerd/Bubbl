@@ -214,6 +214,8 @@ def keep_tool_windows_shown(app):
     if sys.platform != "darwin":
         return
     from PyQt6.QtCore import QObject, QEvent, Qt
+    if app.platformName() != "cocoa":
+        return              # off screen (tests) a window id is no NSView: treated as one, the lens crashed (2026-12-21)
 
     class _Keep(QObject):
         def eventFilter(self, obj, ev):
