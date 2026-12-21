@@ -1,6 +1,7 @@
 """Finding installed apps by the name someone says: Start menu shortcuts, Store apps, and the favourites they use most."""
 import os
 import re
+import sys
 import screen
 import freefall as ff
 
@@ -47,6 +48,12 @@ def app_ids():
 
 
 def _app_ids():
+    if not _APP_IDS and sys.platform == "darwin":
+        try:
+            from platforms.mac import opener
+            _APP_IDS.update(opener.apps())                       # the Applications folders: {name: the .app}
+        except Exception as e:
+            print(f"   (could not read the app list: {type(e).__name__})")
     if not _APP_IDS:
         try:
             import comtypes, comtypes.client

@@ -43,6 +43,10 @@ class _Lazy:
 _clip, _in, _w, _ax = _Lazy("clipboard"), _Lazy("inputs"), _Lazy("windows"), _Lazy("ax")
 
 
+from platforms.mac import opener as _opener
+_opener.install()               # os.startfile, which Python only has on Windows: opens with `open` (opener.py)
+
+
 class MacPlatform(Platform):
     name = "mac"
     os_label = "macOS"

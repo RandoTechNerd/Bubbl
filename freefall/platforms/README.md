@@ -120,6 +120,14 @@ list (windows.py looks there).
 - Tried live (2026-12-21): `tests/mac_reading_live.py`; Bubbl itself (`--once`, local matching) clicked a button, a
   check box, a tab and a text box and typed into it, in a window of the test's own, with the lens up and gone after;
   reading System Settings, Notes, Terminal, Chrome and Electron windows (counts and timings only).
+- Permissions (`platforms/mac/permissions.py`, `mag/permissions.py`): `P.permissions()` lists Microphone,
+  Accessibility, Screen Recording and Input Monitoring, whether each is allowed, and the app macOS gives them to (Bubbl
+  from source runs inside Terminal, the Claude app...). At start a missing one prints what to switch on and shows a card
+  with a button for each; Settings > Permissions opens it again. Windows lists none.
+- `os.startfile` on a Mac (`platforms/mac/opener.py`): `open` for files, folders, web addresses and apps by name; a few
+  Windows names mapped (Notepad is TextEdit); Windows-only addresses raise OSError. "Open X" looks in the Applications
+  folders (`appfind.app_ids`).
+- Setup: the time to answer starts once Bubbl has said the question (`steer/speech.py` `finish_speaking`).
 - Still Windows-only: the places that talk to UI Automation directly (below), OCR, the lens's tray and hotkeys.
 
 ## What still calls Windows directly
@@ -131,7 +139,6 @@ import of a Windows-only package sits inside the function). `grep -rn "windll\|c
 |---|---|---|
 | `steer/windows.py`, `freefall.py`, `everyday.py`, `extras.py` | Brightness (PowerShell/WMI), Explorer folders and the Recycle Bin, Windows Sticky Notes, Visio, the Start menu | `brightness`/IOKit, Finder (AppleScript) |
 | `platforms/win/sysctl.py` | Volume and devices (Core Audio), radios | CoreAudio, `networksetup` |
-| `platforms/mac` itself | Secrets | the Keychain |
 | `edits.py`, `mailfields.py`, `seek.py`, `keyspeak.py`, `textmove.py`, `source.py`, `steer/models.py`, `steer/mail.py` | UI Automation directly (`screen._client()`): text ranges, focused element, fields by name | AXUIElement (AXSelectedTextRange, AXFocusedUIElement) |
 | `mag/shelves.py`, `mag/base.py` (`force_foreground`, the blank cursor) | Global hotkey, giving focus back, hiding the system cursor | Carbon hotkeys or a CGEventTap, NSRunningApplication, NSCursor |
 | `ocr.py` | Windows.Media.Ocr (winrt) | Vision framework (VNRecognizeTextRequest) |

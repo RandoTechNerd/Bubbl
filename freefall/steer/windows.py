@@ -188,7 +188,7 @@ class WindowsMixin:
                 zoomer.bubble(f"Opening {proper}", "working", ttl=30)
                 if target.startswith("http"):
                     self.open_url(target); return f"opened {proper}"
-                if apps.start(target):
+                if apps.start(target) or (sys.platform == "darwin" and apps.start(proper)):     # a Mac starts it by its name
                     fast = ff.load_settings().get("pace") == "fast"
                     for n in range(100):                     # looked for ten times a second: on with the job the moment it is there
                         time.sleep(0.1)
