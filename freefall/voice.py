@@ -537,11 +537,11 @@ KOKORO_FILES = {"kokoro-v1.0.int8.onnx": "https://github.com/thewh1teagle/kokoro
 # The optional voices. Each is an original blend of Kokoro's open voices (Apache 2.0, runs on this PC), with a Windows voice
 # tuned the same way (pitch and pace) to stand in until the natural voices are fetched.
 VOICES = {
-    "deep": {"blend": {"am_onyx": 0.6, "am_michael": 0.4}, "speed": 0.88, "sapi": ("David", -7, -2), "sample": "Hello. I'm the deep narrator voice. Slow, low, and in no hurry at all."},
-    "warm": {"blend": {"af_heart": 0.6, "af_nicole": 0.4}, "speed": 0.95, "sapi": ("Zira", -2, -1), "sample": "Hi, it's me. I'll be right here whenever you need something."},
-    "bright": {"blend": {"af_bella": 0.7, "af_sky": 0.3}, "speed": 1.05, "sapi": ("Zira", 3, 1), "sample": "Hey! Bright helper here. Tell me what to do and I'm on it."},
-    "storyteller": {"blend": {"bm_george": 0.7, "bm_fable": 0.3}, "speed": 0.94, "sapi": ("David", -3, -1), "sample": "Good evening. Shall we begin? I'll read it out, nice and steady."},
-    "gentle": {"blend": {"bf_emma": 0.7, "bf_isabella": 0.3}, "speed": 0.96, "sapi": ("Zira", 0, -1), "sample": "Hello there. I'm the gentle guide. We'll take it one step at a time."},
+    "deep": {"blend": {"am_onyx": 0.6, "am_michael": 0.4}, "speed": 0.88, "sapi": ("David", -7, -2), "mac": ("Daniel", -2), "sample": "Hello. I'm the deep narrator voice. Slow, low, and in no hurry at all."},
+    "warm": {"blend": {"af_heart": 0.6, "af_nicole": 0.4}, "speed": 0.95, "sapi": ("Zira", -2, -1), "mac": ("Samantha", -1), "sample": "Hi, it's me. I'll be right here whenever you need something."},
+    "bright": {"blend": {"af_bella": 0.7, "af_sky": 0.3}, "speed": 1.05, "sapi": ("Zira", 3, 1), "mac": ("Karen", 0), "sample": "Hey! Bright helper here. Tell me what to do and I'm on it."},
+    "storyteller": {"blend": {"bm_george": 0.7, "bm_fable": 0.3}, "speed": 0.94, "sapi": ("David", -3, -1), "mac": ("Moira", -1), "sample": "Good evening. Shall we begin? I'll read it out, nice and steady."},
+    "gentle": {"blend": {"bf_emma": 0.7, "bf_isabella": 0.3}, "speed": 0.96, "sapi": ("Zira", 0, -1), "mac": ("Tessa", -1), "sample": "Hello there. I'm the gentle guide. We'll take it one step at a time."},
 }
 
 
@@ -611,7 +611,7 @@ class Mouth:
             natural = chosen_voice() in VOICES and natural_ready() and bool(self._natural())
         except Exception:
             natural = False
-        print(f"   speech: voice ready ({'natural' if natural else 'Windows'})")
+        print(f"   speech: voice ready ({'natural' if natural else P.os_label})")
         while True:
             text, done = self._q.get()
             while not self._q.empty():                           # several queued: only the newest is worth saying
@@ -639,11 +639,21 @@ class Mouth:
         """Pick the Windows voice for a preset, and say how to speak: (xml prefix, xml suffix)."""
         if vid not in VOICES or not self.voice:
             try:
-                if getattr(self, "_default_token", None) is not None: self.voice.Voice = self._default_token
+                if getattr(self, "_default_token", None) is not None or P.name == "mac": self.voice.Voice = self._default_token   # a Mac's default is None: the system's own voice
+                if P.name == "mac": self.voice.Rate = 2                                 # a preset's pace is undone too
             except Exception:
                 pass
             return "", ""
         name, pitch, rate = VOICES[vid]["sapi"]
+        if P.name == "mac":
+            # a Mac has no Zira or David, and `say` takes no pitch: a Mac voice of the same kind, at the preset's pace
+            name, rate = VOICES[vid].get("mac", ("", 0))
+            try:
+                self.voice.Voice = next((t for t in self.voice.GetVoices() if t.name == name), None) or self._default_token
+                self.voice.Rate = 2 + rate
+            except Exception:
+                pass
+            return "", ""
         try:
             for tok in self.voice.GetVoices():
                 if name.lower() in tok.GetDescription().lower():
@@ -696,7 +706,7 @@ class Mouth:
         """Settings > Hear it: a line in the chosen voice."""
         vid = chosen_voice()
         self.get_ready()
-        self.say(VOICES[vid]["sample"] if vid in VOICES else "Hello. This is the Windows voice, built in.")
+        self.say(VOICES[vid]["sample"] if vid in VOICES else f"Hello. This is the {P.os_label} voice, built in.")
 
     def say(self, text, wait=False):
         """Speak in the background (the newest reply cuts off an older one); wait=True only where the words must come first

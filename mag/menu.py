@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer, QEvent, QPoint, QPointF, QUrl, QObject
 from PyQt6.QtGui import QPainter, QBrush, QPen, QColor, QPainterPath, QCursor, QGuiApplication, QDesktopServices
 from mag.base import PANEL_QSS
+from mag.base import P  # noqa: E402  (the platform: its name in the words shown)
 from mag.base import (
     FF_CLICKS, FF_CLICK_DEFAULTS, FF_MODELS, FF_PRESENCE, FF_SPEED, FF_VOICES, INK, ff_load, ff_save, log_msg,
     protect)
@@ -144,7 +145,7 @@ class BubblePanel(QWidget):
         self.l_voice = QLabel(""); self.l_voice.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_voice.setWordWrap(True); sl.addWidget(self.l_voice)
         def voice_picked(_=None):
             vid = self.c_voice.currentData() or "windows"; ff_save({"voice": vid})
-            self.l_voice.setText("Built into Windows." if vid == "windows" else "A natural voice that runs on this PC, fetched once when you press Hear it (about 115 MB, needs the kokoro-onnx add-on). Until then a Windows voice tuned to match speaks.")
+            self.l_voice.setText(f"Built into {P.os_label}." if vid == "windows" else f"A natural voice that runs on this computer, fetched once when you press Hear it (about 115 MB, needs the kokoro-onnx add-on). Until then a {P.os_label} voice tuned to match speaks.")
         self.c_voice.currentIndexChanged.connect(voice_picked)
         b_hear.clicked.connect(lambda: ff_save({"voice": self.c_voice.currentData() or "windows", "voice_test": time.time()}))
         head("Bubble clicks (right-click is always the menu)")
@@ -182,7 +183,7 @@ class BubblePanel(QWidget):
         self.c_keepshots = QCheckBox("Keep every screenshot in that folder (off: only the clipboard)"); self.c_keepshots.clicked.connect(lambda c: ff_save({"keep_shots": bool(c)})); sl.addWidget(self.c_keepshots)
         b_notes = QPushButton("Show my sticky notes"); b_notes.clicked.connect(lambda: (ff_save({"bubble_request": ["notes", time.time()]}), self.hide())); sl.addWidget(b_notes)
         head("My clips (Bubbl's own clipboard)")
-        self.c_clipwatch = QCheckBox("Work like my Windows clipboard"); self.c_clipwatch.clicked.connect(lambda c: ff_save({"clips_watch": bool(c)})); sl.addWidget(self.c_clipwatch)
+        self.c_clipwatch = QCheckBox(f"Work like my {P.os_label} clipboard"); self.c_clipwatch.clicked.connect(lambda c: ff_save({"clips_watch": bool(c)})); sl.addWidget(self.c_clipwatch)
         cw_hint = QLabel("Everything you copy shows up here, and a clip you click stays on the clipboard, so Ctrl+V pastes it again.")
         cw_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); cw_hint.setWordWrap(True); sl.addWidget(cw_hint)
         crow = QHBoxLayout(); b_clips = QPushButton("Show my clips"); b_cdir = QPushButton("Open the clips folder")
@@ -273,7 +274,7 @@ class BubblePanel(QWidget):
         for label in ("Automatic (from the key)", "Jev on Cloudflare (typesafe/jev)", "Clef (@cf/cloudflare/clef)", "Clef flash (@cf/cloudflare/clef-flash)", "Jev direct from TypeSafe"):
             self.c_dec.addItem(label)
         self.c_dec.currentIndexChanged.connect(lambda i: ff_save({"jev_provider": self._dec_ids[i], "jev": True} if i else {"jev_provider": ""})); sl.addWidget(self.c_dec)
-        cft = QLabel("Cloudflare API token with Workers AI permission (used for Jev on Cloudflare and for Clef). Stored encrypted for your Windows account only.")
+        cft = QLabel("Cloudflare API token with Workers AI permission (used for Jev on Cloudflare and for Clef). Stored encrypted for your " + ("Mac account (in the Keychain)" if P.name == "mac" else "Windows account") + " only.")
         cft.setStyleSheet("color:#8D9BB0; font-size:9pt;"); cft.setWordWrap(True); sl.addWidget(cft)
         self.l_cftok = QLabel(""); self.l_cftok.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); self.l_cftok.setVisible(False); sl.addWidget(self.l_cftok)
         crow2 = QHBoxLayout(); crow2.setSpacing(6)
@@ -294,7 +295,7 @@ class BubblePanel(QWidget):
         self._cmp_job = None; self._cmp_poll = QTimer(self); self._cmp_poll.timeout.connect(self._compare_check)
         # Pictures: its own row, so the key can be shown while pasting, saved, tested and cleared by hand.
         sub("Google Gemini API key, for pictures (optional)")
-        ih = QLabel("Paste a Gemini API key (it starts AIza or AQ.; free at aistudio.google.com). It is stored encrypted for your Windows account only. Then say: make me a picture of a red fox, or press Make a picture.")
+        ih = QLabel("Paste a Gemini API key (it starts AIza or AQ.; free at aistudio.google.com). It is stored encrypted for your " + ("Mac account (in the Keychain)" if P.name == "mac" else "Windows account") + " only. Then say: make me a picture of a red fox, or press Make a picture.")
         ih.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); ih.setWordWrap(True); sl.addWidget(ih)
         img_mark = QLabel(""); img_mark.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); img_mark.setVisible(False); sl.addWidget(img_mark)
         img_row = QHBoxLayout(); img_row.setSpacing(6)
@@ -357,7 +358,7 @@ class BubblePanel(QWidget):
         except (TypeError, ValueError): spd = 2
         self.s_speed.blockSignals(True); self.s_speed.setValue(spd); self.s_speed.blockSignals(False); self.l_speed.setText(FF_SPEED[spd][0])
         vids = [v for _, v in FF_VOICES]; self.c_voice.blockSignals(True); self.c_voice.setCurrentIndex(vids.index(cfg.get("voice")) if cfg.get("voice") in vids else 0); self.c_voice.blockSignals(False)
-        self.l_voice.setText("Built into Windows." if (cfg.get("voice") or "windows") == "windows" else "A natural voice that runs on this PC, fetched once when you press Hear it (about 115 MB, needs the kokoro-onnx add-on). Until then a Windows voice tuned to match speaks.")
+        self.l_voice.setText(f"Built into {P.os_label}." if (cfg.get("voice") or "windows") == "windows" else f"A natural voice that runs on this computer, fetched once when you press Hear it (about 115 MB, needs the kokoro-onnx add-on). Until then a {P.os_label} voice tuned to match speaks.")
         self._keys_load(cfg)
         acts = [a for _, a in FF_CLICKS]
         for key, cb in self.c_clicks.items():
@@ -387,7 +388,7 @@ class BubblePanel(QWidget):
         t = self.e_cftok.text().strip()
         if not t or " " in t: self.l_cmp.setText("Paste the token first."); return
         enc = protect(t)
-        if not enc: self.l_cmp.setText("Windows could not encrypt the token, so it was not saved."); return
+        if not enc: self.l_cmp.setText(f"{P.os_label} could not encrypt the token, so it was not saved."); return
         self.e_cftok.setText(""); self.b_cftok_show.setChecked(False); ff_save({"cf_token": enc}); self._cftok_mark(ff_load())
         self.l_cmp.setText("Token saved. Press Compare to try it." if ff_load().get("cf_account") else "Token saved. Add your Cloudflare account id above too.")
 
@@ -424,7 +425,7 @@ class BubblePanel(QWidget):
         if not k: self.l_img.setText("Paste a key first."); return
         if " " in k or not k.startswith(("AIza", "AQ.")): self.l_img.setText("That doesn't look like a Gemini key. They start with AIza or AQ."); return
         enc = protect(k)
-        if not enc: self.l_img.setText("Windows could not encrypt the key, so it was not saved."); return
+        if not enc: self.l_img.setText(f"{P.os_label} could not encrypt the key, so it was not saved."); return
         self.e_img.setText(""); self.b_img_show.setChecked(False); ff_save({"image_key": enc, "image_model": "", "images": True}); self._opt_mark("image", ff_load())
         self.l_img.setText("Saved. Checking it with Google..."); self._img_test(k)
 

@@ -16,7 +16,9 @@ Coordinates are points, top-left origin (base.py). What each piece uses:
 
 - reading a window's controls (ax.py): its Accessibility tree, walked once per read. Needs Accessibility.
 
-Not yet: secrets (the Keychain), and the rest listed in platforms/README.md. Those raise NotImplementedError naming themselves, or return nothing.
+- secrets (secrets.py): the login Keychain; the settings file keeps only a reference.
+
+Not yet: the rest listed in platforms/README.md. Those raise NotImplementedError naming themselves, or return nothing.
 """
 import importlib
 import os
@@ -179,6 +181,15 @@ class MacPlatform(Platform):
             return _w.element_at(x, y)
         except Exception:
             return None
+
+    # ------------------------------------------------------------------ secrets (secrets.py: the Keychain)
+    def protect_secret(self, text):
+        from platforms.mac import secrets
+        return secrets.protect(text)
+
+    def unprotect_secret(self, hexed):
+        from platforms.mac import secrets
+        return secrets.unprotect(hexed)
 
     # ------------------------------------------------------------------ reading what is in a window (ax.py)
     def controls(self, hwnd, rich, seen, texts):

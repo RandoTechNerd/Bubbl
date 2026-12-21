@@ -106,7 +106,7 @@ FF_SPEED = (("Fastest: no pause before clicks, quick listening, the fastest mode
 
 
 # Spoken replies. The Windows voice needs nothing; the others are natural voices that run on this PC (fetched once, about 115 MB).
-FF_VOICES = (("Windows voice (built in, nothing to fetch)", "windows"), ("Deep narrator: low, slow and warm", "deep"),
+FF_VOICES = ((("Mac voice" if sys.platform == "darwin" else "Windows voice") + " (built in, nothing to fetch)", "windows"), ("Deep narrator: low, slow and warm", "deep"),
              ("Warm companion: soft, close and friendly", "warm"), ("Bright helper: clear and upbeat", "bright"),
              ("Storyteller: calm British, rich and even", "storyteller"), ("Gentle guide: soft British, light and kind", "gentle"))
 
