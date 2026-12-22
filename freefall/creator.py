@@ -165,6 +165,9 @@ def tell(out, what, at=None, path=""):
             if worked_out and worked_out[0].get("joined") and path:
                 p = creator_files.probe(path)
                 if p and p["made"] and abs(p["made"] - worked_out[0]["t"]) < 2.5: more["began"] = p["made"]
+            elif worked_out and out == "screen" and path:             # a Mac's recorder never says when its first picture was: the end less the length does
+                p = creator_files.probe(path); t0 = at - p["dur"] if p and p["dur"] else None
+                if t0 and .3 < abs(t0 - worked_out[0]["t"]) < 3: more["began"] = t0
             V.add("rec", at, out=out, what="stop", path=path, **more)
             if not V.open_recs(V.read(V.folder())): V.stop(at)
 

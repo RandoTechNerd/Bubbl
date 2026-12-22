@@ -114,6 +114,8 @@ check("the system's own recorder: notes start when it is asked for, end with its
 T[0] += 1000; creator.tell("record", "start", T[0]); V.add("cut", T[0] + 5, by="key"); T[0] += 30; p4 = mp4(os.path.join(VID, "slow.mp4"), 30, whole=False, begun=T[0] - 30); creator.tell("record", "stop", T[0], p4); creator.tick(); early = os.path.isdir(F.beside(p4)); mp4(p4, 30, begun=T[0] - 30); creator.tick()
 check("a file still being finished is waited for", not early and os.path.isdir(F.beside(p4)))
 creator.recording_started("", T[0] + 100); T[0] += 110; V.add("keep", T[0], by="key"); T[0] += 10; p5 = mp4(os.path.join(VID, "bubbl's own.mp4"), 20, begun=T[0] - 20); creator.recording_stopped(p5, T[0]); creator.tick(); check("Bubbl's own recorder only has to say when", os.path.isdir(F.beside(p5)))
+T[0] += 100; creator.recording_started("", T[0]); T[0] += 30; V.add("keep", T[0], by="key"); T[0] += 9; p8 = mp4(os.path.join(VID, "a mac's own.mov"), 40, begun=T[0] - 40); creator.recording_stopped(p8, T[0]); creator.tick()
+got = json.load(open(os.path.join(F.beside(p8), "notes.json"), encoding="utf-8"))["items"] if os.path.isdir(F.beside(p8)) else []; check("a recorder that began a second before it said so: the highlight is where it is in the video", got and abs(got[0]["at"] - 31) < .15, got)
 
 # ------------------------------------------------------------------ things going wrong
 T[0] += 1000; ask("start video notes"); w = V.folder(); V.add("keep", T[0] + 1, by="key")
