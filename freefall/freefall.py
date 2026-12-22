@@ -43,6 +43,7 @@ import picmatch
 import turbo            # an optional second, very fast model for quick requests and look-ups
 import jev              # JEV mode: a System One decision model (TypeSafe Jev or Cloudflare Clef) for quick calls
 import sight            # what the camera sees, and where the eyes are looking
+import webcam           # hats, name tags and made pictures on the live webcam, in a window of their own
 import images           # pictures made on request, with a Gemini key of their own
 import keyspeak         # keys said aloud ("press alt F4", "control shift T") and the everyday actions in words
 import videos           # videos made on request (Gemini Omni Flash, paid tier), with the same Gemini key
@@ -369,6 +370,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "picmatch", "picmatch_fit", "quicknotes",
                 "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "tidy", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
+                "webcam", "webcam_words",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
                 "steer.models", "steer.numbers", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
@@ -938,6 +940,7 @@ def save_settings(changes):
         json.dump(cfg, f, indent=2)
 
 sight.save = save_settings          # the seeing commands remember the camera answer and the eye map
+webcam.save = save_settings         # and so does the webcam window
 
 
 USAGE_FILE = os.path.join(os.path.dirname(SETTINGS_FILE), "usage.json")
@@ -1312,6 +1315,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         command = untangle(command)
         plain = normalize(command)
         if tidy.handle(self, plain, command, raw):        # "start recording, minimize all the windows, bring everything out...": the whole sentence, before anything takes a part of it
+            return
+        if webcam.wanted(plain) and webcam.cmd(self, plain, command):      # "put a wizard hat on me", "take it off": before "put ... on it" can mean anything else
             return
         both = re.match(r"^(.+?),?\s+(?:and then|and|then)\s+(.+)$", plain.strip(" .?!"), re.I)
         first_bit = both.group(1) if both else plain.strip(" .?!")

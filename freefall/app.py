@@ -2,6 +2,7 @@
     Bubbl.exe            the voice steerer (starts the lens itself)
     Bubbl.exe --zoomer   OK Zoomer, the lens and bubble display
     Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
+    Bubbl.exe --webcam   the webcam window (hats, name tags, pictures that follow a face)
     Bubbl.exe --version  prints the version (0.4.3)
 """
 import os
@@ -18,6 +19,11 @@ elif "--testpad" in sys.argv:
     pad = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "tests", "test_pad.py")
     sys.argv = [pad] + sys.argv[1:]                                        # the log file it writes to, if one was given
     runpy.run_path(pad, run_name="__main__")
+elif "--webcam" in sys.argv:
+    sys.argv.remove("--webcam")
+    from mag import webcam_view
+    code = webcam_view.main()
+    os._exit(code)                                                         # a stuck camera driver must not keep it alive
 elif "--zoomer" in sys.argv:
     sys.argv.remove("--zoomer")
     import magnifier

@@ -17,7 +17,7 @@ pypdf
 psutil
 python-docx
 tzdata
-# optional: scroll with your eyes
+# optional: scroll with your eyes, and the hats and name tags on the webcam (it brings OpenCV with it)
 mediapipe
 # optional: natural voices for spoken replies (Settings > Voice)
 kokoro-onnx

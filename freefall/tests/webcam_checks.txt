@@ -1,0 +1,24 @@
+# The webcam window (2026-12-22): hats, name tags and made pictures. Run: route_check.py tests\webcam_checks.txt
+# (the short ones, "take it off" and "next hat", only count while the window is open: see webcam_check.py)
+put a wizard hat on me => (webcam: hat: wizard on me)
+hey can you give me a goofy hat please => (webcam: hat: any on me)
+give everyone a crown => (webcam: hat: crown on all)
+put a cowboy hat on the person on the left => (webcam: hat: cowboy on left)
+tag me as Dana => (webcam: tag: Dana on me)
+tag us as Dana and Sam on my webcam => (webcam: tag: Dana, Sam on all)
+put a name tag on me that says The Boss => (webcam: tag: The Boss on me)
+give me a party hat and tag me as Dana => (webcam: hat: party on me; tag: Dana on me)
+make a picture of a taco and put it on my head => (webcam: make a picture of a taco, head)
+put the image from Gemini on my webcam => (webcam: picture: beside)
+put that picture on my face => (webcam: picture: face)
+open webcam fun => (webcam: show)
+what hats do you have => (webcam: list)
+# neighbours that keep their own jobs
+label the people on my webcam => label faces
+label the people on my webcam as Dana and Sam => label faces
+what can my camera see => (tag what the camera sees)
+tag the things on my webcam => (tag what the camera sees)
+use my webcam to make me an astronaut => !webcam: && make a picture from the camera
+make a picture of a fox in a hat => !webcam:
+take it off => !webcam:
+next slide => !webcam:

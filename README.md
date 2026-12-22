@@ -218,6 +218,9 @@ Also in 0.4.1, from work since 0.4.0:
 | "what can my camera see", "tag the things on my webcam" | One picture from your camera, with everyday things boxed and named (person, cup, phone, laptop...), in a glass card. The picture is deleted when the card closes. |
 | "label the objects on my screen", "keep tagging", "stop tagging" | The same on screen (a camera app or video call if one is open). "keep tagging" redraws the labels twice a second for a minute so they follow things as they move. |
 | "follow my eyes", "show me where I'm looking", "calibrate my eyes for following", "stop following my eyes" | **Eye following**: a nine-dot setup, then the lens drifts to where you are reading (or a soft dot shows where it thinks you are looking). Move the mouse to take over. A webcam is good to about a palm's width on the screen. "follow my eyes to scroll" is still eye scrolling. |
+| "put a wizard hat on me", "give me a goofy hat", "next hat", "give everyone a crown", "what hats do you have" | **Webcam fun**: opens a live webcam window with a hat that follows your face and tilts with your head. Eight hats, all drawn by Bubbl; no AI. "take it off" and "close the webcam" do what they say. |
+| "tag me as Dana", "tag us as Dana and Sam", "put a crown on Sam" | A name tag that stays under a face in that window, names given left to right. It says what you tell it to: Bubbl finds faces and never recognises them. |
+| "make a picture of a taco and put it on my head", "put that picture on my webcam", "... on my face", "... in the corner" | A Gemini picture on the live webcam (needs the Gemini key; a plain background is cut away). Nothing is recorded, saved or sent, and the camera closes when the window does. |
 
 Faster all round: the connection to your AI service is kept open between requests and opened while you are still
 talking, so a request no longer waits for a fresh handshake; "what's using all my CPU" answers in half a second instead of five.
