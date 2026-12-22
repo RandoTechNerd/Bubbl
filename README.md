@@ -217,6 +217,9 @@ Also in 0.4.1, from work since 0.4.0:
 | "make me a snake game in a 500 by 500 window", "build a tip calculator", "make a timer that looks like a lava lamp", "a score keeper for ping pong", then "add a moon to it" | **Anything a web page can be**, written by your AI as HTML and shown in a window at the size you say. Ask again to change it. The page is sealed off: no internet, files, camera, microphone or say over Bubbl, and one that freezes is closed. |
 | "in 30 minutes, click the chat with Miriam and respond I'll be right there, and then click send", "at 5, open Spotify", "send this email in 10 minutes", "watch this video until it exports, and as soon as it does, attach it to this email to Dana and click send", "what do you have scheduled", "cancel the message to Miriam" | **Things to do later.** Bubbl reads back who gets it, in which app, what it says and when, and asks for your yes then, so it isn't stuck waiting for one later. See **Later** below. |
 | "what time is it in Tokyo", "how many days until Christmas", "what's the weather" ("my city is Seattle"), "do I need an umbrella", "set an alarm for 7 am", "what's an 18 percent tip on 75", "convert 350 Fahrenheit to Celsius", "flip a coin", "how do you spell necessary", "is it free", "tell me a joke" | **Built-in answers** for the everyday requests people make most, with no AI: of a test list of 1,000 (tests/common_requests.txt), all 967 that apply to the app are answered on the PC. Weather comes from Open-Meteo (free, no key); longer answers show in a card. |
+| "start video notes", then with no name in front "cut that", "take that again", "that's a highlight", "new chapter, unboxing", "note, zoom in here"; "copy my chapters", "open my video notes", "send it to VidHelm" | **A video assistant.** Notes with the exact moment, by voice or by keys you choose, put next to the finished video in files Premiere, Resolve, Final Cut and VidHelm open. No AI. More under Making videos. |
+| "when I say banana split, save a highlight", "what are my magic words" | **Magic words** of your own for a highlight, a cut, a retake, a chapter or a note. |
+| "pull up the Word document printer review", "put the prompter on the other screen", "make the prompter bigger", "go back a bit" | **A prompter** with the words of a document in it. It follows your voice, waits when you go off script, and goes back when you say a line again. |
 | "simple replies on", "keep it short", "turn off simple replies" | **Simple replies**: one short, plain sentence for every answer (also a switch in Settings). |
 | "what can my camera see", "tag the things on my webcam" | One picture from your camera, with everyday things boxed and named (person, cup, phone, laptop...), in a glass card. The picture is deleted when the card closes. |
 | "label the objects on my screen", "keep tagging", "stop tagging" | The same on screen (a camera app or video call if one is open). "keep tagging" redraws the labels twice a second for a minute so they follow things as they move. |
@@ -338,6 +341,22 @@ and waits. It never picks someone with a similar name. "Go ahead" or "skip it" a
 - **Kept through a restart**, in `schedule.json` beside your settings, on this computer only. If the time went by while Bubbl was
   closed or the computer slept, it asks first. The computer has to be awake and unlocked, with Bubbl running.
 - **Still asked at the time:** buying, deleting, publishing, printing. Passwords stay off limits. Jobs can't repeat yet.
+
+**Making videos.** Say "start video notes" and film, or tick OBS in Settings, Videos and streaming, and the notes start and stop
+with your recording or stream. While they're on, what you say is for your audience: Bubbl acts only on "Hey Bubbl", keeps its voice out
+of the recording, and listens for a few short phrases said on their own: "cut that", "take that again", "that's a highlight", "new
+chapter" and its name, "note" and what. Your own magic words count too. A line you start over is marked by itself.
+
+- **Keys:** Ctrl+Alt with H (highlight), X (cut), R (retake), N (new chapter), M (note), S (start or stop), and P, Page Up and Page
+  Down for the prompter. Change any of them in Settings. It says so when another app has taken one for the whole computer; it can't
+  see keys an app uses only while it's in front.
+- **After:** a "Bubbl notes" folder next to the video. Notes.md for you, marks and a first cut for Premiere, Resolve, Final Cut and
+  VidHelm, captions for CapCut, and a YouTube chapter list ("copy my chapters", then paste it in the description). Pauses are
+  followed exactly with OBS. With other recorders the file is found afterwards and lined up by its own time.
+- **Filmed on a camera:** tag something early, then say "my first highlight is at one minute twelve", and the rest lines up.
+- **Out of the picture:** on Windows the bubble and the prompter are left out of recordings. Newer Macs let recorders ignore that, so
+  record one window, or put the prompter on a screen you don't record.
+- **Kept:** tags, when you were talking, what you asked Bubbl, and the first words of a line said twice. On this computer only.
 
 **Send by saying so.** In a chat or prompt box (Claude, ChatGPT and the like), end what you're saying with "send message",
 "end of message", "prompt now", "Bubbl enter", "Bubbl send" or "Bubbl click send", or say one on its own right after. No

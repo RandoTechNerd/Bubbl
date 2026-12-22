@@ -448,6 +448,8 @@ FAQ = [
      "I listen for Hey Bubbl, or you can hold Ctrl and talk, then I stay awake for a few minutes. Room audio stays on this PC for 1 hour, then it's deleted. In AI mode, only what you say to me goes to your AI provider. Basic mode sends nothing to AI. Clear it any time in Settings, Microphone.", "faq-keep"),
     (r"(?:can you|how do i|how can i) (?:close|switch|manage|control) (?:my |browser |chrome )?tabs|(?:do|does|can) (?:you|bubbl|bubble) (?:do|handle|control) (?:browser )?tabs",
      "Yes, with no AI: say close the YouTube tab, close tab 3, go to the Gmail tab, close the other tabs, or which tabs do I have. If two tabs match, I number them and ask which. Closing several always asks first.", "faq-tabs"),
+    (r"(?:can you|how do i|how can i) (?:mark|tag|note) (?:the )?(?:good (?:bits|parts)|highlights|mistakes) (?:in|while filming|of) (?:my )?(?:videos?|recordings?|streams?)|(?:do|does|can) (?:you|bubbl|bubble) (?:work with|connect to|support) obs(?: studio)?",
+     "Yes, with no AI: say start video notes and film. Say cut that, take that again, that's a highlight, or new chapter and its name. With OBS, tick it in Settings, Videos and streaming, and the notes follow your recording.", "faq-video-notes"),
     (r"(?:how do i|how can i) (?:report a (?:bug|problem)|give feedback|contact you|suggest a feature)|where do i (?:report|send) (?:bugs|feedback)",
      "Say feedback, then what you wish I did. Bugs and ideas can also go to github.com/RandoTechNerd/Bubbl/issues.", "faq-feedback"),
     (r"why (?:is it|are you) called (?:bubbl|bubble)|why (?:bubbl|bubble)|where does (?:the|your) name come from|were you called free ?fall|what was your old name",

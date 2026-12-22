@@ -43,6 +43,8 @@ import picmatch
 import turbo            # an optional second, very fast model for quick requests and look-ups
 import jev              # JEV mode: a System One decision model (TypeSafe Jev or Cloudflare Clef) for quick calls
 import sight            # what the camera sees, and where the eyes are looking
+import creator          # video notes, the prompter and OBS, for people who film or stream
+import prompter
 import webcam           # hats, name tags and made pictures on the live webcam, in a window of their own
 import images           # pictures made on request, with a Gemini key of their own
 import keyspeak         # keys said aloud ("press alt F4", "control shift T") and the everyday actions in words
@@ -380,6 +382,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
 WARM_MODULES += ("schedule", "schedule_do", "schedule_words")
+WARM_MODULES += ("creator", "creator_files", "creator_words", "obslink", "prompter", "prompter_text", "videonotes")
 
 
 def warm_imports(names=WARM_MODULES):
@@ -943,6 +946,7 @@ def save_settings(changes):
     with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
 
+creator.save = prompter.save = save_settings; creator.load = prompter.load = lambda: load_settings()       # video notes and the prompter
 sight.save = save_settings          # the seeing commands remember the camera answer and the eye map
 pages.load = lambda: load_settings(); pages.save = save_settings; timers.ELSEWHERE = pages.on_timer
 webcam.save = save_settings         # and so does the webcam window
@@ -1310,6 +1314,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         if command.startswith(schedule.MARK):
             return schedule.run_due(self, command[len(schedule.MARK):])          # its time has come (the clock queued it)
         if schedule.handle(self, raw, command):           # "in 30 minutes, ...", and the answers to what those jobs ask
+            return
+        if creator.handle(self, raw, command):            # "start video notes", "when I say banana split, save a highlight", "pull up the Word document ..."
             return
         self._acts = []; self._local_type = False                                  # this request's actions (the repeat guard in execute)
         cmp = outputs.compare_request(raw)               # "compare Jev and Clef. Can you draw a sunset": first, before anything can turn it into a picture
@@ -1863,6 +1869,7 @@ def main():
         s = Steerer(args)
         print("Bubbl (typed mode). Commands act on the window behind this one. Blank line quits.")
         typing = [False]
+        creator.start(s)
         schedule.start(s, lambda c: s.run(c), lambda: not typing[0])            # things set for later
         while True:
             zoomer.bubble("", "idle", ttl=600)
@@ -2025,6 +2032,9 @@ def main():
     def on_partial(text):
         if muted[0]:
             return
+        if creator.on_camera() and not (s.answer is not None or voice.strip_wake(text)[1] or getattr(listener, "_keyed", False)):
+            prompter.hear(text)          # filming: the script follows, and what is said to the audience isn't shown in the bubble
+            return
         # The words appear in the bubble while you are still saying them, so you can see it is getting you.
         if s.dictating is not None:
             # Dictating: the words go into the box while they are still being said, the way Windows' own dictation does it.
@@ -2045,6 +2055,10 @@ def main():
     previewed = [False]      # live words were shown for this utterance: the real transcript replaces them, whatever happens next
     def on_utterance(text, audio, detail):
         woke_u = bool(voice.strip_wake(text or "")[1])
+        if text and not muted[0] and creator.on_camera():
+            named_u = woke_u or (getattr(listener, "_keyed", False) and listener.ptt_vk is not None)
+            creator.hear(text, listener.span, detail, named_u)      # "cut that", "new chapter, unboxing", a line said twice
+            if not named_u: prompter.hear(text, True)
         heardlog.keep_recent(text, audio, woke_u)                    # the last hour, on this PC only (pruned below)
         if args.record:
             log_utterance(text, audio, detail, keep_audio=args.dev)   # the dev log: what was said to Bubbl; the rest only counted
@@ -2200,6 +2214,7 @@ def main():
                     restart()
 
     threading.Thread(target=worker, daemon=True).start()
+    creator.start(s); voice.HUSH[0] = creator.hush                # filming: Bubbl's own voice stays out of the video
     schedule.start(s, lambda c: (listener.busy.set(), jobs.put((c, None))),           # things set for later: run by the worker, when it is free
                    lambda: not listener.busy.is_set() and jobs.empty() and s.dictating is None and s.answer is None and s.setup_card is None and not getattr(listener, "talking", False))
     missed, last_beat = 0, 0.0
@@ -2252,7 +2267,8 @@ def main():
         if now - pruned_at[0] > 180:
             pruned_at[0] = now; heardlog.prune_recent(); heardlog.prune_pictures()     # anything over an hour old goes, every few minutes
         listener.sensitivity = cfg_m.get("mic_sensitivity", "normal")      # Mic sensitivity, changed in the menu: at once
-        mode_now = listen_mode(cfg_m); want_ptt = mode_now == "ptt"; want_vk = ptt_key(cfg_m)[0] if mode_now in ("ptt", "both") else None
+        mode_now = listen_mode(cfg_m); mode_now = "both" if mode_now == "ptt" and creator.on_camera() else mode_now       # filming: tags are said with no key held
+        want_ptt = mode_now == "ptt"; want_vk = ptt_key(cfg_m)[0] if mode_now in ("ptt", "both") else None
         if want_ptt != bool(args.ptt) or getattr(listener, "ptt_vk", None) != want_vk or bool(getattr(listener, "both", False)) != (mode_now == "both"):
             args.ptt = want_ptt; listener.ptt_vk = want_vk; listener.both = mode_now == "both"     # how it listens, changed in Settings or by voice: at once
             print(f"   (listening: {listen_label(cfg_m)})")
@@ -2378,6 +2394,10 @@ def main():
             rest, named = voice.strip_wake(heard, name=True)
             if named and (voice.COMMANDISH.match(rest) or DICT_WISH.match(rest.strip().rstrip(".!?")) or known_whole("hey freefall " + rest) or tidy.sure(rest)):
                 cmd, woke = rest, True               # "Bubbl, open Notepad": the recogniser often drops the "Hey"; the name plus a clear request is enough
+        if not woke and (creator.took(heard) or creator.on_camera()) and not (busy and voice.STOP.match(heard)) and not (timers.ringing() and timers.HUSH.match(heard.strip().rstrip(".!?"))) and not prompter.waiting():
+            last_beat = 0.0; previewed[0] = False            # filming, and said to the audience: never a request, never answered
+            if args.record: log_note(f"on camera ({len(heard.split())} words)")
+            continue
         unsure = False
         if woke and not args.ptt:
             known[0] = known[0] or bool(voice.WAKE.match(heard))
@@ -2467,7 +2487,7 @@ def main():
         while not busy and (not cmd or voice.UNFINISHED.search(cmd)):
             trailing = False
             if not cmd:
-                P.beep(880, 70)
+                if not creator.hush(): P.beep(880, 70)
             zoomer.bubble("" if cmd else "Listening...", "heard", ttl=10, heard=(f"{cmd} ..." if cmd else None))
             more = listener.next(timeout=1.4 if trailing else (6 if not cmd else 3))
             if not more:
@@ -2483,7 +2503,7 @@ def main():
         cmd = cmd.strip()
         if not cmd:
             continue
-        if voice.STOP.match(cmd) and not schedule.not_stop(cmd, busy) and not timers.CANCEL.match(normalize(cmd)) and (busy or not timers.wanted(normalize(cmd))):      # "cancel the timer" is for the timer
+        if voice.STOP.match(cmd) and not creator.not_stop(cmd) and not schedule.not_stop(cmd, busy) and not timers.CANCEL.match(normalize(cmd)) and (busy or not timers.wanted(normalize(cmd))):      # "cancel the timer" is for the timer
             listener.stop.set()
             zoomer.release()
             continue
@@ -2504,6 +2524,7 @@ def main():
         mark_heard(cmd, "asked")
         tm = dict(getattr(listener, "timing", None) or {})
         s.timing = dict(tm, queued=time.monotonic()) if tm else None      # end of speech to first action to done, printed when the job ends
+        creator.asked(cmd)                           # filming: what was asked, and when, is worth finding again in the edit
         jobs.put(((UNSURE if unsure else "") + cmd, heard))
 
 def run_script():

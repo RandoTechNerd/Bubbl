@@ -144,6 +144,8 @@ PARTS = [
     ("changing a model's look, with metals and holograms", r"holograms?|holographic|shine|materials?|(?:turn|rotate|spin)(?:ing)? (?:3 ?d )?models?", _module("brepshelf", lambda: ("yes", "") if _brep()[0] == "yes" else ("needs", f"a BREPcode folder and Node on this {PC}")), "add a hexagon hologram"),
     ("hats and name tags on your webcam", r"(?:goofy |funny )?hats?(?: on [\w ]+)?|name ?tags?(?: on [\w ]+)?|webcam (?:hats?|tags?|fun|effects?)|face (?:filters?|effects?)", _module("webcam", _camera), "put a wizard hat on me"),
     ("scrolling with your eyes", r"read(?:ing)? mode|eye (?:scroll(?:ing)?|track(?:ing)?|control)|scroll(?:ing)? with (?:my|your|the) eyes?", _module("eyes", _camera), "turn on eye scrolling"),
+    ("video notes for people who film or stream", r"video (?:notes?|assistant|editing)|(?:tag|mark)(?:ging)? (?:my )?(?:videos?|recordings?|streams?)|streaming(?: tools)?|chapters|obs", _module("creator"), "start video notes"),
+    ("a prompter", r"(?:tele ?)?prompter|teleprompt(?:er|ing)?", _module("prompter"), "pull up the Word document and its name"),
     ("making pictures", None, _module("images", _pictures), "make me a picture of a red fox"),
     ("making videos", None, _module("videos", _pictures), "make a video of a cat surfing"),
     ("labels on what your camera sees", r"(?:see|use|read) (?:from |through )?(?:my |the )?(?:web ?cam|camera)|what (?:my |the )?(?:web ?cam|camera) sees", _module("sight", _camera), "what can my camera see"),

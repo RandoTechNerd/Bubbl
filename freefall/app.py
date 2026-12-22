@@ -4,6 +4,7 @@
     Bubbl.exe --page     one window that Bubbl built from HTML (a clock, a timer, whatever was asked for)
     Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
     Bubbl.exe --webcam   the webcam window (hats, name tags, pictures that follow a face)
+    Bubbl.exe --prompter the prompter window (a script that follows the voice)
     Bubbl.exe --version  prints the version (0.4.3)
 """
 import os
@@ -25,6 +26,9 @@ elif "--webcam" in sys.argv:
     from mag import webcam_view
     code = webcam_view.main()
     os._exit(code)                                                         # a stuck camera driver must not keep it alive
+elif "--prompter" in sys.argv:
+    from mag import prompter_view
+    os._exit(prompter_view.main())
 elif "--page" in sys.argv:
     from mag import page_view
     os._exit(page_view.main())

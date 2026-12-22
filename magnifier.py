@@ -55,6 +55,8 @@ class Magnifier(QWidget):
             self._ai_scale = 1.0; self._ai_cap_above = False; self._remote = None; self.water = WaterOverlay(); self.spot = Spotlight(); self.board = StickyBoard(); self.shelf = ClipShelf(self); self.annot = Annotations(); self.home = HomeBubble(self); self.panel = BubblePanel(self)
             self.picture = PicturePanel(self); self.answer_window = AnswerWindow(self); self.video = VideoPanel(self); self.help = HelpPopup(self)                                                          # Make a picture (Gemini), by voice or typed
             self.answer = AnswerCard(self); self.gaze_target = GazeMark("target"); self.gaze_dot = GazeMark("dot")     # quick answers, and the eye-tracking marks
+            from mag.creator_lens import CreatorLens
+            self.creator = CreatorLens(self)                                                    # keyboard commands for people making videos
             self.timers = TimerBoard(self)                                                      # kitchen timers, shown big
             # Ctrl twice = pause, three times = mute (2026-12-20). Watched only, never blocked; which key is in Settings.
             self._taps_hook = None; self._taps_side = None

@@ -1,0 +1,43 @@
+# Video notes, magic words and the prompter (2026-12-22). Run: route_check.py tests\creator_checks.txt
+# (what is said on camera, and the short ones like "make it bigger", only count while filming: see creator_check.py and prompter_check.py)
+start video notes => (video notes: start)
+start taking video notes => (video notes: start)
+be my video assistant => (video notes: start)
+stop video notes => (video notes: stop)
+when I say banana split, save a highlight => (video notes: teach)
+when I say pineapple make it the cutout => (video notes: teach)
+what are my magic words => (video notes: words)
+copy my chapters => (video notes: chapters)
+open my video notes => (video notes: open)
+send my video to VidHelm => (video notes: export)
+set me up for streaming => (video notes: setup)
+set me up for tonight's stream => (video notes: prep)
+remember this as my stream setup => (video notes: prep_save)
+how do I use the prompter => (video notes: how)
+hey, pull up this Word document, printer review => (prompter: asks whether it goes in the prompter or in Word)
+put printer review in the prompter => (prompter: doc printer review)
+open the prompter => (prompter: open)
+put the prompter on the other screen => (prompter: screen)
+close the prompter => (prompter: close)
+stop tagging my video => (video notes: stop)
+# and what stays as it was
+stop tagging => !video notes
+keep tagging => !video notes
+open the Word document budget => !prompter
+open a word document => !prompter
+take a note buy milk => !video notes
+read my notes => !video notes
+open my notes => !video notes
+cut that => !video notes
+highlight that => !video notes
+make it bigger => !prompter
+go back => !prompter
+scroll down => !prompter
+start a screen recording => !video notes
+save this layout as work => !video notes
+stop the music => !video notes
+undo that => !video notes
+close the window => !video notes
+show me the settings => !video notes
+make a video of a cat surfing => !video notes
+make me a chapter list for my book => !video notes

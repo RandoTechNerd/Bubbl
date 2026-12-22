@@ -331,6 +331,7 @@ class Listener(threading.Thread):
         self.sound_at = 0.0           # when the microphone last sent any real sound (monotonic): a muted or dead one sends none
         self.frames_at = 0.0          # when it last sent anything at all
         self._previewing = False
+        self.span = (0.0, 0.0, 0.0)   # when the last utterance was really said: first sound, last sound, and where its audio begins
         self.on_utterance = None      # called with (text, audio, detail) for everything it transcribes, command or not
         self.heard = queue.Queue()
         self.busy = threading.Event()
@@ -440,11 +441,12 @@ class Listener(threading.Thread):
                     if voiced >= (1 if keyedm else 3):
                         talking, buf, quiet = True, list(pre), 0
                         self.talking = True; began = time.monotonic() - 0.09; spoke = began; self.last_preview = ""
+                        late = self._frames.qsize() * 0.03; said = [began - late, began - late, began - late + 0.09 - 0.03 * len(pre)]      # sound still waiting to be looked at: it was said that much earlier
                         if self.on_voice and not spot: self.on_voice(True)
                     continue
                 buf.append(frame)
                 quiet = 0 if loud else quiet + 1
-                if loud: spoke = time.monotonic(); checked = 0
+                if loud: spoke = time.monotonic(); checked = 0; said[1] = spoke - self._frames.qsize() * 0.03
                 if (not keyedm and not spot and self.complete is not None and quiet in (12, 20) and quiet < end_after and checked < (1 if quiet == 12 else 2)
                         and hasattr(self.whisper, "quick") and len(buf) >= 20):
                     checked += 1                                         # at the first short pause, and once more a quarter second on: a quick listen to everything said so far
@@ -507,6 +509,7 @@ class Listener(threading.Thread):
                     known = None
                     if audio is not None:
                         self.last_level = float(np.sqrt(np.mean(audio * audio)))        # how loud it was, for "Test my mic"
+                    self.span = tuple(said)
                     if self.on_utterance and audio is not None:
                         try: self.on_utterance(text, audio, dict(getattr(self.whisper, "last", {}) or {}))
                         except Exception: pass
@@ -589,6 +592,9 @@ def fetch_natural(progress=lambda text: None):
         except Exception as e:
             print(f"   (voices: could not fetch {name}: {type(e).__name__})"); return False
     return True
+
+
+HUSH = [lambda: False]           # True while someone is filming: replies show in the bubble and aren't spoken
 
 
 class Mouth:
@@ -718,7 +724,7 @@ class Mouth:
     def say(self, text, wait=False):
         """Speak in the background (the newest reply cuts off an older one); wait=True only where the words must come first
         (headphone narration before the click it describes). Never longer than the words need: a stalled voice is stopped."""
-        if not text or (not self.voice and not natural_ready()):
+        if not text or HUSH[0]() or (not self.voice and not natural_ready()):
             return
         if self.speaking:
             self.stopped = True                                   # a new reply: the old one stops now

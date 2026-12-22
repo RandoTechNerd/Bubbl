@@ -193,6 +193,8 @@ class BubblePanel(QWidget):
         crow = QHBoxLayout(); b_clips = QPushButton("Show my clips"); b_cdir = QPushButton("Open the clips folder")
         b_clips.clicked.connect(lambda: (self.owner.shelf.show_shelf(), self.hide())); b_cdir.clicked.connect(lambda: (os.makedirs(clips_dir(), exist_ok=True), os.startfile(clips_dir())))
         crow.addWidget(b_clips); crow.addWidget(b_cdir); sl.addLayout(crow)
+        from mag.creator_panel import TUTORIAL, CreatorPanel
+        self.g_creator = CreatorPanel(self.owner); sl.addWidget(self.g_creator)            # Videos and streaming, its keyboard commands and magic words
         head("Which AI handles harder commands"); self.g_model = modelpick.ModelPick(self._save); sl.addWidget(self.g_model)
         self.c_ai = QCheckBox("Use AI for harder requests (off = basic mode: free, local only)"); self.c_ai.clicked.connect(self._save); sl.addWidget(self.c_ai)
         self.c_dark = QCheckBox("Dark bubble (black glass instead of clear)"); self.c_dark.clicked.connect(self._save); sl.addWidget(self.c_dark)
@@ -334,7 +336,9 @@ class BubblePanel(QWidget):
         # FAQ page
         faq = QLabel(FAQ_HTML); faq.setWordWrap(True); faq.setTextFormat(Qt.TextFormat.RichText); faq.setAlignment(Qt.AlignmentFlag.AlignTop)
         faq.setOpenExternalLinks(False); faq.linkActivated.connect(lambda href: (self.hide(), self.owner.help.open_popup()) if href == "bubbl:help" else QDesktopServices.openUrl(QUrl(href)))
-        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); sa.setWidget(faq); sa.viewport().setAutoFillBackground(False); faq.setAutoFillBackground(False); self.stack.addWidget(sa)
+        fq = QWidget(); fl = QVBoxLayout(fq); fl.setContentsMargins(0, 0, 0, 0); fl.setSpacing(3); fl.addWidget(faq); fh = QLabel("Making videos"); fh.setObjectName("head"); fl.addWidget(fh)
+        ft = QLabel(TUTORIAL); ft.setWordWrap(True); ft.setTextFormat(Qt.TextFormat.RichText); fl.addWidget(ft); fl.addStretch(); fq.setAutoFillBackground(False)        # the short tutorial for people who film or stream
+        sa = QScrollArea(); sa.setWidgetResizable(True); sa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); sa.setWidget(fq); sa.viewport().setAutoFillBackground(False); faq.setAutoFillBackground(False); self.stack.addWidget(sa)
         # Welcome page: shown once, the first time Bubbl runs with no model connected
         wp = QWidget(); wl = QVBoxLayout(wp); wl.setContentsMargins(0, 4, 0, 0); wl.setSpacing(8)
         wtext = QLabel(WELCOME_HTML); wtext.setWordWrap(True); wtext.setTextFormat(Qt.TextFormat.RichText); wtext.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -354,7 +358,7 @@ class BubblePanel(QWidget):
 
     def _load(self):
         cfg = ff_load()
-        self.g_mode.button({"wake": 0, "ptt": 1, "both": 2}[ctrltap.listen_mode(cfg)]).setChecked(True); self.g_model.load(cfg)
+        self.g_mode.button({"wake": 0, "ptt": 1, "both": 2}[ctrltap.listen_mode(cfg)]).setChecked(True); self.g_model.load(cfg); self.g_creator.load(cfg)
         self.c_dark.setChecked(str(cfg.get("bubble", "clear")).lower() == "dark"); self.c_ai.setChecked(bool(cfg.get("ai", True))); self.c_speak.setChecked(bool(cfg.get("speak", True))); self.c_rest.setChecked(cfg.get("rest") == "taskbar")
         try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
         except (TypeError, ValueError): lvl = 2
@@ -629,7 +633,7 @@ class BubblePanel(QWidget):
 
     def _show_section(self, section):
         """Scroll Settings to a section ("ai", "pictures", "knowme") and outline its heading for a moment."""
-        want = {"ai": "AI services", "pictures": "Gemini", "knowme": "Know me"}.get(section, section)
+        want = {"ai": "AI services", "pictures": "Gemini", "knowme": "Know me", "videos": "Videos and streaming", "video keys": "Keyboard commands for videos"}.get(section, section)
         lab = next((l for l in self.findChildren(QLabel) if l.objectName() == "head" and l.text().strip().lower().startswith(want.lower())), None) \
             or next((l for l in self.findChildren(QLabel) if want.lower() in l.text().lower() and len(l.text()) < 120), None)
         area = next((a for a in self.findChildren(QScrollArea) if lab is not None and a.widget() is not None and a.widget().isAncestorOf(lab)), None)
