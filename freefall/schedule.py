@@ -12,6 +12,7 @@ that the screen is what was agreed to, and does it. When something is different 
 Jobs are kept through a restart. One whose time went by while Bubbl was closed or the computer slept is asked about, never run
 late on the quiet. Buying, deleting and passwords are never covered by an early yes: Steerer.confirm still asks at that moment.
 """
+import appdir
 import datetime
 import json
 import os
@@ -84,7 +85,7 @@ def save():
         os.makedirs(os.path.dirname(path()), exist_ok=True); tmp = path() + ".new"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"jobs": keep}, f, indent=1); f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path())
+        appdir.swap_in(tmp, path())
 
 
 def live():

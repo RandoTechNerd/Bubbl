@@ -4,6 +4,7 @@ the mesh the bubble draws. All of it works without AI and without Qt; mag/shine.
 A model's look is a small dict, the "mat" saved with it: see mag/shine.py for what each number does. Changing one thing
 ("make it red", "shinier", "add a hologram") changes that and leaves the rest as it was.
 """
+import appdir
 import json
 import os
 import re
@@ -214,5 +215,5 @@ def bubble_file(stl):
         pass
     got = shade_mesh(brepbubble.read_stl(stl))
     if not len(got["v"]): raise ValueError("the model has no surface to show")
-    tmp = f"{path}.{os.getpid()}.tmp.npz"; np.savez(tmp, **got); os.replace(tmp, path)
+    tmp = f"{path}.{os.getpid()}.tmp.npz"; np.savez(tmp, **got); appdir.swap_in(tmp, path)
     return path

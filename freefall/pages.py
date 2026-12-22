@@ -13,6 +13,7 @@ comes, the card is put back with the same time. So a look can never change a tim
 KEPT. Every window is one file in Bubbl's folder, pages/<id>.json: the HTML, colors, size, the steps before (undo) and the first one
 (original). A note the page keeps for itself (a count, a score) is beside it, <id>.note. The last 60 are kept, and every one with a name.
 """
+import appdir
 import json
 import os
 import re
@@ -42,7 +43,6 @@ why_not = ""                             # why no window can open here, once tha
 
 
 def root():
-    import appdir
     return os.path.join(appdir.DIR, "pages")
 
 
@@ -55,7 +55,7 @@ def _write(path, text):
     try:
         os.makedirs(root(), exist_ok=True); tmp = f"{path}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f: f.write(text)
-        os.replace(tmp, path)
+        appdir.swap_in(tmp, path)
     except OSError as e:
         print(f"   (could not keep the window: {e})")
 

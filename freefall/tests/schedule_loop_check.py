@@ -12,7 +12,7 @@ A = tempfile.mkdtemp(prefix="bubbl_laterloop_"); os.makedirs(os.path.join(A, "Bu
 os.environ.update(APPDATA=A, FREEFALL_PORT=os.environ.get("LATER_PORT", "47978"), FREEFALL_INSTANCE=".laterloop", QT_QPA_PLATFORM="offscreen", BUBBL_TEST_SYSTEM_OFF="1"); os.environ.pop("ANTHROPIC_API_KEY", None)
 json.dump({"setup_done": True, "welcomed": True, "speak": False, "ai": False, "awake_minutes": 5}, open(os.path.join(A, "Bubbl", "settings.json"), "w"))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-import freefall, timers, voice                                                   # noqa: E402
+import appdir, freefall, timers, voice                                                   # noqa: E402
 import schedule as S, schedule_do as D                                           # noqa: E402
 from later_desk import desk, install, Chat, Notes                                # noqa: E402
 freefall.Steerer.marks_screen = lambda self: (0, 0, 1920, 1040)
@@ -22,7 +22,7 @@ results = []
 
 
 def put(**kv):
-    p = os.path.join(A, "Bubbl", "settings.json"); d = json.load(open(p, encoding="utf-8")); d.update(kv); json.dump(d, open(p + ".n", "w")); os.replace(p + ".n", p)
+    p = os.path.join(A, "Bubbl", "settings.json"); d = json.load(open(p, encoding="utf-8")); d.update(kv); f = open(p + ".n", "w"); json.dump(d, f); f.close(); appdir.swap_in(p + ".n", p)
 
 
 def check(name, ok, extra=""): results.append((name, bool(ok), extra))

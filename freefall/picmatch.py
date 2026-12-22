@@ -22,6 +22,7 @@ renders, comparison.png and match.json. Changing model.js or the look and asking
 Nothing here waits for ever: every AI call, build and render has a time limit, a stop is noticed within half a second, and a program
 that hangs is closed with everything it started.
 """
+import appdir
 import atexit
 import glob
 import json
@@ -809,7 +810,7 @@ class Match:
         tmp = self.at("match.json.part")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, indent=1, default=float)
-        os.replace(tmp, self.at("match.json")); return d
+        appdir.swap_in(tmp, self.at("match.json")); return d
 
     def stl(self):
         import numpy as np

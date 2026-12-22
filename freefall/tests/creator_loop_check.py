@@ -25,7 +25,7 @@ zoomer.ping = lambda *a, **k: {}
 
 
 def put(**kv):
-    d = json.load(open(SET, encoding="utf-8")); d.update(kv); json.dump(d, open(SET + ".n", "w")); os.replace(SET + ".n", SET)
+    d = json.load(open(SET, encoding="utf-8")); d.update(kv); f = open(SET + ".n", "w"); json.dump(d, f); f.close(); appdir.swap_in(SET + ".n", SET)
 def check(name, ok, extra=""): results.append((name, bool(ok), extra))
 def until(ok, seconds):
     end = time.monotonic() + seconds

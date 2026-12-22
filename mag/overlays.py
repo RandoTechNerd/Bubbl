@@ -513,7 +513,7 @@ class Spotlight(QWidget):
         if path:
             try:
                 with open(path + ".tmp", "w", encoding="utf-8") as f: json.dump({"look": look, "mat": mat, "at": time.time()}, f)
-                os.replace(path + ".tmp", path)
+                import appdir; appdir.swap_in(path + ".tmp", path)
             except OSError as e: log_msg(f"SHINE SAVE ERROR: {e}")
 
     @staticmethod

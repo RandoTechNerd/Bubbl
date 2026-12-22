@@ -9,6 +9,7 @@ One folder a model, under Bubbl's own data folder:   brep/models/<id>/
 Each folder stands alone and every file is written whole and then swapped in, so a crash or a power cut can spoil one
 change at most. A folder that cannot be read is skipped, never fatal. Nothing here leaves the computer.
 """
+import appdir
 import json
 import os
 import re
@@ -26,7 +27,7 @@ def root():
 def _write(path, text):
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f: f.write(text)
-    os.replace(tmp, path)
+    appdir.swap_in(tmp, path)
 
 
 def _read(path):
@@ -88,7 +89,7 @@ def new(got, asked="", mat=None, look="plain"):
 def changed(m, got, code, what):
     """A change that built: the code before it is kept as the next v<n>.js, and the new shape takes its place."""
     n = len(m["changes"]) + 1; old = _read(code_path(m)); _write(os.path.join(folder(m), f"v{n}.js"), old)
-    tmp = stl_path(m) + ".tmp"; shutil.copyfile(got["stl"], tmp); os.replace(tmp, stl_path(m)); _write(code_path(m), code)
+    tmp = stl_path(m) + ".tmp"; shutil.copyfile(got["stl"], tmp); appdir.swap_in(tmp, stl_path(m)); _write(code_path(m), code)
     m["changes"].append({"what": what[:160], "at": time.time(), "size": m.get("size") or []}); m["size"] = got.get("size") or m["size"]; m["triangles"] = got.get("triangles"); m["used"] = time.time(); return save(m)
 
 
@@ -100,7 +101,7 @@ def before(m):
 
 
 def undone(m, got, code):
-    tmp = stl_path(m) + ".tmp"; shutil.copyfile(got["stl"], tmp); os.replace(tmp, stl_path(m)); _write(code_path(m), code); last = m["changes"].pop()
+    tmp = stl_path(m) + ".tmp"; shutil.copyfile(got["stl"], tmp); appdir.swap_in(tmp, stl_path(m)); _write(code_path(m), code); last = m["changes"].pop()
     try: os.remove(os.path.join(folder(m), f"v{len(m['changes']) + 1}.js"))
     except OSError: pass
     m["size"] = got.get("size") or m["size"]; m["triangles"] = got.get("triangles"); m["used"] = time.time(); save(m); return last

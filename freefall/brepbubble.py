@@ -13,6 +13,7 @@ the changes), brepshelf.py (what it keeps), brepshine.py (materials), and mag/tu
 It needs a BREPcode source folder (Settings > brepcode_src, else the newest BrepScript folder beside Bubbl) and Node.
 Without them, the BREPcode app or brepcode.com takes the request instead, as before.
 """
+import appdir
 import glob
 import json
 import os
@@ -186,7 +187,7 @@ def catalog():
         os.makedirs(CACHE, exist_ok=True)
         with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(_cat, f)
-        os.replace(path + ".tmp", path)
+        appdir.swap_in(path + ".tmp", path)
     else:
         got, _cat = _cat, None; return got                          # it did not answer this time: ask again next time
     return _cat
@@ -540,7 +541,7 @@ def show(st, got, zoomer, look=None, mat=None):
         os.makedirs(CACHE, exist_ok=True)
         with open(os.path.join(CACHE, "last.json.tmp"), "w", encoding="utf-8") as f:
             json.dump(st.last_brep, f)
-        os.replace(os.path.join(CACHE, "last.json.tmp"), os.path.join(CACHE, "last.json"))
+        appdir.swap_in(os.path.join(CACHE, "last.json.tmp"), os.path.join(CACHE, "last.json"))
     except (OSError, TypeError):
         pass
     finish = LOOKS.get(look, LOOKS["plain"])[1]; sz = got.get("size") or []

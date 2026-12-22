@@ -13,6 +13,7 @@
 The video itself is only ever read. The first cut is by rule: cuts and retakes out, everything else in. Lines said twice are
 marked and left in, because only the person can say which one was better. No AI here.
 """
+import appdir
 import csv
 import io
 import json
@@ -398,7 +399,7 @@ def notes_md(c, made, extra=()):
 def _save(path, text):
     tmp = path + ".part"
     with open(tmp, "w", encoding="utf-8", newline="") as f: f.write(text)
-    os.replace(tmp, path)
+    appdir.swap_in(tmp, path)
 
 
 def beside(path):
