@@ -39,6 +39,7 @@ import clips
 import textmove
 import voice            # light: numpy only; the microphone and models load when listening starts
 import brepbubble
+import picmatch
 import turbo            # an optional second, very fast model for quick requests and look-ups
 import jev              # JEV mode: a System One decision model (TypeSafe Jev or Cloudflare Clef) for quick calls
 import sight            # what the camera sees, and where the eyes are looking
@@ -1373,6 +1374,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         plain = re.sub(r"\b(and|then),? (?:let'?s|can you|could you|will you|please|i want you to) ", r"\1 ", plain, flags=re.I)
         plain = re.sub(r"\s+so (?:that )?(?:i|we|you) (?:can|could|may|might|don'?t|won'?t) .*$", "", plain, flags=re.I) if re.match(r"^(?:scroll|zoom|go|move|open|close|maximi[sz]e|minimi[sz]e|make|put|snap)\b", plain, re.I) else plain
         # Sticky notes, window spots, screen notes and arrows, Visio, and BREPcode models in a bubble
+        if picmatch.handle(self, plain, command, zoomer):   # a picture, screenshot or the screen matched in BREPcode and Blender
+            return
         if self.local_intents(plain, command):            # YouTube, paste here, a new note or tab: decided here, not by a model
             return
         if textmove.handle(self, plain, command):        # cut / copy / summarize, and paste into Gmail or any app

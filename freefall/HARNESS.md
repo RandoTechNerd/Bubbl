@@ -44,6 +44,9 @@ getting the source, Python 3.12 and a coding agent.
 | `apps.py` | App names and how to start them |
 | `zoomer.py` | Messages to the lens and bubble |
 | `extras.py` | Sticky notes, screenshot folder, window spots, screen annotations, Visio files, reading pace. One `handle()` |
+| `picmatch.py` | A picture, screenshot or the screen made in BREPcode and then in Blender, matched to it and shown side by side. `make()` is the whole run, `redo()` the Blender part again, `handle()` the spoken requests. Every wait has a limit in `LIMITS` |
+| `picmatch_fit.py` | Its measuring: the object's outline, the camera, slider sizes, light, scores. Numpy and Pillow only |
+| `picmatch_blender.py` + `brepparts.mjs` | The two helpers it starts: a script run inside Blender in the background, and BREPcode's kernel kept running to try many sizes. Checks in `tests/picmatch_check.py` (`--real` uses the real BREPcode and Blender) |
 | `clips.py` | My clips, Bubbl's own clipboard: clips.json + PNGs in %APPDATA%\Bubbl\clips, newest is clip 1. Grab, paste, copy, pin, the copy watcher. The shelf itself is `ClipShelf` in magnifier.py |
 | `textmove.py` | Moving words between apps: cut/copy everything, a paragraph by number, or a summary (model), then paste into Gmail or any app. `parse()` is the grammar; checks in tests/text_moves.txt and gmail_flow.txt |
 | `sysctl.py` | Volume, mute, speakers and microphones, radios. Hands on to `platforms/win/sysctl.py` |

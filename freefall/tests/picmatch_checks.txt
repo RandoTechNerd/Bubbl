@@ -1,0 +1,14 @@
+# A picture, screenshot or the screen matched in BREPcode and Blender. Run: route_check.py tests\picmatch_checks.txt
+make that picture in blender => (Blender match: match)
+turn this picture into a blender model => (Blender match: match)
+make what's on my screen in blender => (Blender match: match)
+recreate what we're looking at in blender => (Blender match: match)
+make this screenshot in blender => (Blender match: match)
+make a blender version of that => (Blender match: match)
+make a picture of a red mug and build it in blender => (Blender match: both)
+can you turn my screen into a blender model => (Blender match: match)
+open blender => !(Blender match
+make a picture of a red mug => (make a picture
+use that picture to make a model in brepcode => (BREPcode model from the picture
+make me a phone stand => !(Blender match
+compare these two files => !(Blender match

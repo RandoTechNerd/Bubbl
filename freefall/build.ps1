@@ -14,4 +14,6 @@ New-Item -ItemType Directory -Force build | Out-Null
     --collect-all ctranslate2 --collect-all faster_whisper --collect-all sounddevice --collect-all onnx_asr --copy-metadata onnx-asr --collect-all onnxruntime --copy-metadata onnxruntime --copy-metadata huggingface-hub --hidden-import comtypes.stream `
     --exclude-module mcp --exclude-module PyInstaller --add-data "bubble.ico;." --add-data "bubble.png;." --add-data "brepbuild.mjs;." --add-data "tests\test_pad.py;tests" --add-data "icons;icons" --add-data "..\mag\coin_faces;mag\coin_faces" --add-data "..\mag\coin_frames;mag\coin_frames" --add-data "..\mag\arrow_down.svg;mag" --hidden-import PyQt6.QtSvg --hidden-import pypdf --hidden-import psutil --hidden-import win32clipboard --hidden-import docx --collect-data docx --collect-data tzdata --distpath dist --workpath build app.py
 $nsis = if ($env:MAKENSIS) { $env:MAKENSIS } else { "makensis" }
+# The BREPcode builder and the Blender script are run by other programs (Node, Blender), so they ship as plain files beside the app's own.
+Copy-Item picmatch_blender.py, brepparts.mjs dist\Bubbl\_internal\
 & $nsis installer.nsi
