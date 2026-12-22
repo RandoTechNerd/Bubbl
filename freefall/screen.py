@@ -95,6 +95,13 @@ def list_windows():
     return out
 
 
+def twins(hwnds):
+    """These windows, and every other one with the same title from the same program (list_windows names each title once: five
+    Finder windows on one folder are one there)."""
+    same = {(_pid(h), window_title(h)) for h in hwnds}
+    return list(hwnds) + [h for h in _top_windows(minimised=True) if h not in hwnds and (_pid(h), window_title(h)) in same]
+
+
 BROWSERS = ("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera", "Vivaldi")
 
 
@@ -188,7 +195,9 @@ def window_score(want):
     best, score = None, 0.0
     for hwnd, title in list_windows():
         t = title.lower(); words = "".join(ch if ch.isalnum() else " " for ch in t).split()
+        app = P.window_app(hwnd).lower()                       # a Mac: System Settings' window is titled with its page
         if t == want: s = 1.0
+        elif app and app == want: s = 0.95
         elif want in words: s = 0.9 - 0.001 * len(words)      # a whole word of the title; shorter titles win ties
         elif t.startswith(want) or t.endswith(want): s = 0.8
         elif len(want) >= 4 and want in t: s = 0.7

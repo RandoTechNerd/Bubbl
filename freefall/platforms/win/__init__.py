@@ -114,6 +114,9 @@ class WinPlatform(Platform):
     def is_dialog(self, hwnd):
         return _w.klass(hwnd) == "#32770"
 
+    def can_minimise(self, hwnd):
+        return _w.can_minimise(hwnd)
+
     def window_pid(self, hwnd):
         return _w.pid(hwnd)
 

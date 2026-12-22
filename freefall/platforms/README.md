@@ -137,6 +137,9 @@ list (windows.py looks there).
   always asks), so there Bubbl records the main screen itself: 8 pictures a second into an MP4 with OpenCV, and only
   without OpenCV opens Snipping Tool's recorder. `voice.STOP` lets "stop recording" through. Tried live:
   `tests/mac_screenrec_live.py`; `tests/screenrec_check.py` runs everywhere on the pretend computer.
+- The desktop (`tidy.py`, `platforms/mac/desktop.py`): `P.move_item` (renamex_np with RENAME_EXCL: never over another
+  file), `P.window_app` and `P.can_minimise`. Written without a Mac: `tests/mac_tidy_live.py` tries the real ones, on a
+  throwaway folder.
 - Still Windows-only: the places that talk to UI Automation directly (below), OCR, the lens's tray and hotkeys.
 
 ## What still calls Windows directly

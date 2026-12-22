@@ -145,6 +145,12 @@ class FakePlatform(Platform):
     def is_dialog(self, hwnd):
         return bool(self.windows.get(hwnd, {}).get("dialog"))
 
+    def window_app(self, hwnd):
+        return self.windows.get(hwnd, {}).get("app", "")
+
+    def can_minimise(self, hwnd):
+        return not self.windows.get(hwnd, {}).get("fixed")
+
     def window_pid(self, hwnd):
         return self.windows.get(hwnd, {}).get("pid", 0)
 

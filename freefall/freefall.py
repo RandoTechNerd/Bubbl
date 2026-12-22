@@ -47,6 +47,7 @@ import images           # pictures made on request, with a Gemini key of their o
 import keyspeak         # keys said aloud ("press alt F4", "control shift T") and the everyday actions in words
 import videos           # videos made on request (Gemini Omni Flash, paid tier), with the same Gemini key
 import outputs          # which kind of output a request wants: a made picture, marks on the screen, a window, or an answer
+import tidy             # the desktop: windows down, files into a folder and back out, again, and recorded
 import timers           # big on-screen countdowns, several at once
 import aboutme          # questions about Bubbl itself, answered from this copy: its settings, parts, changes and guide
 import common           # built-in answers with no AI: the time anywhere, dates, weather, sums, conversions, chance, the FAQ
@@ -366,7 +367,7 @@ NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, 
 WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "brepedit", "brepshelf", "brepshine", "clips", "common", "edits",
                 "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
                 "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "picmatch", "picmatch_fit", "quicknotes",
-                "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
+                "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "tidy", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
                 "steer.models", "steer.numbers", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
@@ -678,6 +679,8 @@ def known_whole(text):
     if not woke or not words or voice.UNFINISHED.search(words.strip().rstrip(".!?")):
         return False                                       # only a request with the wake phrase, and never one that trails off
     plain = normalize(trim_chatter(tidy_heard(words)))
+    if tidy.sure(plain):
+        return False                                       # "clean up my desktop": more often follows ("...and put everything into a folder")
     if len(plain.split()) > 12 or len(clauses(plain)) > 1:
         return False                                       # long or several steps: give them the full pause
     return bool(local_key(plain) or everyday.whole(plain) or OUR_SLIDE_N.match(plain) or any(rx.match(plain) for rx, _ in OUR_SLIDES)
@@ -768,7 +771,7 @@ def heard_as_request(heard):
     if not plain:
         return False
     try:
-        return bool(voice.COMMANDISH.match(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain)
+        return bool(voice.COMMANDISH.match(t) or tidy.sure(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain)
                     or (time.time() - common.YT_JOKE[0] < 120 and common.REALLY.fullmatch(plain)))      # "no really", right after the YouTuber joke
     except Exception:
         return bool(voice.COMMANDISH.match(t))
@@ -1308,6 +1311,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             command = f"show me a {solid.group(1).lower()}"           # "bring up a window, like a Bubbl window, and show me an image of a cone": the cone is the request
         command = untangle(command)
         plain = normalize(command)
+        if tidy.handle(self, plain, command, raw):        # "start recording, minimize all the windows, bring everything out...": the whole sentence, before anything takes a part of it
+            return
         both = re.match(r"^(.+?),?\s+(?:and then|and|then)\s+(.+)$", plain.strip(" .?!"), re.I)
         first_bit = both.group(1) if both else plain.strip(" .?!")
         mag = next((h for h, t in screen.list_windows() if t.strip() == "Magnifier"), None) if re.match(
@@ -1566,13 +1571,17 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             for h, t in screen.list_windows():
                 try: exe = psutil.Process(screen._pid(h)).name().lower().removesuffix(".exe")
                 except Exception: exe = ""
-                if want in exe or exe and exe in want or want in t.lower().replace(" ", ""):
+                if want in exe or exe and exe in want or want in t.lower().replace(" ", "") or want in P.window_app(h).lower().replace(" ", ""):
                     hits.append(h)
+            hits = screen.twins(hits)
             if hits:
                 what = "minimize" if many.group(1).lower().startswith("minimi") else "close"
                 print(f"\n> {command}   ({what} {len(hits)} window(s))")
                 if not self.args.dry_run:
-                    for h in hits: screen.window_action(h, what)
+                    for n, h in enumerate(hits):
+                        if n and what == "minimize": time.sleep(0.4)         # one after the other, so each can be seen going down
+                        if self.stopped(): break
+                        screen.window_action(h, what)
                     self.acted = True
                 self.say(f"{'Closed' if what == 'close' else 'Minimized'} {len(hits)} {many.group(2)} window{'s' if len(hits) != 1 else ''}.", "happy")
                 return
@@ -2339,7 +2348,7 @@ def main():
         heard, (cmd, woke) = unglue(heard), addressed(heard, args.ptt, known[0])
         if not woke and not args.ptt:
             rest, named = voice.strip_wake(heard, name=True)
-            if named and (voice.COMMANDISH.match(rest) or DICT_WISH.match(rest.strip().rstrip(".!?")) or known_whole("hey freefall " + rest)):
+            if named and (voice.COMMANDISH.match(rest) or DICT_WISH.match(rest.strip().rstrip(".!?")) or known_whole("hey freefall " + rest) or tidy.sure(rest)):
                 cmd, woke = rest, True               # "Bubbl, open Notepad": the recogniser often drops the "Hey"; the name plus a clear request is enough
         unsure = False
         if woke and not args.ptt:

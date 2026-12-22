@@ -57,6 +57,11 @@ class MacPlatform(Platform):
     def home_folder(self, kind):
         return os.path.join(os.path.expanduser("~"), {"videos": "Movies"}.get(kind, kind.title()))
 
+    # ------------------------------------------------------------------ the desktop's files (desktop.py)
+    def move_item(self, src, dst):
+        from platforms.mac import desktop
+        desktop.move(src, dst)
+
     # ------------------------------------------------------------------ keyboard and mouse
     def send_input(self, events):
         _in.send(events)
@@ -108,6 +113,12 @@ class MacPlatform(Platform):
 
     def is_dialog(self, hwnd):
         return _w.is_dialog(hwnd)
+
+    def window_app(self, hwnd):
+        return _w.app_name(hwnd)
+
+    def can_minimise(self, hwnd):
+        return _w.can_minimise(hwnd)
 
     def window_pid(self, hwnd):
         return _w.pid(hwnd)

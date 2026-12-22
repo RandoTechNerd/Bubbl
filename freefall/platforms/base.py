@@ -45,6 +45,14 @@ class Platform:
         """Where one of the person's own folders really is. kind: documents, desktop, downloads, music, pictures, videos."""
         return os.path.join(os.path.expanduser("~"), kind.title())
 
+    # ------------------------------------------------------------------ the desktop's files (tidy.py)
+    def move_item(self, src, dst):
+        """Move a file or folder to another name on the same disk. Never over something: FileExistsError when dst is there.
+        Never by copying: OSError when dst is on another disk. The contents are not read, so size does not matter."""
+        if os.path.lexists(dst):
+            raise FileExistsError(17, "there is already something by that name", dst)
+        os.rename(src, dst)
+
     # ------------------------------------------------------------------ start-up
     def set_dpi_aware(self):
         """Work in raw pixels, so rectangles read from windows and the pointer agree."""
@@ -121,6 +129,16 @@ class Platform:
     def is_dialog(self, hwnd):
         """Is it a dialog box (a prompt, a "save changes?" box) rather than an ordinary window?"""
         return False
+
+    def window_app(self, hwnd):
+        """The name of the app the window belongs to, where titles leave it out (a Mac: a Finder window is titled with its
+        folder, System Settings with its page). "" where the title carries it, as on Windows."""
+        return ""
+
+    def can_minimise(self, hwnd):
+        """Is it a window a person could minimise now? Not the desktop, a full-screen Mac window, or a window that is
+        listed but not really showing."""
+        return True
 
     def window_pid(self, hwnd):
         """The process that owns the window."""

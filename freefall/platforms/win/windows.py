@@ -68,6 +68,21 @@ def minimised(hwnd):
     return bool(_user32.IsIconic(wintypes.HWND(hwnd)))
 
 
+def can_minimise(hwnd):
+    """A real window with a minimise button, showing on this desktop. Store apps leave "cloaked" windows about: listed as
+    visible, seen by nobody."""
+    _user32.GetWindowLongW.restype = ctypes.c_long
+    style = _user32.GetWindowLongW(wintypes.HWND(hwnd), -16)              # GWL_STYLE
+    if not style & 0x00020000:                                            # WS_MINIMIZEBOX
+        return False
+    cloaked = wintypes.DWORD(0)
+    try:
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))   # DWMWA_CLOAKED
+    except Exception:
+        pass
+    return not cloaked.value
+
+
 def maximised(hwnd):
     return bool(_user32.IsZoomed(wintypes.HWND(hwnd)))
 

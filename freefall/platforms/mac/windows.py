@@ -214,6 +214,12 @@ def minimised(hwnd):
     return _is_minimised_ax(hwnd)
 
 
+def can_minimise(hwnd):
+    """In full screen a window has no minimise button; and one Accessibility does not know cannot be told to."""
+    el = ax_window(hwnd)
+    return el is not None and not _attr(el, "AXFullScreen")
+
+
 def is_dialog(hwnd):
     el = ax_window(hwnd)
     return _attr(el, "AXSubrole") in ("AXDialog", "AXSystemDialog", "AXFloatingWindow") or _attr(el, "AXRole") == "AXSheet"

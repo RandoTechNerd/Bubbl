@@ -1,0 +1,24 @@
+# The desktop (tidy.py), 2026-12-22. Practice mode: nothing moves. What is not for it goes where it went before.
+clean up my desktop and put everything into a folder => desktop: in
+Hey, can you clean up my desktop please => desktop: in
+put everything on my desktop into a new folder called Old stuff => desktop: in && Old stuff && !type
+move all the files on my desktop into the desktop cleanup folder => desktop: in
+bring everything out of the desktop cleanup folder => desktop: out
+bring everything out of the desktop cleanup folder, then put it all back in => desktop: out, backin
+start recording, minimize all the windows, bring everything out of the desktop cleanup, and then put it back in => desktop: rec, min, out, backin
+Well, maybe you can like start recording, minimize all the windows, bring everything out of the desktop cleanup, and then like put it back in. => desktop: rec, min, out, backin
+Minimize all the windows. Then bring everything out of the desktop cleanup folder. Then put it back in. => desktop: min, out, backin
+put my desktop back the way it was => desktop: out
+minimize all my windows one at a time => desktop: min
+clean up my desktop, record it, and make it slow enough so people can see it => desktop: in, recwhole
+# not these
+[Untitled - Notepad] minimize everything => win+d && !desktop:
+[Untitled - Notepad] show the desktop => win+d && !desktop:
+[Untitled - Notepad] minimize this window => minimi && !desktop:
+record my screen => screen recording && !desktop:
+stop recording => !desktop:
+clean up my desktop and delete the old files => !desktop:
+create a new folder on the desktop called 'Taxes' => !desktop:
+put it back => !desktop:
+do that again => !desktop:
+can you clean up my desktop => desktop: in

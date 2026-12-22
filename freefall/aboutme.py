@@ -150,6 +150,7 @@ PARTS = [
     ("timers and alarms", r"(?:set )?(?:timers?|alarms?|reminders?)", _module("timers"), "set a timer for 10 minutes"),
     ("sticky notes", r"(?:make )?(?:sticky ?notes?|post-? ?its?|notes)", _module("marks"), "make a sticky note that says call Dana"),
     ("a clipboard of its own", r"(?:keep )?clips|clipboard(?: history)?", _module("clips"), "show my clips"),
+    ("tidying the desktop", r"(?:(?:clean|tidy)(?:ing)?(?: up)?|declutter(?:ing)?|organi[sz](?:e|ing)) (?:my |the |your )?desk ?tops?", _module("tidy"), "clean up my desktop and put everything into a folder"),
     ("browser tabs", r"(?:browser |chrome )?tabs", _module("tabs"), "which tabs do I have"),
 ]
 PARTS = [(name, rx and re.compile(rf"^(?:{rx})$", re.I), check, say) for name, rx, check, say in PARTS]

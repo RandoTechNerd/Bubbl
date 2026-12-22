@@ -60,6 +60,7 @@ getting the source, Python 3.12 and an AI to use.
 | `brepedit.py` | What can be said about a model on screen: sizes, a hole, a base, turning, undo (no AI), and which requests go to the AI. No windows in here |
 | `brepshelf.py` | The models kept: one folder each in Bubbl's data folder, `brep/models/<id>/` (record, code, shape, every step before) |
 | `brepshine.py` | The Shine materials by name, the words that change one, and the mesh the bubble draws. The lens side is `mag/turntable.py` (turning, the grab pad, the Shine panel) and `mag/shine.py` (the drawing, numpy only) |
+| `tidy.py` | The desktop by voice, no AI: minimize every window one by one, everything into a folder ("Desktop cleanup"), back out, again, recorded. `plan()` is the grammar (a whole sentence, or nothing), `handle()` runs it. `tidy.json` is written before and after every move, so the way back is exact. Never a delete, a copy or an overwrite: `P.move_item`. Checks in tests/tidy_check.py (a throwaway desktop) |
 | `selfedit.py` | This harness. The agent may not edit it |
 | `tests/` | The checks. The agent may not edit them |
 
@@ -135,3 +136,7 @@ Newest last. One line each: what happened, and what to do about it.
 - voice.set_name(name, heard) rebuilds WAKE and NAME at run time. A name of their own wakes with Hey, Hi, OK or Yo; Hey Bubbl always works too. The spellings the recogniser produced during the practice are kept in settings (name_heard) and wake it as well.
 - The setup chat is one conversation: room, name, two sentences that start with Hey and the name (voice level, pause length, and how the name is heard), then ONE apps question that also yields their browser and email. tests run it with stand-ins (unit_name).
 - 2026-12-18 cleanup: code in `steer/` and the helper modules reads freefall's globals as `ff.NAME` at call time, never `from freefall import NAME`: the tests swap `freefall.load_settings`, `save_settings`, `unprotect` and `window_words`, and a copied name would miss the swap (and could write the real settings). `mag/` modules never import magnifier.
+- 2026-12-22: "clean up my desktop and put everything into a folder" was taken as typing, then "I couldn't work that one out": there was no move, only new folder, rename, delete and zip. A request with several steps said in one breath needs a grammar for the whole sentence (`tidy.plan`), asked before any rule that would take a part of it.
+- `os.rename` replaces an existing file without a word on a Mac and Linux (Windows refuses). Move files with `P.move_item`, never `os.rename` or `shutil.move`.
+- `list_windows` names each title once, so five Finder windows on one folder are one there. To act on every window use `P.top_windows()` (or `screen.twins`), and go by the handle, not the title. On a Mac the title is often not the app: `P.window_app`.
+- Win+D pressed on a Mac is Cmd+D (duplicate in Finder, bookmark in a browser), not "show the desktop": there `tidy.py` minimizes the windows itself.
