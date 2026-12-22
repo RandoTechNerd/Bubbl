@@ -65,7 +65,7 @@ stop the stopwatch => Stopped at
 # About Bubbl, and small talk
 is it free => Bubbl is free
 is it a virus => For any other file, have Windows Security scan it first
-does it work on mac => Windows 10 and 11
+does it work on mac => faq-platform && Windows
 what's the wake word => Say Hey
 do you record me => then it's deleted
 who made you => RandoTechNerd
