@@ -26,6 +26,7 @@ import outputs
 import aimodels
 import common
 import pages
+import webcam
 import freefall as ff
 from platforms import P
 
@@ -344,6 +345,8 @@ class ModelMixin:
             return "shown: the diagram is on screen" if ok and ok.get("ok") else "failed: the diagram could not be drawn"
         if do == "build":
             return pages.model_call(self, action)
+        if do == "webcam":
+            return webcam.model_call(self, action)
         if do == "own":
             phrase = str(action.get("phrase", "")).strip().lower()
             if phrase not in brain.OWN or getattr(self, "_own", False):

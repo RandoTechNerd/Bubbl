@@ -1,11 +1,13 @@
-"""Webcam fun: name tags, hats and made pictures that follow a face, live, in a window of their own.
+"""Webcam fun: anything at all on people, live, in a window of its own: earmuffs, a beard, armor, blue hair, name tags, hats, made pictures.
 
 "Put a wizard hat on me", "give me a goofy hat", "next hat", "tag me as Dana", "tag us as Dana and Sam", "put a crown on the
 person on the left", "make a picture of a taco and put it on my head", "put that picture on my webcam", "take it off",
-"close the webcam".
+"close the webcam". And anything else: "try putting earmuffs on me", "give me funny eyebrows", "make my red shirt green", "give me a robot hand",
+"give me a thought bubble that says I need coffee", "tag the person who has the ball", "turn me into a pirate", "make the beard purple".
 
 This file is the part inside Bubbl: it works out what was asked, starts the window (mag/webcam_view.py, a program of its own) and
-passes requests on over a connection inside this computer. No AI is needed, except Gemini when a new picture is asked for.
+passes requests on over a connection inside this computer. The hats, tags, colors, bubbles and a few things drawn already need no AI. Anything
+else is drawn by the AI this Bubbl is set up with, whichever it is (webcam_looks.py tells it how); a picture is made by Gemini.
 Every wait here has a limit, so a camera that won't open never holds Bubbl up.
 
 It never works out who someone is: a tag says what it was told to. Frames stay in that window: not recorded, saved or sent.
@@ -22,6 +24,7 @@ import tempfile
 import threading
 import time
 
+import webcam_looks as looks
 import webcam_words
 
 save = lambda changes: None          # freefall sets this to its save_settings when it imports this module
@@ -67,7 +70,7 @@ OFF = re.compile(_L + r"(?:(?:take|get|pull) (?P<thing>" + _WORN + "|" + _THAT +
                  + "|" + _L + r"(?P<all>(?:clear|reset) (?:my |the )?web ?cam)$", re.I)
 SIZE = re.compile(_L + r"make (?:the |my |that )?(?P<what>hat|crown|picture|image|photo|sticker|duck) (?:a (?:bit|little) )?(?P<how>bigger|larger|smaller|tinier)$|" + _L + r"(?P<how2>bigger|smaller) (?P<what2>hat|picture)$", re.I)
 _NOT_NAMES = re.compile(r"^(?:all |the |everything|every|what)?\s*(?:things?|objects?|stuff|items?|buttons?|parts?|screen|page|axis|axes|this|that|it|column|row|chart|diagram|cell|box|file|folder|e?mails?|photos?|everything)\b", re.I)
-_AI_HINT = "For any other, say: make a picture of a flamingo hat and put it on my head."
+_AI_HINT = "For any other, say it: give me a flamingo hat."
 
 
 def _whom(words, named=True):
@@ -165,16 +168,38 @@ def _one(p, up):
     return None
 
 
-def parse(plain, up=False):
+def _any(p, up, worn=(), fresh=False):
+    """One request of either sort: the ones above, or anything else that can be worn (webcam_words.asked)."""
+    q = webcam_words.lead(p); got = _one(p, up) or (_one(q, up) if q != p else None)
+    if got and got["op"] == "tag" and re.search(webcam_words.HOLDER, p, re.I): got = None
+    if got and got["op"] == "hat" and got["kind"] in (None, ""):                    # a hat that isn't here, or a red one: drawn
+        m = GIVE_HAT.match(p) or GIVE_HAT.match(q) or SWAP_HAT.match(p) or SWAP_HAT.match(q); g = m.groupdict() if m else {}
+        said = " ".join((g.get(k) or g.get(k + "2") or g.get(k + "3") or "").strip() for k in ("kind", "noun")).strip()
+        if got["kind"] is None or any(looks.color(w) for w in said.split()): return {"op": "look", "who": got["who"], "want": f"a {said}", "short": said, **({"else": got} if got["kind"] == "" else {})}
+    if got: return got if got["op"] != "off" or got["what"] not in ("last",) or not worn else got
+    got = webcam_words.asked(q, up, worn, fresh)
+    if got and got["op"] == "look":
+        got["who"] = got["who"] if got["who"].startswith("has:") else _whom(got["who"]); hat = re.fullmatch(r"(?:an? |the |some )?(?P<kind>(?:[\w'-]+ ){0,3})(?P<noun>hats?|crowns?|tiara|rubber duck)", got.get("want", ""), re.I)
+        if hat and _kind(hat.group("kind"), hat.group("noun")) is not None: return {"op": "hat", "kind": _kind(hat.group("kind"), hat.group("noun")), "who": got["who"]}
+    return got
+
+
+_DOING = re.compile(r"(?:turn|connect|open|close|go|click|press|type|send|show|play|stop|start|write|read|save|copy|paste|move|switch|scroll|search|find|make|tell|ask|call|set up|join|share|run|delete|remove|take|tag|label|give|print|do|use|create|check)\b", re.I)
+
+
+def _easy(o): return o["op"] != "look" or "look" in o or bool(looks.ready(o.get("short") or o["want"]))
+
+
+def parse(plain, up=False, worn=(), fresh=False):
     """The requests in a phrase, or [] when it isn't about the webcam: "give me a crown and tag me as Dana" is two."""
     p = plain.strip(" .?!,")
-    if len(p) > 200: return []
-    whole = _one(p, up)
-    if whole and whole["op"] in ("make", "list", "show", "close"): return [whole]
+    if len(p) > 400: return []
+    whole = _any(p, up, worn, fresh)
+    if whole and (whole["op"] in ("make", "list", "show", "close") or whole["op"] == "look" and "look" in whole): return [whole]
     bits = [b for b in re.split(r"\s*(?:,\s*(?:and\s+)?(?:then\s+)?|\band then\b|\bthen\b|\band\b)\s*", p, flags=re.I) if b]
     if len(bits) > 1:
-        got = [_one(b, up) or _one("put " + b, up) for b in bits]
-        if all(got): return got
+        got = [next((g for g in (_any(t, up, worn, fresh) for t in ((b,) if _DOING.match(b) or whole and whole["op"] == "tag" else (b, b + " on me") if re.match(_PUT + r"\b", b, re.I) else (b, "put " + b, "give me " + b, "make " + b))) if g), None) for b in bits]
+        if all(got) and (not whole or whole["op"] != "look" or all(_easy(g) for g in got)): return got
     return [whole] if whole else []
 
 
@@ -264,6 +289,7 @@ class Window:
             self.came.wait_for(lambda: n in self.answers or self.sock is not s, timeout=limit)
             a = self.answers.pop(n, None)
         if a is None: return False, "The webcam window isn't answering." if self.up() else "The webcam window closed."
+        if isinstance(a.get("wearing"), list): self.state = dict(self.state, wearing=a["wearing"])
         return bool(a.get("ok")), a.get("say", "")
 
     def settle(self, limit=12.0):
@@ -290,14 +316,27 @@ class Window:
 
 
 WINDOW = Window(); _BUSY = threading.Lock()
+ON = {}                     # the looks put on since the window opened, by name, newest last: what "make it purple" starts from
+DRAWN = {}                  # what the AI has drawn since Bubbl started, by the words that asked for it: asked for again, it is there at once
+ASKED = [0.0]               # when the webcam was last talked about
 
 
 def _open():
     return WINDOW.up() or _BUSY.locked()          # (locked: it is just opening)
 
 
+def _worn():
+    """The names of what is on, the newest last."""
+    on = list(WINDOW.state.get("wearing") or []) if WINDOW.up() else []
+    return [n for n in on if n not in ON] + [n for n in ON if n in on]
+
+
+def _parse(plain):
+    up = _open(); return parse(plain, up, _worn() if up else (), up and time.monotonic() - ASKED[0] < 60)
+
+
 def wanted(plain):
-    return bool(parse(plain, _open()))
+    return bool(_parse(plain))
 
 
 def _settings():
@@ -309,8 +348,8 @@ def _settings():
 
 
 def _say_op(o):
-    return {"hat": lambda: f"hat: {o.get('kind') or ('not one of mine' if o.get('kind') is None else 'any')} on {o['who']}", "tag": lambda: f"tag: {', '.join(o['names']) or 'asks the name'} on {o['who']}",
-            "picture": lambda: f"picture: {o['place']}", "make": lambda: f"make a picture of {o['what'][:40]}, {o['place']}", "off": lambda: f"take off: {o['what']}", "size": lambda: f"{o['what']} {'bigger' if o['up'] else 'smaller'}"}.get(o["op"], lambda: o["op"])()
+    return {"hat": lambda: f"hat: {o.get('kind') or ('not one of mine' if o.get('kind') is None else 'any')} on {o['who']}", "tag": lambda: f"tag: {', '.join(o['names']) or ('has the ' + o.get('holding', 'thing') if o['who'].startswith('has:') else 'asks the name')} on {o['who']}",
+            "picture": lambda: f"picture: {o['place']}", "make": lambda: f"make a picture of {o['what'][:40]}, {o['place']}", "look": lambda: f"wear: {o['look']['name'] if 'look' in o else o['want'][:60]} on {o['who']}", "off": lambda: f"take off: {o['what']}", "size": lambda: f"{o['what']} {'bigger' if o['up'] else 'smaller'}"}.get(o["op"], lambda: o["op"])()
 
 
 def hat_list():
@@ -319,46 +358,71 @@ def hat_list():
 
 def cmd(st, plain, command):
     """True when this was a webcam request (handled here). Anything slow happens on a thread of its own."""
-    ops = parse(plain, _open())
+    ops = _parse(plain)
     if not ops: return False
+    _go(st, ops, command); return True
+
+
+def _go(st, ops, command):
+    """Carry the requests out. Returns '' when something was started, else what the person was told instead."""
+    def no(words, mood="heard"): st.say(words, mood); return words
     print(f"\n> {command}   (webcam: {'; '.join(_say_op(o) for o in ops)})")
-    if st.args.dry_run: return True
+    if st.args.dry_run: return "(practice mode)"
     if ops[0]["op"] == "list":
-        st.say(f"I have {hat_list()}. " + _AI_HINT, "happy"); return True
+        return no(f"I have {hat_list()}. " + _AI_HINT, "happy")
     if ops[0]["op"] == "close":
         def shut():
             got = _BUSY.acquire(timeout=45.0)
             try: WINDOW.stop()
             finally: got and _BUSY.release()
             st.say("The webcam is closed.", "happy")                  # said once it is so
-        threading.Thread(target=shut, daemon=True, name="webcam request").start(); return True
-    unknown = [o for o in ops if o["op"] == "hat" and o["kind"] is None]
-    if unknown:
-        st.say(f"I don't have that hat. I have {hat_list()}. " + _AI_HINT, "heard"); return True
-    if any(o["op"] == "tag" and not o["names"] for o in ops):
-        st.say("What should the tag say? Say: tag me as, and the name.", "heard"); return True
+        threading.Thread(target=shut, daemon=True, name="webcam request").start(); return ""
+    lost = next((o for o in ops if o.get("who") == "has:"), None)
+    if lost:
+        return no(f"I can't make out a {lost.get('holding', 'thing')} on camera. I can tell who has a ball, a cup, a bottle, a phone, a book, a banana, an apple, a teddy bear or an umbrella.")
+    for i, o in enumerate(ops):
+        if o["op"] == "look" and "look" not in o: ops[i] = _known(o)
+    if any(o["op"] == "look" and "look" not in o for o in ops) and artist(st) is None:
+        left = [o for o in ops if o["op"] != "look" or "look" in o]; near = [(o, looks.ready(o.get("short") or o["want"], loose=True) or o.get("spare")) for o in ops if o["op"] == "look" and "look" not in o]
+        stand = [dict(o, look=l, near=True) for o, l in near if l] + [dict(o["else"], near=True) for o, l in near if not l and o.get("else")]
+        if not left and not stand:
+            return no(f"Drawing something new needs an AI. Connect any one in Settings. Without one I have {', '.join(looks.READY)}, thought bubbles, hair and shirt colors, and hats.")
+        ops = left + stand
+    if any(o["op"] == "tag" and not o["names"] and not o["who"].startswith("has:") for o in ops):
+        return no("What should the tag say? Say: tag me as, and the name.")
     if any(o["op"] == "picture" for o in ops):
         import images
         path = images.latest()
         if not path:
-            st.say("There's no picture yet. Say: make a picture of a taco and put it on my head.", "heard"); return True
+            return no("There's no picture yet. Say: make a picture of a taco and put it on my head.")
         for o in ops:
             if o["op"] == "picture": o["path"] = path
     if any(o["op"] == "make" for o in ops):
         import images
         if not images.ready():
-            st.say("Making a new picture needs a Google Gemini key. Paste it in Settings, under AI services, Images key. The hats work without one.", "heard"); return True
+            return no("Making a new picture needs a Google Gemini key. Paste it in Settings, under AI services, Images key. The hats work without one.")
     if not WINDOW.up():
         eyes = getattr(st, "eyes", None)
         if eyes is not None and getattr(eyes, "running", False):
-            st.say("Your eyes are using the camera. Say turn off eye scrolling, then ask me again.", "heard"); return True
+            return no("Your eyes are using the camera. Say turn off eye scrolling, then ask me again.")
         if not _settings().get("eye_ok"):
             if not st.confirm("your webcam, live in a window here: the pictures stay in that window, never saved or sent"):
-                st.say("Okay, the camera stays off.", "heard"); return True
+                return no("Okay, the camera stays off.")
             save({"eye_ok": True})
+    ASKED[0] = time.monotonic()
     threading.Thread(target=_carry_out, args=(st, ops), daemon=True, name="webcam request").start()
     st.acted = True
-    return True
+    return ""
+
+
+def _known(o):
+    """A look that needs no AI, if there is one for these words: drawn here already, drawn earlier, or what is on in another color."""
+    if o.get("change"):
+        was = ON.get(o["change"]); tint = looks.tinted(was, re.sub(r"^(?:to |look |a )+", "", o.get("tint") or "")) if was else None
+        return dict(o, look=tint, replace=o["change"]) if tint else o
+    got = looks.ready(o.get("short") or o["want"]) or DRAWN.get(o["want"].lower())
+    if got and o.get("where") == "behind": got = None
+    return dict(o, look=got) if got else o
 
 
 def _carry_out(st, ops):
@@ -367,14 +431,14 @@ def _carry_out(st, ops):
     try:
         fresh = not WINDOW.up()
         if fresh:
-            st.say("Opening your webcam.", "working")
+            ON.clear(); st.say("Opening your webcam.", "working")
             why = WINDOW.start()
             if why:
                 st.say(f"I couldn't open the webcam: {why}.", "sad"); return
         said = []; ok = True
         for o in ops:
-            if o["op"] == "make": continue
-            good, words = WINDOW.ask(o); ok = ok and good
+            if o["op"] == "make" or o["op"] == "look" and "look" not in o: continue
+            good, words = _put_on(o) if o["op"] == "look" else WINDOW.ask(o); ok = ok and good
             if words: said.append(words)
         problem = WINDOW.settle() if fresh else ""
     except Exception as e:
@@ -384,10 +448,12 @@ def _carry_out(st, ops):
     if problem:
         st.say(problem, "sad"); return
     if fresh and ok:                                             # the first words were said before the camera was on: say what is so now
-        said = ["Here you are. Say next hat, or take it off."] if any(o["op"] == "hat" for o in ops) else ["Here's your webcam. Say give me a goofy hat, or tag me as, and a name."] if ops[0]["op"] == "show" else ["Here you are."]
-    make = next((o for o in ops if o["op"] == "make"), None)
+        said = ["Here you are. Say next hat, or take it off."] if any(o["op"] == "hat" for o in ops) else ["Here's your webcam. Ask for anything: earmuffs, a beard, blue hair, a name tag."] if ops[0]["op"] == "show" else ["Here you are."]
+    if any(o.get("near") for o in ops) and ok: said.append("That's the nearest I have without an AI to draw it.")
+    make = next((o for o in ops if o["op"] == "make"), None); draw = [o for o in ops if o["op"] == "look" and "look" not in o]
     if make: _make(st, make)
-    elif said: st.say(" ".join(said), "happy" if ok else "sad")
+    elif said and not draw: st.say(" ".join(said), "happy" if ok else "sad")
+    for o in draw: threading.Thread(target=_draw, args=(st, o), daemon=True, name="webcam request").start()
 
 
 def _make(st, o, limit=170.0):
@@ -406,3 +472,81 @@ def _make(st, o, limit=170.0):
         st.say(f"I couldn't make that picture: {words}.", "sad"); return
     ok, said = WINDOW.ask({"op": "picture", "path": path, "place": o["place"], "who": o["who"]}, 10.0)
     st.say(said or "Here it is.", "happy" if ok else "sad")
+
+
+def _put_on(o, limit=12.0):
+    look = o["look"]; ok, words = WINDOW.ask({k: v for k, v in o.items() if k in ("op", "who", "look", "replace")}, limit)
+    if ok:
+        ON.pop(o.get("replace"), None); ON.pop(look["name"], None); ON[look["name"]] = look
+    return ok, words
+
+
+def artist(st):
+    """A function(words) -> text from whichever AI this Bubbl is set up with (its own key, any service, a model on this computer, Claude Code), or None."""
+    import shutil
+    import brain
+    import freefall as ff
+    cfg = ff.load_settings()
+    if getattr(st.args, "no_llm", False) or not cfg.get("ai", True): return None
+    plugged = ff.other_brain(args=st.args); model = getattr(st.args, "model", None) or cfg.get("model") or brain.DEFAULT_MODEL
+    if plugged: return lambda q: brain.ask_openai(q, plugged[0], plugged[1], plugged[2], timeout=160)
+    if os.environ.get("ANTHROPIC_API_KEY") or (cfg.get("claude_key") and cfg.get("key_ok") is not False):
+        def ask(q):
+            if cfg.get("claude_key") and not os.environ.get("ANTHROPIC_API_KEY"): os.environ["ANTHROPIC_API_KEY"] = ff.unprotect(cfg["claude_key"])
+            brain.used = {"in": 0, "out": 0, "model": model}; told = dict(max_tokens=12000, output_config={"effort": brain.effort()}, messages=[{"role": "user", "content": q}])
+            if hasattr(brain, "ask_claude"): out = brain.words_of(brain.ask_claude(model, 160.0, **told))
+            else:
+                got = brain.claude(160.0, 0).messages.create(model=model, **told); u = getattr(got, "usage", None)
+                if u is not None: brain.used["in"] += int(getattr(u, "input_tokens", 0) or 0); brain.used["out"] += int(getattr(u, "output_tokens", 0) or 0)
+                out = next((b.text for b in got.content if b.type == "text"), "")
+            ff.add_usage(brain.used); return out
+        return ask
+    return (lambda q: brain.ask_cli(q, model)) if shutil.which("claude") else None
+
+
+def _drawing(ask, want, before=None):
+    """The AI's drawing, checked. One more try when the first can't be used. Returns (look, why not)."""
+    wrong = ""
+    for _ in range(2):
+        try: said = ask(looks.prompt(want, before, wrong))
+        except Exception as e: print(f"   (webcam: the AI: {type(e).__name__}: {str(e)[:160]})"); return None, "the AI didn't answer"
+        if not said: return None, "the AI didn't answer"
+        try: return looks.check(said), ""
+        except looks.Bad as e: wrong = str(e); print(f"   (webcam: the drawing can't be used: {wrong[:160]})")
+    return None, "the AI's drawing didn't come out right"
+
+
+def _draw(st, o, limit=170.0):
+    """Something new, drawn by the AI, then worn. The webcam keeps going meanwhile."""
+    ask = artist(st); short = re.sub(r"^(?:an?|some|the|my) ", "", o.get("short") or o["want"])[:40]; got = []
+    if ask is None: st.say("Drawing something new needs an AI. Connect any one in Settings.", "heard"); return
+    st.say("Changing it. The webcam carries on." if o.get("change") else f"Drawing {short}. The webcam carries on." if "(" not in short and ":" not in short else "Drawing it. The webcam carries on.", "working")
+    t = threading.Thread(target=lambda: got.append(_drawing(ask, o["want"], ON.get(o.get("change")))), daemon=True, name="webcam drawing"); t.start(); end = time.monotonic() + limit
+    while t.is_alive() and time.monotonic() < end and WINDOW.up(): t.join(0.5)
+    if not WINDOW.up(): return
+    look, why = got[0] if got else (None, "the AI took too long")
+    if look is None:
+        spare = o.get("spare") or looks.ready(o.get("short") or o["want"], loose=True)
+        if spare is None or o.get("change"): st.say(f"I couldn't draw that: {why}.", "sad"); return
+        look = spare; st.say(f"I couldn't get that drawn ({why}), so here is mine.", "heard")
+    elif not o.get("change"): DRAWN[o["want"].lower()] = look
+    ASKED[0] = time.monotonic(); ok, said = _put_on(dict(o, look=look, **({"replace": o["change"]} if o.get("change") else {})))
+    st.say(said or "Here it is.", "happy" if ok else "sad")
+
+
+def model_call(st, a):
+    """The webcam, asked for by Bubbl's AI in the middle of a request (the `webcam` tool). Returns words for the AI."""
+    do = str(a.get("action") or "wear").lower(); want = re.sub(r"\s+", " ", str(a.get("want") or "")).strip()[:300]; who = str(a.get("who") or "me").strip()[:60]; held = str(a.get("holding") or "").strip()[:40]
+    who = "has:" + looks.thing(held) if held else who.lower() if who.lower() in ("left", "right", "middle", "all") else _whom(who)
+    if who == "has:": return f"failed: the camera can't make out a {held}. It knows: " + ", ".join(looks.THINGS[1:])
+    if do == "close": ops = [{"op": "close"}]
+    elif do == "open": ops = [{"op": "show"}]
+    elif do == "tag": ops = [{"op": "tag", "who": who, "names": [want] if want else []}]
+    elif not want: return "failed: say in want what to wear or take off"
+    elif do == "take_off": ops = [{"op": "off", "what": "all" if want.lower() in ("all", "everything") else webcam_words.worn_like(want, _worn()) or want, "who": "me"}]
+    else:
+        ops = parse(want, True, _worn(), False)
+        if not ops or any(o["op"] not in ("look", "hat") for o in ops): ops = [{"op": "look", "who": who, "want": want, "short": re.sub(r" on (?:me|my \w+)$", "", want)}]
+        if who != "me": ops = [dict(o, who=who) for o in ops]
+    told = _go(st, ops, want or do)
+    return "done, and the person was told: " + told[:300] + " Finish with an empty say" if told else "started: Bubbl does it by itself and tells the person when it is there. Finish with an empty say"

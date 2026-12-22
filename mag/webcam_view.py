@@ -1,11 +1,12 @@
-"""The webcam window: a live picture of you with a name tag, a hat or a made picture that follows your face.
+"""The webcam window: a live picture of you with anything on you that was asked for: a hat, a beard, armor, blue hair, a name tag, a picture.
 
 It runs as a program of its own, started by freefall/webcam.py ("put a wizard hat on me"), so nothing here can hold Bubbl up. Four
 things run side by side, and none ever waits for another without a limit:
 
     the window      draws the newest picture, whatever the others are doing
     the camera      opens it, reads it, and opens it again if it stops
-    the face model  Google's MediaPipe Face Landmarker, on this computer: where each face is and how it is tilted
+    the finders     Google's MediaPipe models, on this computer: faces always, and bodies, hands, things or the outline of a person only while
+                    something worn calls for them (each is fetched once, the first time)
     the link        one line of JSON per request from Bubbl, one line back. If Bubbl goes away, the window closes.
 
 It finds faces and never knows whose they are: a name tag is what was asked for, and it stays with the face it was put on by
@@ -19,11 +20,13 @@ import json
 import math
 import os
 import random
+import re
 import socket
 import sys
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR"); os.environ.setdefault("GLOG_minloglevel", "2")
 
@@ -35,11 +38,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _d in (ROOT, os.path.join(ROOT, "freefall")):                  # from the source copy: Bubbl's other files are in these two
     if os.path.isdir(_d) and _d not in sys.path: sys.path.insert(0, _d)
 
-from mag import webcam_hats as hats
+import webcam_looks as looks
+from mag import webcam_hats as hats, webcam_wear as wear
 
 MAX_FACES = 6
 AWAY = 300.0          # a hat or a tag waits this long for a face that left
 SHOW_AFTER_LOST = 0.35  # and is still drawn this long when the face model misses a few frames
+DRAW_LIMIT = 8.0      # seconds a drawing may take to be made
 FOV = 63.0            # the camera MediaPipe's face matrices are worked out for (its default, top to bottom, in degrees)
 RIMS = [(125, 211, 252), (196, 181, 253), (249, 168, 212), (253, 186, 116), (134, 239, 172)]
 
@@ -47,10 +52,11 @@ RIMS = [(125, 211, 252), (196, 181, 253), (249, 168, 212), (253, 186, 116), (134
 # ------------------------------------------------------------------ where a face is
 class Pose:
     """A face in the picture's pixels: seat (where a hat's brim sits), up (which way the head points), width, middle, chin."""
-    __slots__ = ("seat", "up", "width", "middle", "chin")
+    __slots__ = ("seat", "up", "width", "middle", "chin", "pins")
 
-    def __init__(self, seat, up, width, middle, chin):
+    def __init__(self, seat, up, width, middle, chin, pins=None):
         self.seat, self.up, self.width, self.middle, self.chin = seat, up, width, middle, chin
+        self.pins = pins                         # the points that bend a drawing onto this face (webcam_wear.PINS), or None
 
     @property
     def tilt(self):
@@ -88,16 +94,25 @@ def pose_of(marks, matrix, w, h):
             k = math.dist(s[:2], t[:2]); size = 15.6 * f / s[2]
             if k > size * 0.08 and math.dist(s[:2], seat) < wide * 0.6 and 0.5 < size / wide < 2:     # agrees with the landmarks: use it
                 seat, up, wide = s[:2], ((t[0] - s[0]) / k, (t[1] - s[1]) / k), size
-    return Pose(seat, up, wide, middle, chin)
+    return Pose(seat, up, wide, middle, chin, _pins(marks, w, h))
+
+
+def _pins(marks, w, h):
+    import numpy as np
+    return np.array([(marks[i].x * w, marks[i].y * h) for i in wear.PINS], np.float32) if len(marks) > 454 else None
 
 
 class Smooth:
     """The 1-euro filter over a pose, in faces rather than pixels: steady when the head is still, quick when it moves."""
 
     def __init__(self):
-        self.x = self.dx = self.t = None
+        self.x = self.dx = self.t = None; self.pins = Steady()
 
     def __call__(self, t, pose):
+        pins = self.pins(t, pose.pins, pose.width) if pose.pins is not None else None; got = self._still(t, pose); got.pins = pins
+        return got
+
+    def _still(self, t, pose):
         x = pose.numbers(); scale = max(1.0, pose.width)
         if self.x is None or t - self.t > 0.5:
             self.x, self.dx, self.t = x, [0.0] * len(x), t
@@ -112,6 +127,37 @@ class Smooth:
         return Pose.of(self.x)
 
 
+class Steady:
+    """The same filter for many points at once (n x 2): the pins of a face, the joints of a body, a hand."""
+
+    def __init__(self, keen=1.0): self.x = self.dx = self.t = None; self.keen = keen
+
+    def __call__(self, t, x, scale):
+        import numpy as np
+        x = np.asarray(x, float); scale = max(1.0, scale)
+        if self.x is None or t - self.t > 0.5 or self.x.shape != x.shape:
+            self.x, self.dx, self.t = x.copy(), np.zeros_like(x), t; return x
+        dt = max(1e-3, t - self.t); self.t = t; a = lambda cut: 1 / (1 + 1 / (2 * math.pi * cut * dt))
+        self.dx += a(1.0) * ((x - self.x) / dt / scale - self.dx)
+        self.x = self.x + a(self.keen * (1.8 + 7.0 * np.abs(self.dx))) * (x - self.x); return self.x
+
+
+class Calm:
+    """Steady for several bodies or hands, each followed by one of its points."""
+
+    def __init__(self, point): self.point, self.on = point, []
+
+    def __call__(self, t, many, scale):
+        import numpy as np
+        self.on = [o for o in self.on if t - o[1] < 0.5]; out = []; free = list(self.on)
+        for x in many:
+            size = scale(x); o = min(free, key=lambda o: math.dist(o[2], x[self.point, :2]), default=None)
+            if o is None or math.dist(o[2], x[self.point, :2]) > 1.2 * size: o = [Steady(1.2), t, None]; self.on.append(o)
+            else: free.remove(o)
+            o[1], o[2] = t, tuple(x[self.point, :2]); y = o[0](t, x[:, :2], size); out.append(np.c_[y, x[:, 2:]] if x.shape[1] > 2 else y)
+        return out
+
+
 # ------------------------------------------------------------------ who wears what
 class Face:
     def __init__(self, n):
@@ -124,9 +170,14 @@ class Scene:
     def __init__(self):
         self.faces = []; self.waiting = []; self.corner = None; self.order = []; self._n = 0
         self.everyone = {}                       # what a face that turns up later gets too ("give everyone a crown")
+        self.held = []                           # what goes to whoever has a thing ("tag the person who has the ball"): {"thing", "wears", "on", "next", "since", "seen"}
+        self.seen = wear.Seen(); self.outline = None; self._bodies, self._hands = Calm(0), Calm(0)
 
     # ---- the faces
-    def feed(self, now, poses):
+    def feed(self, now, poses, outline=None):
+        seen = poses if isinstance(poses, wear.Seen) else wear.Seen(poses); poses = seen.faces; self.outline = outline
+        seen.bodies = self._bodies(now, seen.bodies, lambda b: max(30.0, math.dist(b[11, :2], b[12, :2])))
+        hands = self._hands(now, [p for p, _ in seen.hands], lambda p: max(15.0, math.dist(p[0], p[9]))); seen.hands = [(p, side) for p, (_, side) in zip(hands, seen.hands)]; self.seen = seen
         poses = sorted(poses, key=lambda p: -p.width)[:MAX_FACES]
         self.faces = [f for f in self.faces if now - f.seen < (AWAY if f.wears else 2.0)]
         free = list(range(len(poses))); got = []
@@ -145,10 +196,53 @@ class Scene:
             self._n += 1; f = Face(self._n); f.wears.update({k: dict(v) for k, v in self.everyone.items()}); self.faces.append(f); got.append((f, poses[pi]))
         for f, p in got:
             f.pose = f.smooth(now, p); f.seen = now
+        self._pass_on(now)
         if self.waiting and got:
             todo, self.waiting = self.waiting, []
             for op in todo:
                 self.do(op, now)                 # (a request is looked over before it waits, so nothing odd is found out here)
+
+    def _pass_on(self, now):
+        """Whoever has the ball now gets what goes with it. A moment's doubt changes nothing."""
+        fs = self.here(now)
+        for h in self.held:
+            there = any(n == h["thing"] for n, _, _ in self.seen.things); i = wear.holder(h["thing"], self.seen, [f.pose for f in fs]) if there else None
+            if there: h["seen"] = now
+            f = fs[i] if i is not None else None
+            if f is h["on"] or f is not h["next"]: h["next"], h["since"] = f, now
+            elif now - h["since"] > (0.25 if f is not None else 1.2): h["on"] = f
+
+    def worn(self, f):
+        """Everything this face wears, what came with a ball included."""
+        out = f.wears
+        for h in self.held:
+            if h["on"] is f: out = {**out, **h["wears"]}
+        return out
+
+    def _all(self):
+        return [f.wears for f in self.faces] + [h["wears"] for h in self.held] + [self.everyone]
+
+    def needs(self):
+        """Which finders what is worn calls for."""
+        out = {"things", "body"} if self.held else set()
+        for w in self._all():
+            for k, v in w.items():
+                if k.startswith("look:"): out |= v["worn"].needs
+        for o in self.waiting:
+            if o.get("worn"): out |= o["worn"].needs
+        return out
+
+    def wanted_things(self):
+        return {h["thing"] for h in self.held} | {p.places[0][6:] for w in self._all() for k, v in w.items() if k.startswith("look:") for p in v["worn"].pieces if p.places[0].startswith("thing:")}
+
+    def colors(self, now):
+        """The color changes to make in the picture: [(jobs, where that head is, what is kept from frame to frame)]."""
+        return [(v["worn"].colors, f.pose.middle, v.setdefault("kept", {})) for f in self.here(now) for k, v in self.worn(f).items() if k.startswith("look:") and v["worn"].colors]
+
+    def names(self):
+        """What is on, in words, for Bubbl: it makes "take the beard off" clear."""
+        out = [k[5:] if k.startswith("look:") else {"hat": hats.NAMES.get(v.get("kind"), "a hat").split(" ", 1)[-1], "tag": "name tag"}.get(k, k) for w in self._all()[:-1] for k, v in w.items()]
+        return sorted(set(out + (["picture"] if self.corner else [])))
 
     def here(self, now):
         """The faces in view, left to right."""
@@ -178,8 +272,10 @@ class Scene:
         if kind == "picture" and op.get("place") == "corner":
             self.corner = {"image": op["image"], "size": 1.0}; self._worn("picture")
             return "It's in the corner of your webcam."
-        if kind not in ("hat", "tag", "picture"):
+        if kind not in ("hat", "tag", "picture", "look") or kind == "look" and op.get("worn") is None:
             return ""
+        if str(who).startswith("has:"):
+            return self.hold(who[4:], kind, op, now)
         if kind == "hat" and op.get("kind") and op["kind"] not in hats.NAMES:
             return "I don't have that hat."
         fs = self.pick(who, now)
@@ -188,7 +284,7 @@ class Scene:
                 return f"I don't know which one is {who}. Say: tag me as {who}, first."
             if who not in ("me", "all", "left", "right", "middle"):
                 return f"I can't see {who} right now."
-            self.waiting = [o for o in self.waiting if (o["op"], o.get("who")) != (kind, op.get("who"))] + [op]
+            same = lambda o: (o["op"], o.get("who"), getattr(o.get("worn"), "name", "")); self.waiting = ([o for o in self.waiting if same(o) != same(op)] + [op])[-12:]
             return "I can't see a face yet. It goes on as soon as I do."
         if kind == "hat":
             style = op.get("kind") or ""
@@ -211,20 +307,59 @@ class Scene:
             if left:
                 return f"I put on {_list(names[:len(fs)])}, left to right. I only see {len(fs)} {'face' if len(fs) == 1 else 'faces'}, so {_list(left)} {'has' if len(left) == 1 else 'have'} no tag yet."
             return f"Tagged {_list(names)}" + (", left to right." if len(names) > 1 else ".")
+        if kind == "look":
+            worn = op["worn"]; key = "look:" + worn.name
+            was = "look:" + str(op.get("replace") or ""); had = [w for w in self._all() if was in w]
+            if had:                                              # the same thing changed ("make it purple"): on whoever wears it
+                for w in had: w.pop(was); w[key] = {"worn": worn}
+                self.order = [k for k in self.order if k != was]; self._worn(key); return op.get("words") or f"There you go: {worn.name}."
+            for f in fs:
+                old = [k for k in f.wears if k.startswith("look:") and k != key]
+                for k in old[:max(0, len(old) - 7)]: f.wears.pop(k)
+                f.wears[key] = {"worn": worn}
+            if who == "all": self.everyone[key] = {"worn": worn}
+            self._worn(key)
+            return op.get("words") or f"There you go: {worn.name}."
         for f in fs:
             f.wears["picture"] = {"image": op["image"], "place": op.get("place") or "beside", "size": 1.0}
         if who == "all": self.everyone["picture"] = dict(fs[0].wears["picture"])
         self._worn("picture")
         return {"head": "It's on your head.", "face": "It's on your face."}.get(op.get("place"), "It's on your webcam, next to you.")
 
+    def hold(self, thing, kind, op, now):
+        """Something for whoever has the ball, the cup, the phone."""
+        short = thing.split()[-1]
+        if kind == "tag": item = {"text": ((op.get("names") or [""])[0].strip() or f"Has the {short}")[:40]}
+        elif kind == "hat": item = {"kind": op.get("kind") or random.choice(hats.GOOFY), "size": 1.0}
+        elif kind == "look": item = {"worn": op["worn"]}
+        else: item = {"image": op["image"], "place": op.get("place") or "beside", "size": 1.0}
+        key = "look:" + op["worn"].name if kind == "look" else kind; h = next((h for h in self.held if h["thing"] == thing), None)
+        if h is None: h = {"thing": thing, "wears": {}, "on": None, "next": None, "since": now, "seen": None, "asked": now}; self.held = self.held[-3:] + [h]
+        h["wears"][key] = item; self._worn(key)
+        return f"Okay. It goes to whoever has the {short}, and moves when the {short} does."
+
     def _worn(self, kind):
         self.order = [k for k in self.order if k != kind] + [kind]
 
+    def _match(self, what, on):
+        """Which of the things that are on are meant by a word: "beard" is "look:purple beard"."""
+        if what == "all": return set(on)
+        if what in ("tag", "picture"): return {what} & on
+        if "look:" + str(what) in on: return {"look:" + what}
+        stem = lambda t: {re.sub(r"(?:es|s)$", "", w) for w in re.findall(r"[a-z]+", t.lower())} - {"the", "my", "a", "of", "color", "colour", "funny", "goofy", "silly"}
+        want = stem(what); got = {"hat"} & on if want & set("hat crown beanie cap duck".split()) else set()
+        for k in on:
+            if not k.startswith("look:"): continue
+            colors = {"hair" if c["recolor"] == "hair" else "clothes" for w in self._all() for kk, v in w.items() if kk == k for c in v["worn"].colors}
+            if want & stem(k[5:]) or ("hair" in want and "hair" in colors) or (want & {"shirt", "cloth", "clothe", "top", "jacket", "sweater", "hoodie"} and "clothes" in colors): got.add(k)
+        return got
+
     def off(self, what, who, now):
-        on = {k for f in self.faces for k in f.wears} | ({"picture"} if self.corner else set()) | {o["op"] for o in self.waiting}
+        key = lambda o: "look:" + o["worn"].name if o["op"] == "look" else o["op"]
+        on = {k for w in self._all() for k in w} | ({"picture"} if self.corner else set()) | {key(o) for o in self.waiting}
         if what == "last":
-            what = next((k for k in reversed(self.order) if k in on), next(iter(on), ""))
-        gone = on if what == "all" else ({what} & on)
+            last = next((k for k in reversed(self.order) if k in on), next(iter(sorted(on)), "")); gone = {last} & on
+        else: gone = self._match(what, on)
         if not gone:
             return "There's nothing on to take off." if what in ("all", "last", "") else f"There's no {'name tag' if what == 'tag' else what} on."
         some = self.pick(who, now) if who not in ("me", "all", "", None) else None        # "take the hat off Sam"; plain "take it off" clears it everywhere
@@ -233,8 +368,10 @@ class Scene:
         for f in (self.faces if some is None else some):
             for k in gone: f.wears.pop(k, None)
         if some is None:
-            for k in gone: self.everyone.pop(k, None)
-            self.waiting = [o for o in self.waiting if o["op"] not in gone]; self.order = [k for k in self.order if k not in gone]
+            for k in gone:
+                self.everyone.pop(k, None)
+                for h in self.held: h["wears"].pop(k, None)
+            self.held = [h for h in self.held if h["wears"]]; self.waiting = [o for o in self.waiting if key(o) not in gone]; self.order = [k for k in self.order if k not in gone]
             if "picture" in gone: self.corner = None
         return "All clear." if what == "all" else "Off."
 
@@ -252,10 +389,12 @@ class Scene:
 
     def resize(self, op, now):
         what = op.get("what") or "hat"; k = 1.25 if op.get("up") else 0.8
-        things = [f.wears[what] for f in self.faces if what in f.wears] + ([self.corner] if what == "picture" and self.corner else [])
+        keys = self._match(what, {k for w in self._all() for k in w} | ({"picture"} if self.corner else set())) - {"tag"}
+        things = {id(w[x]): w[x] for w in self._all() for x in keys if x in w}; things.update({0: self.corner} if "picture" in keys and self.corner else {})
         if not things:
             return f"There's no {what} on."
-        for t in things: t["size"] = min(3.0, max(0.4, t.get("size", 1.0) * k))
+        for t in things.values(): t["size"] = min(3.0, max(0.4, t.get("size", 1.0) * k))
+        for x in {id(t["worn"]): t["worn"] for t in things.values() if "worn" in t}.values(): x.grow(k)
         return "Bigger." if op.get("up") else "Smaller."
 
 
@@ -267,16 +406,22 @@ def _list(names):
 def draw_scene(p, scene, now, w, h):
     """Everything worn, in the picture's own pixels (w x h)."""
     p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing)
-    showing = sorted((f for f in scene.faces if f.pose and f.wears and now - f.seen < SHOW_AFTER_LOST), key=lambda f: f.pose.width)     # the nearest on top
-    for f in showing:
-        pic = f.wears.get("picture")
+    near = [f for f in scene.faces if f.pose and now - f.seen < SHOW_AFTER_LOST]; poses = [f.pose for f in near]; made = lambda on: [v["worn"] for k, v in on.items() if k.startswith("look:")]
+    showing = [(f, on) for f, on in sorted(((f, scene.worn(f)) for f in near), key=lambda x: x[0].pose.width) if on]                    # the nearest on top
+    if scene.outline is not None and any(x.behind for _, on in showing for y in made(on) for x in y.pieces):
+        layer = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied); layer.fill(0); q = QPainter(layer); q.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform)
+        for f, on in showing: wear.draw_look(q, made(on), f.pose, f.pose.pins, scene.seen, now, w, h, True, [o for o in poses if o is not f.pose])
+        q.end(); p.drawImage(0, 0, wear.behind(layer, scene.outline, max(poses, key=lambda o: o.width), w, h, scene.seen.bodies))
+    for f, on in showing:
+        pic = on.get("picture")
         if pic: _draw_picture(p, f.pose, pic, w, h)
-        if f.wears.get("hat"): _draw_hat(p, f.pose, f.wears["hat"], now)
+        if made(on): wear.draw_look(p, made(on), f.pose, f.pose.pins, scene.seen, now, w, h, False, [o for o in poses if o is not f.pose])
+        if on.get("hat"): _draw_hat(p, f.pose, on["hat"], now)
     if scene.corner:
         img = scene.corner["image"]; k = scene.corner["size"] * 0.34 * h / max(1, img.height()); k = min(k, 0.6 * w / max(1, img.width()), 0.9 * h / max(1, img.height()))
         p.drawImage(QRectF(w - img.width() * k - 0.03 * h, 0.03 * h, img.width() * k, img.height() * k), img)
-    for f in showing:                             # words last, so nothing covers them
-        if f.wears.get("tag"): _draw_tag(p, f.pose, f.wears["tag"]["text"], RIMS[f.n % len(RIMS)], w, h)
+    for f, on in showing:                         # words last, so nothing covers them
+        if on.get("tag"): _draw_tag(p, f.pose, on["tag"]["text"], RIMS[f.n % len(RIMS)], w, h)
 
 
 def _draw_hat(p, pose, hat, now):
@@ -350,13 +495,162 @@ def load_picture(path, side=900):
     return img.copy(), ""
 
 
-# ------------------------------------------------------------------ the face model
-def fetch_model(stop=lambda: False, limit=90.0, quiet=15.0, url=None, path=None):
-    """The face model eye scrolling uses too, fetched once (about 4 MB). Gives up when nothing comes for `quiet` seconds or after
+# ------------------------------------------------------------------ the finders
+_FROM = "https://storage.googleapis.com/mediapipe-models/"
+MODELS = {                 # Google's, under the Apache 2.0 license: 6, 8, 16 and 7 MB
+    "body": (_FROM + "pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", 5_000_000, "body finder"),
+    "hands": (_FROM + "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", 7_000_000, "hand finder"),
+    "people": (_FROM + "image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite", 15_000_000, "hair and clothes finder"),
+    "things": (_FROM + "object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite", 4_000_000, "object finder"),
+}
+
+
+def make_finder(name, halt):
+    """A finder: a function(rgb, milliseconds) -> what it found, in pixels. None when its model can't be had (the reason is printed)."""
+    import eyes
+    import mediapipe as mp
+    import numpy as np
+    from mediapipe.tasks.python import BaseOptions, vision
+    url, least, _ = MODELS[name]; path = os.path.join(os.path.dirname(eyes.MODEL), url.rsplit("/", 1)[1])
+    if not fetch_model(halt.is_set, limit=240.0, url=url, path=path, least=least): return None
+    with open(path, "rb") as f: base = BaseOptions(model_asset_buffer=f.read())
+    video = vision.RunningMode.VIDEO; picture = lambda rgb: mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+    try:
+        if name == "body":
+            m = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(base_options=base, running_mode=video, num_poses=4))
+            look = lambda rgb, ms: [np.array([(q.x * rgb.shape[1], q.y * rgb.shape[0], q.visibility) for q in one]) for one in m.detect_for_video(picture(rgb), ms).pose_landmarks]
+        elif name == "hands":
+            m = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(base_options=base, running_mode=video, num_hands=6))
+
+            def look(rgb, ms):
+                r = m.detect_for_video(picture(rgb), ms)          # the picture is mirrored, so the model's "Right" is the hand on the left of the screen
+                return [(np.array([(q.x * rgb.shape[1], q.y * rgb.shape[0]) for q in one]), "left" if c[0].category_name == "Right" else "right") for one, c in zip(r.hand_landmarks, r.handedness)]
+        elif name == "people":
+            m = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(base_options=base, running_mode=video, output_confidence_masks=True, output_category_mask=False))
+
+            def look(rgb, ms):
+                import cv2
+                got = [np.array(x.numpy_view()).squeeze().astype(np.float32) for x in m.segment_for_video(picture(cv2.resize(rgb, (256, 256), interpolation=cv2.INTER_AREA)), ms).confidence_masks]
+                return got[1], got[4], got[0]                     # hair, clothes, background
+        else:
+            m = vision.ObjectDetector.create_from_options(vision.ObjectDetectorOptions(base_options=base, running_mode=video, max_results=16, score_threshold=0.22))
+            look = lambda rgb, ms: [(c.category_name, float(c.score), (b.origin_x, b.origin_y, b.origin_x + b.width, b.origin_y + b.height))
+                                    for d in m.detect_for_video(picture(rgb), ms).detections for c, b in ((d.categories[0], d.bounding_box),)]
+    except Exception:
+        try: os.remove(path)                                      # damaged: fetched again next time
+        except OSError: pass
+        raise
+    return look
+
+
+class Finders:
+    """Bodies, hands, things and outlines, each only while it is wanted. Bodies and hands are found in the same frame as the faces; the slower
+    two run at their own pace on the newest frame. One that fails or hangs is left out, and everything else goes on."""
+    QUICK, SLOW, LIMIT = ("body", "hands"), ("people", "things"), 2.0
+
+    def __init__(self, halt, make=None):
+        self.halt, self.make = halt, make or make_finder; self.want = set(); self.things = set(); self.state = {}; self.look = {}; self.jobs = {}; self.frame = None; self.outline = None; self.boxes = {}; self.n = 0; self.t0 = time.monotonic()
+        self.new = threading.Condition(); self.pool = None
+
+    def _load(self, name):
+        tries = 0
+        while not self.halt.is_set():
+            self.state[name] = "loading"
+            try: look = self.make(name, self.halt)
+            except Exception as e: print(f"   (webcam: {name}: {type(e).__name__}: {e})", flush=True); look = None
+            if look is not None: self.look[name] = look; self.state[name] = "on"; break
+            self.state[name] = "no model"; tries += 1
+            if tries >= 5 or self.halt.wait(15.0): return
+        if name in self.SLOW: self._slow(name)
+
+    def _slow(self, name):
+        seen = bad = turn = ms = 0
+        while not self.halt.is_set():
+            with self.new:
+                self.new.wait_for(lambda: self.halt.is_set() or (self.frame is not None and self.frame[0] != seen and name in self.want), timeout=0.5)
+                if self.halt.is_set(): return
+                if self.frame is None or self.frame[0] == seen or name not in self.want: continue
+                seen, rgb, poses, now, bodies = self.frame
+            turn += 1; ms = max(ms + 1, int((now - self.t0) * 1000))
+            try: got = self._closer(self.look[name], rgb, ms, poses, bodies, turn) if name == "things" else self.look[name](rgb, ms); bad = 0
+            except Exception as e:
+                bad += 1; print(f"   (webcam: {name}: {type(e).__name__}: {e})", flush=True)
+                if bad >= 5: self.state[name] = "stopped"; return
+                continue
+            if name == "people": self.outline = wear.Outline(*got, max(poses, key=lambda p: p.width) if poses else None, now)
+            else: self._things(got, now)
+            self.halt.wait(0.04)                                          # (not a whole processor for a ball, or for blue hair)
+
+    @staticmethod
+    def _closer(look, rgb, ms, poses, bodies, turn):
+        """Things in the whole picture on one turn, and around one person after another on the next ones: a ball in a hand is small, and much easier to
+        make out from close by."""
+        import numpy as np
+        h, w = rgb.shape[:2]
+        spots = [((b[11, 0] + b[12, 0]) / 2, (b[11, 1] + b[12, 1]) / 2, math.dist(b[11, :2], b[12, :2])) for b in bodies] or [(p.middle[0], p.middle[1] + 1.4 * p.width, 1.7 * p.width) for p in poses]
+        k = turn % (len(spots) + 1)
+        if not k: return look(rgb, ms)
+        x, y, wide = spots[k - 1]; side = int(min(max(240, 4.0 * wide), h, w))
+        x0, y0 = int(min(max(0, x - side / 2), w - side)), int(min(max(0, y + 0.6 * wide - side / 2), h - side))
+        return [(n, s, (b[0] + x0, b[1] + y0, b[2] + x0, b[3] + y0)) for n, s, b in look(np.ascontiguousarray(rgb[y0:y0 + side, x0:x0 + side]), ms)]
+
+    LIKE = {"sports ball": {"apple", "orange", "frisbee", "clock", "vase", "donut", "mouse"}, "cup": {"bowl", "vase", "bottle", "wine glass"}, "cell phone": {"remote", "book", "laptop"}, "bottle": {"vase", "cup", "wine glass"}, "book": {"laptop", "cell phone"}}
+
+    def _things(self, got, now):
+        """The things asked for, held on to for a moment when the finder blinks or gives one another name in the same spot."""
+        keep = {}
+        for name in list(self.things):
+            mine = [(s, b) for n, s, b in got if n == name and s > 0.28]; old = self.boxes.get(name); near = lambda b: False
+            if old:
+                l, t, r, b_ = old[0]; near = lambda b: math.dist(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), ((l + r) / 2, (t + b_) / 2)) < 0.8 * max(r - l, b_ - t)
+                mine = mine or [(s, b) for n, s, b in got if (n == name or n in self.LIKE.get(name, ())) and near(b)]
+            if old and now - old[1] < 0.35: mine = [m for m in mine if near(m[1])]              # another one across the room doesn't steal it
+            if mine:
+                s, b = max(mine); b = tuple(float(v) for v in b)
+                if near(b): b = tuple(0.35 * u + 0.65 * v for u, v in zip(old[0], b))
+                keep[name] = (b, now, s)
+            elif old and now - old[1] < 1.0: keep[name] = old
+        self.boxes = keep
+
+    def start(self, rgb):
+        """Set the quick ones going on this frame."""
+        self.n += 1; ms = max(self.n, int((time.monotonic() - self.t0) * 1000)); self.jobs = {}
+        for name in list(self.want):
+            if name in MODELS and name not in self.state: self.state[name] = "loading"; threading.Thread(target=self._load, args=(name,), daemon=True, name=f"finder {name}").start()
+        for name in self.QUICK:
+            if name in self.want and self.state.get(name) == "on" and not self.halt.is_set():
+                self.pool = self.pool or ThreadPoolExecutor(2, thread_name_prefix="finder"); self.jobs[name] = self.pool.submit(self.look[name], rgb, ms)
+
+    def finish(self, rgb, poses):
+        """What they found, and what is known from the slow ones."""
+        out = {}
+        for name, job in self.jobs.items():
+            try: out[name] = job.result(timeout=self.LIMIT)
+            except Exception as e: print(f"   (webcam: {name}: {type(e).__name__}: {e})", flush=True); self.state[name] = "stopped"
+        now = time.monotonic()
+        if self.want & set(self.SLOW):
+            with self.new: self.frame = (self.n, rgb, poses, now, out.get("body", ())); self.new.notify_all()
+        return wear.Seen(poses, out.get("body", ()), out.get("hands", ()), [(n, s, b) for n, (b, at, s) in list(self.boxes.items()) if n in self.things and now - at < 1.2] if "things" in self.want else ())
+
+    def trouble(self):
+        for name in list(self.want):
+            s = self.state.get(name)
+            if s == "loading": return f"Getting the {MODELS[name][2]} ready..."
+            if s == "no model": return f"I couldn't fetch the {MODELS[name][2]}. Are you online? I keep trying."
+            if s == "stopped": return f"The {MODELS[name][2]} stopped. Close this and open it again."
+        return ""
+
+    def close(self):
+        with self.new: self.new.notify_all()
+        if self.pool: self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def fetch_model(stop=lambda: False, limit=90.0, quiet=15.0, url=None, path=None, least=1_000_000):
+    """A model, fetched once and kept. Without url: the face model eye scrolling uses too (about 4 MB). Gives up when nothing comes for `quiet` seconds or after
     `limit` in all, so a stuck connection can't hang it. Returns the path, or None."""
     import eyes
     path = path or eyes.MODEL; url = url or eyes.MODEL_URL
-    if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
+    if os.path.exists(path) and os.path.getsize(path) > least:
         return path
     import urllib.request
     part = f"{path}.{os.getpid()}.part"; end = time.monotonic() + limit
@@ -370,12 +664,12 @@ def fetch_model(stop=lambda: False, limit=90.0, quiet=15.0, url=None, path=None)
                 if not block:
                     break
                 f.write(block)
-        if os.path.getsize(part) < 1_000_000:
+        if os.path.getsize(part) < least:
             raise OSError("too small to be the model")
         os.replace(part, path)
         return path
     except Exception as e:
-        print(f"   (webcam: could not fetch the face model: {type(e).__name__}: {e})", flush=True)
+        print(f"   (webcam: could not fetch {os.path.basename(path)}: {type(e).__name__}: {e})", flush=True)
         try: os.remove(part)
         except OSError: pass
         return None
@@ -384,10 +678,10 @@ def fetch_model(stop=lambda: False, limit=90.0, quiet=15.0, url=None, path=None)
 class Tracker(threading.Thread):
     """Looks at the newest frame, over and over. state: loading, on, no library, no model, stopped."""
 
-    def __init__(self, camera, found, make=None):
+    def __init__(self, camera, found, make=None, make_finder=None):
         super().__init__(daemon=True, name="faces")
-        self.camera, self.found, self.make = camera, found, make or self._mediapipe
-        self.state = "loading"; self.halt = threading.Event(); self.beat = time.monotonic()
+        self.camera, self.found, self.make = camera, found, make or self._mediapipe; self.colors = []; self.missing = {}
+        self.state = "loading"; self.halt = threading.Event(); self.beat = time.monotonic(); self.finders = Finders(self.halt, make_finder)
 
     def _mediapipe(self):
         try:
@@ -438,7 +732,8 @@ class Tracker(threading.Thread):
                         self.halt.wait(0.01); continue
                     seen, bgr = frame
                     try:
-                        self.found(seen, bgr, look(bgr[:, :, ::-1].copy())); bad = 0
+                        rgb = bgr[:, :, ::-1].copy(); self.finders.start(rgb); poses = look(rgb); got = self.finders.finish(rgb, poses); outline = self.finders.outline if "people" in self.finders.want else None
+                        self.found(seen, self._color(bgr, poses, outline), got, outline); bad = 0
                     except Exception as e:
                         bad += 1; print(f"   (webcam: faces: {type(e).__name__}: {e})", flush=True)
                         if bad >= 5: break
@@ -447,6 +742,16 @@ class Tracker(threading.Thread):
                 except Exception: pass
             self.state = "stopped"; tries += 1
             if tries >= 3: return
+
+    def _color(self, bgr, poses, outline):
+        """Hair and clothes in their new colors, in the frame itself."""
+        if not self.colors or outline is None or not poses: return bgr
+        for jobs, at, kept in list(self.colors):
+            pose = min(poses, key=lambda q: math.dist(q.middle, at)); bgr, lost = wear.recolor(bgr, outline, jobs, pose, [q for q in poses if q is not pose], kept=kept)
+            for j in jobs:
+                if any(j is m for m in lost): self.missing.setdefault(id(j), (time.monotonic(), j))
+                else: self.missing.pop(id(j), None)
+        return bgr
 
 
 # ------------------------------------------------------------------ the camera
@@ -574,12 +879,12 @@ class Room(QWidget):
     asked = pyqtSignal(object)            # a request from the link, on the window's own thread
     loaded = pyqtSignal(object)           # a picture read from disk
 
-    def __init__(self, camera, tracker_make=None, tell=None):
+    def __init__(self, camera, tracker_make=None, tell=None, finder_make=None):
         super().__init__()
         self.setObjectName("room"); self.setWindowTitle("Bubbl Webcam"); self.setStyleSheet(QSS); self.resize(880, 560); self.setMinimumSize(420, 300)
         self.camera = camera; self.scene = Scene(); self.tell = tell or (lambda m: None); self.shot = None; self.looked = 0.0; self.told = None; self.closed = False; self.born = time.monotonic()
         self.lock = threading.Lock(); self._new = None; self.img = None
-        self.tracker = Tracker(camera, self._found, tracker_make)
+        self.tracker = Tracker(camera, self._found, tracker_make, finder_make)
         lay = QVBoxLayout(self); lay.setContentsMargins(12, 12, 12, 12); lay.addStretch(1)
         row = QHBoxLayout(); row.setSpacing(8); lay.addLayout(row)
         self.b_hat = QPushButton("Next hat"); self.b_hat.clicked.connect(lambda: self.do({"op": "next"}))
@@ -604,20 +909,33 @@ class Room(QWidget):
         self.camera.start(); self.tracker.start()
 
     # ---- frames
-    def _found(self, seen, bgr, poses):
-        with self.lock: self._new = (time.monotonic(), bgr, poses)
+    def _found(self, seen, bgr, poses, outline=None):
+        with self.lock: self._new = (time.monotonic(), bgr, poses, outline)
 
     def tick(self):
         now = time.monotonic()
         with self.lock: new, self._new = self._new, None
         if new:
-            waited = bool(self.scene.waiting); self.scene.feed(new[0], new[2]); self.shot = new[1]; self.looked = now
+            waited = bool(self.scene.waiting); self.scene.feed(new[0], new[2], new[3]); self._tell_finders(now); self.shot = new[1]; self.looked = now
             if waited and not self.scene.waiting: self.note_until = 0.0           # "I can't see a face yet" is over
         elif now - self.looked > 0.6:                        # the face model is not up (yet, or any more): the picture goes on without it
             f = self.camera.newest(); self.shot = f[1] if f else self.shot
         if self.camera.state in ("none", "lost") and now - self.camera.beat < 60:
             self.shot = None
         self.update()
+
+    def _tell_finders(self, now):
+        f = self.tracker.finders; f.things = self.scene.wanted_things(); f.want = self.scene.needs(); self.tracker.colors = self.scene.colors(now)
+        if not self.tracker.colors: self.tracker.missing = {}
+
+    def _not_found(self):
+        """Something asked for that can't be found in the picture."""
+        now = time.monotonic()
+        for since, j in list(self.tracker.missing.values()):
+            if now - since > 2.5: return "I can't make out your hair." if j["recolor"] == "hair" else "I can't find clothes of that color." if j.get("from") else "I can't make out your clothes."
+        for h in self.scene.held:
+            if h["on"] is None and now - (h["seen"] or h["asked"]) > 4: return f"I don't see the {h['thing'].split()[-1]} yet. Hold it up to the camera."
+        return ""
 
     def trouble(self):
         """What is wrong right now, in a few words, or ''."""
@@ -634,11 +952,11 @@ class Room(QWidget):
         if t == "no library": return "Hats and tags need MediaPipe, which isn't installed. A picture in the corner still works."
         if t == "no model": return "I couldn't fetch the face finder (about 4 MB, once). Are you online? I keep trying."
         if t == "stopped" or time.monotonic() - self.tracker.beat > 5: return "The face finder stopped. Close this and open it again."
-        return ""
+        return self.tracker.finders.trouble() or self._not_found()
 
     def _check(self):
         self.camera.check()
-        state = {"event": "state", "camera": self.camera.state, "tracking": self.tracker.state, "faces": len(self.scene.here(time.monotonic())), "words": self.trouble()}
+        state = {"event": "state", "camera": self.camera.state, "tracking": self.tracker.state, "faces": len(self.scene.here(time.monotonic())), "wearing": self.scene.names(), "words": self.trouble()}
         if state != self.told:
             self.told = state; self.tell(state)
 
@@ -658,11 +976,13 @@ class Room(QWidget):
                 self.showNormal(); self.raise_(); self.activateWindow()
             elif msg.get("op") == "picture":
                 self._load(msg); return
+            elif msg.get("op") == "look":
+                self._make_up(msg); return
             else:
                 words = self.do(msg)
         except Exception as e:
             print(f"   (webcam: {type(e).__name__}: {e})", flush=True); words, ok = "That didn't work.", False
-        self.tell({"id": msg.get("id"), "ok": ok, "say": words})
+        self.tell({"id": msg.get("id"), "ok": ok, "say": words, "wearing": self.scene.names()})
 
     def _load(self, msg):
         def go():
@@ -671,11 +991,24 @@ class Room(QWidget):
             self.loaded.emit((msg, img, why))
         threading.Thread(target=go, daemon=True).start()
 
+    def _make_up(self, msg):
+        """Draw a look off to the side, so the picture keeps moving. One that takes too long is let go."""
+        done = threading.Event()
+
+        def finish(worn, why):
+            if not done.is_set(): done.set(); self.loaded.emit((msg, worn, why))
+
+        def go():
+            try: finish(wear.Worn(looks.check(msg.get("look"))), "")
+            except looks.Bad as e: finish(None, str(e))
+            except Exception as e: finish(None, type(e).__name__)
+        threading.Thread(target=go, daemon=True, name="drawing").start(); late = threading.Timer(DRAW_LIMIT, finish, (None, "drawing it took too long")); late.daemon = True; late.start()
+
     def _wear(self, got):
         msg, img, why = got
-        words = self.do(dict(msg, image=img)) if img is not None else f"I can't put that on: {why}."
+        words = self.do(dict(msg, worn=img) if msg.get("op") == "look" else dict(msg, image=img)) if img is not None else f"I can't put that on: {why}."
         if img is None: self.note, self.note_until = words, time.monotonic() + 5
-        if msg.get("id") is not None: self.tell({"id": msg["id"], "ok": img is not None, "say": words})
+        if msg.get("id") is not None: self.tell({"id": msg["id"], "ok": img is not None, "say": words, "wearing": self.scene.names()})
 
     def _tag(self):
         text = self.e_tag.text().strip()
@@ -729,7 +1062,7 @@ class Room(QWidget):
     def shut(self):
         """Stop everything, waiting a moment at most."""
         if self.closed: return True
-        self.closed = True; self.timer.stop(); self.slow.stop(); self.tracker.halt.set()
+        self.closed = True; self.timer.stop(); self.slow.stop(); self.tracker.halt.set(); self.tracker.finders.close()
         ok = self.camera.close(1.5); self.tracker.join(1.0)
         self.tell({"event": "closed", "camera_released": ok})
         return ok
@@ -763,7 +1096,7 @@ class Link(threading.Thread):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(); ap.add_argument("--source"); ap.add_argument("--hat"); ap.add_argument("--tag"); ap.add_argument("--picture"); ap.add_argument("--place", default="beside")
+    ap = argparse.ArgumentParser(); ap.add_argument("--source"); ap.add_argument("--hat"); ap.add_argument("--tag"); ap.add_argument("--picture"); ap.add_argument("--place", default="beside"); ap.add_argument("--look", action="append", default=[], help="a ready look (beard, earmuffs, suit of armor...) or a .json file")
     ap.add_argument("--seconds", type=float, default=0, help="close by itself after this long (tests)")
     a, _ = ap.parse_known_args(argv)
     sys.excepthook = lambda kind, e, tb: print("   (webcam: " + "".join(traceback.format_exception(kind, e, tb))[-900:] + ")", flush=True)      # without this, PyQt ends the program at the first slip
@@ -780,6 +1113,7 @@ def main(argv=None):
     if a.hat: room.do({"op": "hat", "kind": hats.kind_of(a.hat) or "", "who": "me"})
     if a.tag: room.do({"op": "tag", "names": [a.tag], "who": "me"})
     if a.picture: room._load({"op": "picture", "path": a.picture, "place": a.place, "who": "me"})
+    for x in a.look: room._make_up({"op": "look", "who": "me", "look": open(x, encoding="utf-8").read() if x.endswith(".json") else looks.ready(x, loose=True)})
     if a.seconds: QTimer.singleShot(int(a.seconds * 1000), room.close)
     app.exec(); room.shut()
     return 0

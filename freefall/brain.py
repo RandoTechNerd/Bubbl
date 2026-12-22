@@ -283,6 +283,12 @@ Rules:
   opening an app, clicking, typing or answering a question is never a window. Clocks and timers with no style named need no HTML
   from you: Bubbl has its own ("set a timer for 5 minutes", "make my timer a sand timer").
 
+- You can put anything on people on their live webcam. Whatever they want to wear, be or have there (earmuffs, funny eyebrows, a beard, a suit
+  of armor, wings, a robot hand, a thought bubble, blue hair, a red shirt made green, a tag on whoever has the ball, a dragon on a shoulder,
+  or something nobody has asked for before), call webcam with it in their words: Bubbl draws it and pins it on, so it moves, tilts and
+  stretches with them. Never say you can't, and never go to an app or a website for it. Only for the person's webcam; not for a file,
+  a slide or a picture.
+
 Bigger jobs (reading mail and drafting a reply, asking another app to make something, modelling a part and
 sending it to a printer):
 - Work in small steps and look at the screen again after anything that changes it.
@@ -403,6 +409,10 @@ TOOLS = [
                       "properties": {"action": {"type": "string", "enum": ["open", "get", "edit", "rewrite", "size", "close"]}, "id": {"type": "string"}, "title": {"type": "string", "description": "Four words at most."}, "html": {"type": "string"},
                                      "width": {"type": "integer", "description": "In pixels, as they asked; otherwise what suits it."}, "height": {"type": "integer"}, "timer": {"type": "boolean"}, "seconds": {"type": "number"}, "label": {"type": "string"},
                                      "edits": {"type": "array", "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}}, "required": ["old", "new"]}}}}},
+    {"name": "webcam", "description": "Put anything on the people on the person's live webcam, in Bubbl's webcam window (it opens by itself), or take it off. action: wear (want: what, in the person's own words, with every detail: 'a long purple beard with a bow in it'; "
+                                      "also 'make my hair blue', 'make my red shirt green', 'make the beard longer', 'a beach behind me'), tag (want: the words on the tag), take_off (want: which thing, or 'everything'), open, close. "
+                                      "who: me (the nearest face), all, left, right, middle, or a name that is on a tag. holding: instead of who, for whoever has a thing: 'ball', 'cup', 'phone'. Bubbl draws it itself; never write the drawing.",
+     "input_schema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["wear", "tag", "take_off", "open", "close"]}, "want": {"type": "string"}, "who": {"type": "string"}, "holding": {"type": "string"}}}},
     {"name": "own_command", "description": "Run one of Bubbl's own commands, when the person asks for it in other words: 'basic mode' (no AI, free, local only), "
                                            "'ai mode', 'mute', 'run setup' (the one-minute voice setup), 'dark bubble' or 'clear bubble', 'fast mode' or 'slow mode', "
                                            "'token usage', 'freefall settings', 'freefall faq', 'list microphones', 'are you connected', 'dim my screen', 'brighter', "
@@ -668,6 +678,8 @@ def _tool_to_action(name, args):
         return {"do": "brep", **{k: args[k] for k in ("action", "edits", "code", "name", "value", "view", "text") if k in args}}
     if name == "build_window":
         return {"do": "build", **{k: v for k, v in args.items() if k != "do"}}
+    if name == "webcam":
+        return {"do": "webcam", **{k: str(args[k]) for k in ("action", "want", "who", "holding") if args.get(k)}}
     if name == "find_controls":
         return {"do": "find", "words": str(args.get("words", ""))}
     if name == "steps":
@@ -789,6 +801,7 @@ array of steps, no prose and no code fence. Step shapes:
   {{"do":"click","id":<int>,"risky":<bool>}}   {{"do":"type","text":"..."}}
   {{"do":"key","combo":"ctrl+s","risky":<bool>}}   {{"do":"scroll","notches":<int, negative is down>}}
   {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>}}   build what was asked for in a window (see the rules; actions open, edit, rewrite, size, close)
+  {{"do":"webcam","action":"wear","want":"funny eyebrows","who":"me"}}   put anything on the people on the live webcam (see the rules; actions wear, tag, take_off, open, close)
   {{"do":"say","text":"short spoken status"}}
 Only click ids that are in the list. If later steps need controls that are not visible yet, stop
 before them and end with a say step.
@@ -810,7 +823,7 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam"):
             continue
         if s["do"] in ("click", "point") and s.get("id") not in ids:
             break
@@ -845,6 +858,7 @@ Step shapes:
   {{"do":"point","id":<int>,"text":"fourteen words at most"}}   light a control up with your words beside it, touching nothing; several make numbered steps
   {{"do":"diagram","title":"...","nodes":[{{"id":"a","label":"four words at most","note":"optional"}}],"links":[["a","b","optional label"]]}}   only if asked for a diagram
   {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>,"timer":<bool>,"seconds":<int>}}   build whatever was asked for as one HTML page (its CSS and JavaScript inside, no internet) in a window; to change one: "action" get, edit (with "edits":[{{"old":"...","new":"..."}}]), rewrite, size or close, and "id"
+  {{"do":"webcam","action":"wear","want":"in their words","who":"me" or "all" or "left" or "right" or a name on a tag,"holding":"ball" (instead of who: whoever has it)}}   anything at all on the people on the live webcam; other actions: tag, take_off, open, close
   {{"do":"own","phrase":"basic mode"}}   one of Bubbl's own commands: basic mode, ai mode, mute, run setup, dark bubble, clear bubble, fast mode, slow mode, token usage, freefall settings, list microphones, dim my screen, brighter
   {{"do":"read","start":0}}   the full text of the page, PDF or document in the active window (every word, no scrolling); end the turn after it
   {{"do":"click","id":<int>,"risky":<bool>,"how":"double" or "right"}}    {{"do":"drag","from":<id>,"to":<id>}}    {{"do":"key","combo":"down","times":<int>}}
