@@ -364,7 +364,7 @@ NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, 
 # (2026-12-20: "close this window" sat 30 s inside an import, reading a .py file; by then other windows were in front.)
 WARM_MODULES = ("appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "brepedit", "brepshelf", "brepshine", "clips", "common", "edits",
                 "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
-                "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "quicknotes",
+                "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "picmatch", "picmatch_fit", "quicknotes",
                 "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",

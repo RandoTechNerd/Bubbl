@@ -82,7 +82,8 @@ check("ordinary keys (not closing) are not held back", pressed[n:] == [("ctrl+c"
 # 3. nothing left to import when a request comes
 took, failed = freefall.warm_imports()
 missing = [m for m in freefall.WARM_MODULES if m not in sys.modules and m not in failed]
-own = [f[:-3] for f in os.listdir(ROOT) if f.endswith(".py") and f[:-3] not in ("app", "mcp_server", "freefall")] + \
+# picmatch_blender is run by Blender itself (it needs bpy), never loaded by Bubbl
+own = [f[:-3] for f in os.listdir(ROOT) if f.endswith(".py") and f[:-3] not in ("app", "mcp_server", "freefall", "picmatch_blender")] + \
       ["steer." + f[:-3] for f in os.listdir(os.path.join(ROOT, "steer")) if f.endswith(".py") and f != "__init__.py"]
 check("every Bubbl module a request can reach is in the startup warm-up", not [m for m in own if m not in freefall.WARM_MODULES], str([m for m in own if m not in freefall.WARM_MODULES]))
 check("and they all load", not missing, f"{took:.1f} s; skipped (not installed here): {failed}")
