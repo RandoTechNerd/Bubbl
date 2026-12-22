@@ -1,7 +1,7 @@
 # Bubbl harness notes
 
 This file is Bubbl's memory of how it is built and what has been learned while changing it. The
-coding agent that carries out "improve yourself" reads it before touching anything, and adds to the
+AI that carries out "improve yourself" reads it before touching anything, and adds to the
 Lessons section when it learns something the next change will need. People working on Bubbl by
 hand should read it too.
 
@@ -14,17 +14,20 @@ saved for later, undone). The last lines of it are handed to the agent with each
 1. The person says what they want ("improve yourself so...", "I wish you could...", "feedback: ...").
 2. `selfedit.build_prompt` writes it out: their words, the app in front, the last few exchanges, and
    the recent lines of the personal memory.
-3. `selfedit.snapshot` copies every source file aside.
-4. The agent edits. It may read and edit files in this repository and nothing else: no commands, no
-   installs, no network.
-5. `selfedit.check` refuses the change if it touched `freefall/tests/` or `freefall/selfedit.py`, if
-   any changed file no longer compiles, or if `tests/run_tests.py --unit` fails.
-6. The person hears what changed and says yes to keep it. Anything else puts every file back.
-7. The outcome is written to the personal memory. "Undo your last change" restores the last copy.
+3. `Steerer.pick_setup` decides which AI does it: the one named, the one picked before (`improve_with`), or what `aisetups.py`
+   finds here. It asks only when there is a real choice.
+4. `selfedit.open_workshop` makes a copy of the source. The AI works there and nowhere else: it may read and edit files, with
+   no installs and no network (Codex runs commands too, inside its own sandbox). Claude Code, Codex, OpenCode and Gemini CLI are run by `selfedit._run_tool`; an AI key or
+   a local model is worked by `selfagent.py`, which gives it seven small tools and does the reading and editing itself.
+5. `selfedit.check` refuses the change if it touched a protected file (`selfedit.PROTECTED`: the tests and the
+   self-improvement code), if any changed file no longer compiles, or if `tests/run_tests.py --unit` fails on the copy.
+6. The person hears what changed and says yes to keep it. Anything else throws the copy away.
+7. `selfedit.apply` backs up the files it will change and replaces them. The outcome is written to the personal memory.
+   "Undo your last change" restores the last backup.
 
-Where there is no source (the installed app) or no coding agent, step 2 still happens: the prompt is
+Where there is no source (the installed app) or no AI to use, step 2 still happens: the prompt is
 saved in `%APPDATA%\Bubbl\feedback` and `Steerer.source_walk` offers to walk the person through
-getting the source, Python 3.12 and a coding agent.
+getting the source, Python 3.12 and an AI to use.
 
 ## Where things are
 
@@ -42,6 +45,9 @@ getting the source, Python 3.12 and a coding agent.
 | `source.py` | Reads the page or file behind a window |
 | `hands.py` | Mouse, keyboard, clipboard: timing, practice mode and putting the clipboard back. Every key and click goes out through `_send`, every pointer jump through `_set_cursor`, every clipboard write through `_clip_set` |
 | `apps.py` | App names and how to start them |
+| `aisetups.py` | The AI setups that can improve Bubbl: how to spot each, how people say it, how it is started. The AI may not edit it |
+| `selfagent.py` | The coding agent for an AI key or a local model: its tools, its limits, its cost. The AI may not edit it |
+| `aboutme.py` | Questions about Bubbl itself, from live settings and records first, then this file and the README. A new part that not every copy has gets a line in `PARTS`; a new question gets one in `TOPICS` and in tests/about_checks.txt |
 | `zoomer.py` | Messages to the lens and bubble |
 | `extras.py` | Sticky notes, screenshot folder, window spots, screen annotations, Visio files, reading pace. One `handle()` |
 | `picmatch.py` | A picture, screenshot or the screen made in BREPcode and then in Blender, matched to it and shown side by side. `make()` is the whole run, `redo()` the Blender part again, `handle()` the spoken requests. Every wait has a limit in `LIMITS` |

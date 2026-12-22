@@ -11,7 +11,7 @@ from PyQt6.QtGui import QPainter, QBrush, QPen, QColor, QPainterPath, QCursor, Q
 from mag.base import PANEL_QSS
 from mag.base import P  # noqa: E402  (the platform: its name in the words shown)
 from mag.base import (
-    FF_CLICKS, FF_CLICK_DEFAULTS, FF_MODELS, FF_PRESENCE, FF_SPEED, FF_VOICES, INK, ff_load, ff_save, log_msg,
+    FF_CLICKS, FF_CLICK_DEFAULTS, FF_IMPROVE, FF_MODELS, FF_PRESENCE, FF_SPEED, FF_VOICES, INK, ff_load, ff_save, log_msg,
     protect)
 from mag.shelves import clips_dir
 from mag import ctrltap
@@ -46,14 +46,15 @@ Room audio stays on this computer for 1 hour, then it's deleted. In AI mode, onl
 <p><b style='color:#7DD3FC'>How do I stop it?</b><br>Say <b>stop</b>, or just move the mouse. It lets go and floats back to its bubble.</p>
 <p><b style='color:#7DD3FC'>Will it do something drastic on its own?</b><br>No. Send, delete, buy, publish and the like wait for you to say <b>yes</b>.</p>
 <p><b style='color:#7DD3FC'>What do the colours mean?</b><br>Clear: resting. Lavender: it heard you. Amber: working. Green hop: done. Red shake: that didn't work. Blue: you took over.</p>
-<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this computer and nothing is saved. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
+<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this computer, and the sound is deleted after an hour. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
 <p><b style='color:#7DD3FC'>Can I move the bubble?</b><br>Drag it anywhere. Right-click it for quick settings and this menu.</p>
 <p><b style='color:#7DD3FC'>How do I make it stop listening?</b><br><b>Double-click the bubble</b>, or say <b>mute</b>. It shows a crossed-out microphone and hears nothing but <i>Hey Bubbl, unmute</i>. Double-click again to bring it back.</p>
 <p><b style='color:#7DD3FC'>Is there a keyboard shortcut?</b><br>Tap <b>Ctrl twice</b> to pause or unpause, <b>three times</b> to mute or unmute. Only quick taps of the key on its own count, so Ctrl+C and the like still just work. Pick another key, or turn it off, in Settings, Pause and mute keys.</p>
 <p><b style='color:#7DD3FC'>How do I switch to AI mode?</b><br>Right-click the bubble: the first line switches between AI and basic mode. Or say <b>AI mode</b> or <b>basic mode</b>. AI mode needs a key, in Settings, AI services.</p>
 <p><b style='color:#7DD3FC'>Do I have to say Hey Bubbl?</b><br>No: hold Ctrl while you talk and skip it. That's the normal way it listens (Hey Bubbl, or hold Ctrl). Right-click the bubble, Listening, to choose wake phrase only or push to talk only, or say <b>both mode</b>, <b>switch to wake phrase</b> or <b>push to talk mode</b>. Tapping Ctrl still pauses and mutes. The key is in Settings.</p>
 <p><b style='color:#7DD3FC'>Can it do sums?</b><br>Yes, with no AI: <i>what's 3 plus 3</i>, <i>15 percent of 80</i>, then <i>and then times 2</i>. On screen: <i>add up the numbers in this line</i>, <i>average these</i>, <i>add them and divide by the number of items</i>. Or <i>open the calculator and do 45 times 12</i>. Say <b>type it</b> to put the answer at the cursor.</p>
-<p><b style='color:#7DD3FC'>Can I tell it what it did wrong?</b><br>Say <b>Bubbl auto improve</b>, then what went wrong: <i>that took too long</i>, <i>you should have clicked Save</i>. What it just did goes with your words. With the source and a coding agent it works on it, and asks before keeping the change; otherwise it saves your feedback.</p>
+<p><b style='color:#7DD3FC'>Can I tell it what it did wrong?</b><br>Say <b>Bubbl auto improve</b>, then what went wrong: <i>that took too long</i>, <i>you should have clicked Save</i>. What it just did goes with your words. With the source and an AI it can use (Claude Code, Codex, OpenCode, Gemini CLI, a local model or your AI key) it works on it, and asks before keeping the change; otherwise it saves your feedback.</p>
+<p><b style='color:#7DD3FC'>Can I ask it about itself?</b><br>Yes: <i>how are you set up</i>, <i>which AI are you using</i>, <i>what do you keep</i>, <i>what have you changed about yourself</i>, <i>why did you do that</i>. It answers from this copy of Bubbl, with no AI needed for those.</p>
 <p><b style='color:#7DD3FC'>How do I send a chat message by voice?</b><br>While dictating into a chat box, say <b>send message</b> at the end (or <b>end of message</b>, <b>prompt now</b>, <b>Bubbl enter</b>). Never in mail: there it asks for a yes.</p>
 <p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
 <p><b style='color:#7DD3FC'>What can it do?</b><br>Say <b>what can you do</b>, or <a href='bubbl:help' style='color:#7DD3FC'>open the What I can do window</a>: every group, things to say, and the shortcut keys. <b>Try it</b> there gives a short tour.</p>
@@ -254,6 +255,13 @@ class BubblePanel(QWidget):
         for e in (self.e_key, self.e_url, self.e_model): e.editingFinished.connect(self._save); sl.addWidget(e)
         self._key_watch = QTimer(self); self._key_watch.setInterval(1000); self._key_watch.timeout.connect(lambda: self.isVisible() and self._conn_note(ff_load())); self._key_watch.start()
         self.l_conn = QLabel(""); self.l_conn.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_conn.setWordWrap(True); sl.addWidget(self.l_conn)
+        # Which AI changes Bubbl's own code. The same choice by voice: "use Codex to improve yourself". Bubbl checks it when it is used.
+        sub("Improving itself (the source version)")
+        imp_h = QLabel("When you say <i>improve yourself</i>, this is the AI that makes the change. Bubbl still tests it and asks for your yes. Or say: use Codex to improve yourself.")
+        imp_h.setTextFormat(Qt.TextFormat.RichText); imp_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); imp_h.setWordWrap(True); sl.addWidget(imp_h)
+        self.c_improve = QComboBox()
+        for label, which in FF_IMPROVE: self.c_improve.addItem(label, which)
+        self.c_improve.currentIndexChanged.connect(lambda i: ff_save({"improve_with": self.c_improve.itemData(i) or ""})); sl.addWidget(self.c_improve)
         # The optional services. Each key is saved, encrypted, the moment it is pasted, and never shown again.
         self._opt = {}
         def opt_key(name, title, hint, placeholder, toggle=None):
@@ -375,6 +383,9 @@ class BubblePanel(QWidget):
             want = int(cfg.get("marks_ttl", 0) or 0); i = max(0, self.c_marks_ttl.findData(want))
             self.c_marks_ttl.blockSignals(True); self.c_marks_ttl.setCurrentIndex(i); self.c_marks_ttl.blockSignals(False)
         self.c_spend.setChecked(cfg.get("ai_spend", "free") != "ask"); self.c_cost.setChecked(bool(cfg.get("show_cost", True)))
+        if hasattr(self, "c_improve"):
+            i = max(0, self.c_improve.findData(cfg.get("improve_with") or ("custom" if cfg.get("self_edit_cmd") else "")))
+            self.c_improve.blockSignals(True); self.c_improve.setCurrentIndex(i); self.c_improve.blockSignals(False)
         for name in self._opt: self._opt[name][0].setText(""); self._opt_mark(name, cfg)
         self.e_cf.setText(str(cfg.get("cf_account") or "")); self._cf_note()
         self.c_dec.blockSignals(True); self.c_dec.setCurrentIndex(self._dec_ids.index(cfg.get("jev_provider", "")) if cfg.get("jev_provider", "") in self._dec_ids else 0); self.c_dec.blockSignals(False)

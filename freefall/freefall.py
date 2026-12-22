@@ -48,6 +48,7 @@ import keyspeak         # keys said aloud ("press alt F4", "control shift T") an
 import videos           # videos made on request (Gemini Omni Flash, paid tier), with the same Gemini key
 import outputs          # which kind of output a request wants: a made picture, marks on the screen, a window, or an answer
 import timers           # big on-screen countdowns, several at once
+import aboutme          # questions about Bubbl itself, answered from this copy: its settings, parts, changes and guide
 import common           # built-in answers with no AI: the time anywhere, dates, weather, sums, conversions, chance, the FAQ
 
 # Helpers that live in their own modules, imported here so freefall.find_place and the rest still work.
@@ -362,7 +363,7 @@ NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, 
 
 # Everything a request can reach, loaded once at startup in the background, so no request ever reads a module from disk.
 # (2026-12-20: "close this window" sat 30 s inside an import, reading a .py file; by then other windows were in front.)
-WARM_MODULES = ("appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "brepedit", "brepshelf", "brepshine", "clips", "common", "edits",
+WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "brepedit", "brepshelf", "brepshine", "clips", "common", "edits",
                 "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
                 "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "picmatch", "picmatch_fit", "quicknotes",
                 "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "timers", "topics",
@@ -1317,7 +1318,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             return self.handle(f"{cut[1]} {plain}", keep_app)
         if re.match(r"^(?:[\w'-]+ ){0,4}(?:the|a|an|to|and|of|my|into|for|with|then)$", plain.strip(" .?!,"), re.I) and len(plain.split()) <= 6 \
                 and COMMANDISH.match(plain) and not common.match(plain) and not keyspeak.spoken_keys(plain) \
-                and not self.named_on_screen(plain):          # "who am I talking to" is a whole question; "press control A" is a key; "click A" with a tile called A is whole
+                and not aboutme.topic(plain) and not self.named_on_screen(plain):          # "who am I talking to" is a whole question; "press control A" is a key; "click A" with a tile called A is whole
             self.cut_off = (time.time(), plain.strip(" .?!,"))          # cut off mid-sentence: ask locally, no model (it took 9 s on 2026-12-16)
             print(f"\n> {command}   (cut off: waiting for the rest)")
             self.say(f"{plain.strip(' .?!,')[:1].upper() + plain.strip(' .?!,')[1:]}... what?", "heard")
@@ -1498,6 +1499,10 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
                 act()
                 return
         self.turn = None
+        if self.improve_setup(plain):
+            return                                              # which AI makes changes to Bubbl itself, or a change that waits for a yes
+        if aboutme.answer(self, plain, command):
+            return                                              # a question about Bubbl: answered from this copy, not guessed
         m = OUR_AUTOIMPROVE.match(plain)
         if m:
             print(f"\n> {command}   (auto improve)")

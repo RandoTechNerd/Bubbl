@@ -395,7 +395,7 @@ FAQ = [
      "I can open and arrange windows, click and type, answer quick questions, set timers and alarms, check the weather and the time anywhere, do sums "
      "and conversions, look things up, and keep a clipboard of my own. Say open the FAQ for the full list.", "faq-what"),
     (r"(?:who|what) are you|what is (?:bubbl|bubble)|tell me about (?:yourself|bubbl|bubble)|introduce yourself|what'?s (?:bubbl|bubble)",
-     "I'm Bubbl, a free, open-source voice helper for Windows. You say what you want, I float to the right button, show you what I'm about to do, and do it.", "faq-who"),
+     "I'm Bubbl, a free, open-source voice helper. You say what you want, I float to the right button, show you what I'm about to do, and do it.", "faq-who"),
     (r"(?:what'?s|what is) your name|do you have a name|who am i talking to",
      "I'm {name}. You can give me a name of your own: say, call yourself, and the name.", "faq-name"),
     (r"who (?:made|built|created|designed|wrote|programmed|makes) (?:you|bubbl|bubble|this)|who'?s (?:your|the) (?:maker|creator|developer)|where do you come from",
@@ -408,12 +408,12 @@ FAQ = [
      "You already have it: this is the real Bubbl, running on your PC. To put it on another PC, get the free installer from bubbl.my.", "faq-get"),
     (r"(?:does it|do you|does bubbl|can it|can you) (?:work|run) on (?:a )?(?:mac|macos|apple|iphone|ipad|android|linux|chromebook|my phone|phones?)"
      r"|is there an? (?:mac|phone|android|iphone|linux) version",
-     "Bubbl runs on Windows 10 and 11 today. Mac and phones are planned.", "faq-platform"),
+     "I run on Windows 10 and 11. A Mac version is being worked on, and phones are planned.", "faq-platform"),
     (r"what windows(?: does it (?:need|run on|work on))?|which windows(?: does it (?:need|run on|work on))?|does it work on windows (?:10|11|7|8)|what are the (?:system )?requirements|system requirements|what do i need to run it",
      "Windows 10 (version 2004 or newer) or Windows 11, a microphone, and about a gigabyte of space for the speech model.", "faq-req"),
     (r"is (?:it|bubbl|bubble) (?:safe|private|secure)|what about (?:my )?privacy|do you (?:record|listen to|store|save) (?:me|my voice|everything|audio)"
      r"|are you (?:always )?listening|where does my (?:voice|audio|data) go|do you send my (?:voice|data)",
-     "Your voice is turned into text on your own PC; no audio is saved or sent. Simple commands never leave your PC; look-ups and the weather send only "
+     "Your voice is turned into text on your own computer. The sound stays there for an hour, then it's deleted, and it is never sent. Simple commands stay here too; look-ups and the weather send only "
      "the question. Harder requests go to the AI you choose.", "faq-privacy"),
     (r"(?:what ai|which ai|which model|what model|what llm)(?: do you| does it| does (?:bubbl|bubble))?(?: use| run on)?|do you use (?:chat ?gpt|claude|gemini|openai)|is it chat ?gpt",
      "Whichever you pick: Claude, any OpenAI-style service such as OpenAI, Gemini or OpenRouter, or a local model with Ollama. With none, basic mode "
@@ -776,13 +776,16 @@ def _calc(m, s, st):
       r"|(?:do|are) you (?:have|got|running) (?:ai|an ai|a model)(?: on)?", useful=False)
 def _ai_mode(m, s, st):
     cfg = st.load_settings() if callable(getattr(st, "load_settings", None)) else {}
+    if re.match(r"(?:what|which) (?:brain|ai|model|llm)", s) and cfg.get("ai", True) and not cfg.get("brain_url"):
+        import aboutme
+        return {"say": aboutme.ai_words(cfg)}             # asked which one: Claude's model by name, or that there is none
     if not cfg.get("ai", True):
         return {"say": "No, I'm in basic mode, nothing goes to AI. Say AI mode to switch."}
     url = (cfg.get("brain_url") or "").lower()
     if url:
         host = url.split("//")[-1].split("/")[0].split(":")[0]
         if host in ("localhost", "127.0.0.1", "::1") or host.startswith(("192.168.", "10.", "172.")) or host.endswith(".local"):
-            who = "a model on this PC"
+            who = "a model on this PC" if host in ("localhost", "127.0.0.1", "::1") else "a model on your network"
         else:
             who = "OpenAI" if "openai" in host else (cfg.get("brain_name") or host or "another provider")
         model = cfg.get("brain_model") or ""
@@ -1145,7 +1148,8 @@ def handle(st, plain, command, load_settings=None, save_settings=None, heard=Non
             if rx.fullmatch(s):
                 if unsure:
                     return False
-                text = text.replace("{name}", _name())
+                import aboutme
+                text = (aboutme.live(name) or text).replace("{name}", _name())      # some depend on this copy: which AI, what is kept, Windows or Mac
                 if re.match(r"(?:is it|is this|does it|can it) ", s) and name in ("faq-price", "faq-privacy", "faq-installer", "faq-source", "faq-offline", "faq-need"):
                     # "is it free", "is it a virus": "it" may be a page or a file on screen, so say which "it" this answer is about
                     text = "If you mean Bubbl: " + text[:1].lower() + text[1:] if not text.startswith("Bubbl") else "If you mean Bubbl: " + text

@@ -105,6 +105,12 @@ FF_SPEED = (("Fastest: no pause before clicks, quick listening, the fastest mode
              {"pace": "show", "careful_speech": True, "fast_lane": False, "model": "claude-fable-5-2", "effort": "high"}))
 
 
+# Which AI makes changes to Bubbl itself ("improve yourself"): the setups in freefall/aisetups.py, by their ids there.
+FF_IMPROVE = (("Automatic: find what is here, and ask if there's a choice", ""), ("Claude Code", "claude"), ("Codex", "codex"), ("OpenCode", "opencode"), ("Gemini CLI (needs a Gemini key)", "gemini"),
+              ("T3 Code (uses the coding tool T3 runs)", "t3"), ("A local model (Ollama or LM Studio)", "local"), ("My AI key above (costs money each time)", "api"), ("I'll run my own tool by hand", "hand"),
+              ("My own command (self_edit_cmd in the settings file)", "custom"))
+
+
 # Spoken replies. The Windows voice needs nothing; the others are natural voices that run on this PC (fetched once, about 115 MB).
 FF_VOICES = ((("Mac voice" if sys.platform == "darwin" else "Windows voice") + " (built in, nothing to fetch)", "windows"), ("Deep narrator: low, slow and warm", "deep"),
              ("Warm companion: soft, close and friendly", "warm"), ("Bright helper: clear and upbeat", "bright"),

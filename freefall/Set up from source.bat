@@ -14,8 +14,9 @@ if not exist ".venv\Scripts\python.exe" (
 )
 echo Installing what Bubbl needs. The first time takes a few minutes...
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt || goto :failed
-where claude >nul 2>&1
-if errorlevel 1 echo Note: no coding agent found. To let Bubbl improve itself, install Claude Code from https://claude.com/claude-code and sign in.
+set "BUBBL_AGENT="
+for %%A in (claude codex opencode gemini) do where %%A >nul 2>&1 && set "BUBBL_AGENT=1"
+if not defined BUBBL_AGENT echo Note: no coding tool found. Bubbl can still improve itself with a local model or your AI key. Or install one, such as Claude Code from https://claude.com/claude-code, and sign in.
 taskkill /F /IM Bubbl.exe >nul 2>&1
 echo Starting Bubbl from source. Say: Hey Bubbl.
 start "" ".venv\Scripts\pythonw.exe" "freefall.py"

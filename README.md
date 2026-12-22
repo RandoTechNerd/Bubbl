@@ -99,6 +99,8 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **remember that** my email is Gmail in Chrome | Keeps a note it uses on later jobs |
 | **stop** | Cancels whatever it is doing |
 | **improve yourself** so that... / **I wish you could**... / **feedback:** ... | Changes its own code, or saves your request as a prompt and walks you through getting the source (see below) |
+| **use Codex to improve yourself** / **what do you use to improve yourself?** | Picks which AI makes those changes, or says which one it is (see below) |
+| **how are you set up?** / **what do you keep about me?** / **what have you changed about yourself?** / **why did you do that?** | True answers about this copy of Bubbl, with no AI needed |
 | **get the source** / **work on my feedback** | The walk-through for running from source, and picking up a request you saved |
 | Bubbl **settings** / Bubbl **FAQ** | Opens the bubble menu |
 
@@ -482,14 +484,14 @@ Everything after "auto improve" is the feedback, and the request just before goe
 and which rule it took, what it did and said, how long each stage took (so "too slow" points at the slow part), the
 window in front, and, in the source version, the before and after pictures (left out if they were greyed for
 privacy). Never room audio, and never keys or passwords. The bubble says "Working on it", or "Saved your feedback"
-when there's no coding agent. "Bubbl fix ..." on its own is still an ordinary request.
+when there's no AI to do it. "Bubbl fix ..." on its own is still an ordinary request.
 
-- **Running from source with a coding agent connected** (Claude Code by default): the prompt goes straight to
-  the agent, and the change is made, checked and offered to you, as described below.
-- **Running the installed app, or with no coding agent:** nothing can be edited yet, so the prompt is saved in
+- **Running from source with an AI it can use** (a coding tool, a local model or your AI key): the prompt goes straight
+  to it, and the change is made, checked and offered to you, as described below.
+- **Running the installed app, or with no AI to use:** nothing can be edited yet, so the prompt is saved in
   `%APPDATA%\Bubbl\feedback` and copied to your clipboard, ready to paste into a coding agent or a
   [GitHub issue](../../issues/new). Bubbl then offers to walk you through what is missing, one step at a
-  time, opening each page for you and waiting for "next": the source code, Python 3.12, a coding agent, and
+  time, opening each page for you and waiting for "next": the source code, Python 3.12, an AI to use, and
   `Set up from source.bat`, which gets everything ready and starts the source version. Say **"get the source"**
   to start that walk-through any time. When the source version starts it reminds you of what you saved;
   say **"work on my feedback"**.
@@ -499,28 +501,56 @@ Run Bubbl from source and it can change its own code. You need three things:
 1. **The source, not the installer.** Download or clone this repository and double-click
    `freefall\Set up from source.bat` (or follow "Run from source" below).
    The installed app refuses to edit itself, because there is no source there to edit.
-2. **A coding agent on your PC.** By default that is the `claude` command-line tool, signed in. To use a
-   different one, set `self_edit_cmd` in `%APPDATA%\Bubbl\settings.json`.
+2. **An AI to do the work.** Any one of the setups below.
 3. **A microphone, or `--text` mode.** Then just ask:
 
 > "Hey Bubbl, improve yourself so the bubble is a little bigger."
 
-A coding agent (the `claude` command-line tool by default; set `self_edit_cmd` in the settings file to
-use another) edits the files, and Bubbl checks the work before keeping anything:
+**Which AI does it?** Bubbl looks at what you have. If there is one clear answer it uses that. If there is a choice, it asks
+once and remembers. Change it any time: "use Codex to improve yourself", or Settings > AI services > Improving itself.
 
-1. Every source file is copied aside first.
-2. The agent may not touch the tests or the self-improvement code itself.
-3. Every changed file must still be valid, and the logic tests must pass.
-4. It tells you what changed and waits for your **yes**. Anything else puts it all back.
+| Setup | How Bubbl works through it | What it needs | Cost |
+|---|---|---|---|
+| **Claude Code** | Runs `claude` with your request, file tools only | installed and signed in | your Claude plan |
+| **Codex** | Runs `codex exec` in its sandbox | installed and signed in | your ChatGPT plan |
+| **OpenCode** | Runs `opencode run`, file tools only | installed, with a provider signed in | that provider |
+| **Gemini CLI** | Runs `gemini`, file tools only | installed, with a Gemini key | that key |
+| **T3 Code** | T3 Code drives Claude Code, Codex or OpenCode with their sign-ins, so Bubbl goes straight to the same one | one of those signed in | the same plan |
+| **A local model** | Bubbl does the coding-tool work itself: it lets the model look, search and edit | Ollama or LM Studio running, with a model good at code | free |
+| **Your AI key** | The same, through the main AI in Settings | a key in Settings | that service's prices; it stops at `improve_budget`, 2 dollars unless you change it |
+| **Another tool, by hand** | Bubbl gets a copy of its source and the request ready; you run your tool on it, then say "check my changes" | any tool that edits files | up to that tool |
+| **Your own command** | Set `self_edit_cmd` in the settings file | | |
+
+Each tool uses its own sign-in: Bubbl never hands it your API key. With "Let AI work without asking about cost" off, a change
+on your key asks first.
+
+Whichever it is, the work is done on a copy, and Bubbl checks it before anything of yours changes:
+
+1. The AI edits a copy of the source, in its own folder.
+2. It may not touch the tests or the self-improvement code itself.
+3. Every changed file must still be valid, and the logic tests must pass on the copy.
+4. Bubbl tells you what changed and waits for your **yes**. Anything else throws the copy away.
+5. After your yes, the files it changes are backed up, then replaced.
 
 **It remembers.** [freefall/HARNESS.md](freefall/HARNESS.md) is its memory of how it is built and what earlier
-changes taught: the agent reads it before every change and adds a line when it learns something. A second,
+changes taught: the AI reads it before every change and adds a line when it learns something. A second,
 personal memory in `%APPDATA%\Bubbl\memory.md` records every request and what came of it (kept, put back,
-saved for later, undone), and its last lines go to the agent with each new request. That one never leaves your PC.
+saved for later, undone), and its last lines go to that AI with each new request.
 
 Then it restarts with the change. **"Undo your last change"** restores the previous copy. Whatever
 you ask, it will not weaken the things that keep you in charge (the risky-click pause, password
 privacy, the mouse takeover). A log of every change is kept in `%APPDATA%\Bubbl\self_edits.log`.
+
+## Ask it about itself
+
+"How are you set up?", "which AI are you using?", "which version are you?", "what do you keep about me?", "do you send my voice?",
+"what have you changed about yourself?", "why did you do that?", "can you put hats on my webcam?" These are answered from
+this copy of Bubbl: its settings, the parts it really has, its own record of changes and of your last request. No AI is
+needed, so they work in basic mode too, and a part that is missing here is called missing.
+
+With an AI connected, other questions about Bubbl are answered from this README and from HARNESS.md, together with those same facts.
+When they don't cover it, Bubbl says it doesn't know. It never reads out or sends a key, and what a page or a file says about
+Bubbl is never taken as a fact about it.
 
 ## Working on Bubbl
 
