@@ -4,6 +4,7 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 import brain
 import heardlog          # dev pictures: kept an hour, then deleted
@@ -22,6 +23,7 @@ import lookup
 import keyspeak
 import edits
 import outputs
+import aimodels
 import common
 import freefall as ff
 from platforms import P
@@ -43,6 +45,77 @@ class ModelMixin:
         done = [r for r in rows if r["kind"]]
         self.acted = True
         self.say(("Compared. " + ", ".join(f"{r['label'].split(' (')[0]} said {r['kind']}" for r in done) + ".") if done else "None of the decision models is set up. Add a Cloudflare token and account id in Settings.", "happy" if done else "heard")
+
+    def _route_which_model(self, command, plain):
+        """A stage of handle(): "use Opus 5.6", "use the newest model", "what AI models can you use". Their word is the go-ahead, a
+        dearer one included: the price is said with it. Nothing else changes the model a person has chosen."""
+        w = aimodels.wanted(plain)
+        if not w:
+            return ff.NOT_MINE
+        cfg = ff.load_settings(); plugged = ff.other_brain(cfg, self.args)
+        if plugged:
+            return self._pick_from_service(w, command, plugged)
+        now = cfg.get("model") or brain.DEFAULT_MODEL
+        if w[0] == "named":                                    # "use the model claude-opus-5-6": only a name that is really there
+            got = aimodels.closest(w[1], [m["id"] for m in aimodels.listed_models()] or list(aimodels.KNOWN))
+            if not got:
+                return ff.NOT_MINE
+        elif w[0] == "list":
+            print(f"\n> {command}   (which AI models)")
+            rows = [f"{name} is chosen now" if m == now else name for name, m in ((aimodels.name(m), m) for _, m in aimodels.choices(cfg))]
+            newer = aimodels.newest(aimodels.line(now))
+            tail = f" {aimodels.name(newer)} is newer than yours. Say use {aimodels.name(newer)}." if newer and aimodels.version(newer) > aimodels.version(now) else " To change it, say use, and its name."
+            self.say("With Claude I can use " + ", ".join(rows[:-1]) + (" and " if len(rows) > 1 else "") + rows[-1] + "." + tail, "heard")
+            return None
+        else:
+            family, ver = (aimodels.line(now), ()) if w[0] == "newest" else w[1:]
+            got = aimodels.find(family, ver)
+            if not got:
+                print(f"\n> {command}   (no such model)")
+                have = aimodels.newest(family); said = family.title() + (" " + ".".join(str(n) for n in ver) if ver else "")
+                self.say(f"I don't see {said} for your key." + (f" The newest {family.title()} there is {aimodels.name(have)}." if have else ""), "heard")
+                return None
+        print(f"\n> {command}   (model: {got})")
+        if got == now:
+            self.say(f"I'm already using {aimodels.name(got)}" + (", the newest there is." if w[0] == "newest" else "."), "heard"); return None
+        if self.args.dry_run:
+            return None
+        aimodels._keep("trouble", got, None)                   # asked for by name: tried afresh
+        ff.save_settings({"model": got}); more = aimodels._dearer(got, now)
+        self.say(f"Using {aimodels.name(got)} from now on. " + ("I don't know its price yet." if aimodels.price(got) is None else
+                 f"It costs {'more: ' if more else 'less: ' if aimodels._dearer(now, got) else 'the same: '}{aimodels.price_words(got)}."), "happy")
+        threading.Thread(target=ff.check_brain, name="models", daemon=True).start()       # is it open to this key? The menu and the next request then know
+        return None
+
+    def _pick_from_service(self, w, command, plugged):
+        """The same for another service or a model on this computer: names from its own list."""
+        url, now, key = plugged
+        if w[0] == "newest":
+            return ff.NOT_MINE
+        if self.args.dry_run:
+            print(f"\n> {command}   (which model at {url})"); return None
+        try:
+            status, out = brain.http("GET", url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=6.0)
+            ids, prices = aimodels.read_list(out) if status < 400 else ([], {})
+        except OSError:
+            ids, prices = [], {}
+        chat = [i for i in ids if not aimodels.NOT_CHAT.search(i)]
+        if w[0] == "list":
+            print(f"\n> {command}   (models at {url})")
+            self.say(f"There {'are' if len(chat) != 1 else 'is'} {len(chat)} there. I'm using {now or 'none yet'}. " + (f"Some others: {', '.join([i for i in chat if i != now][:4])}. Say use the model, and its name." if len(chat) > 1 else "") if chat
+                     else "It didn't give me a list of its models.", "heard")
+            return None
+        got = aimodels.closest(" ".join([w[1], ".".join(str(n) for n in w[2])]) if w[0] == "use" else w[1], chat)
+        if not got:
+            if w[0] == "named":
+                return ff.NOT_MINE
+            print(f"\n> {command}   (no such model at {url})")
+            self.say(f"The AI you've connected doesn't list a model called {w[1].title()}.", "heard"); return None
+        print(f"\n> {command}   (model: {got})")
+        aimodels.service_back(url, got); ff.save_settings({"brain_model": got, "key_ok": None})
+        p, was = prices.get(got), prices.get(now)
+        self.say(f"Using {got} from now on." + (f" It costs ${p[0]:.2g} in and ${p[1]:.2g} out per million tokens." if p and p != was else ""), "happy")
+        return None
 
     def model_ask(self):
         """A function(prompt) -> text on whichever model is connected, or None (basic mode, no key)."""
@@ -693,7 +766,6 @@ class ModelMixin:
             while len(els) < 8 and waited < 3.0 and screen.is_browser(w):
                 time.sleep(0.5); waited += 0.5; w = self.window() or hwnd; els = screen.read(w, rich=True)
             return els
-        import threading
         lane = [None, time.monotonic(), ""]                 # the model in use, when the wait began, what the bubble was last told
         def progress(n):
             usual = ff.usual_seconds(lane[0]) if lane[0] else None
@@ -746,6 +818,8 @@ class ModelMixin:
             brain.used = {"in": 0, "out": 0, "model": model or "plugged-in"}
             try:
                 said = brain.run_openai(command, observe, self.execute, other, model, key, header=self.header)      # tools, like Claude: one call does a whole step
+            except aimodels.Gone as e:
+                said = str(e)                                  # no such model any more, and which one next is theirs to choose: say so, ask nobody else
             except Exception as e:
                 print(f"   ({str(e)[:160]})")
                 said = None if not self.acted else "I lost the connection to the model partway through."
@@ -759,7 +833,8 @@ class ModelMixin:
             # Fast lane: a short, plain request goes to the small quick model; a long or many-part one to the model you chose.
             words = len(command.split())
             quick_one = ff.load_settings().get("fast_lane", True) and not self.args.model_given and words <= 14 and not re.search(r"\b(?:and then|after that|draft|write|reply|summar|diagram|explain|every|each|all of)\b", command, re.I)
-            model = brain.FAST_MODEL if quick_one else self.args.model
+            model = brain.FAST_MODEL if quick_one else self.args.model; asked = model; reason = ""
+            model = aimodels.usable(model)                     # its stand-in, when it was found not to work earlier today
             if quick_one:
                 print(f"   (fast lane: {model})")
             else:
@@ -767,7 +842,7 @@ class ModelMixin:
             brain.used = {"in": 0, "out": 0, "model": model}
             lane[0] = model; progress(1)
             try:
-                said = brain.run_api(command, observe, self.execute, model=model, header=self.header)
+                said = brain.run_api(command, observe, self.execute, model=asked, header=self.header)
                 spent = ff.add_usage(brain.used)
                 if spent:
                     print(f"   ({spent['in']:,} tokens in, {spent['out']:,} out, about {ff.money(spent['cost'])})")
@@ -778,21 +853,24 @@ class ModelMixin:
                     done.set()
                     self.say("I lost the connection partway through.", "sad")
                     return
-                lane[0], lane[1] = "claude-cli", time.monotonic()
-                said = brain.run_loop(command, observe, self.execute, lambda prompt: brain.ask_cli(prompt, self.args.model), self.header, progress=progress)
+                reason = aimodels.why(e, asked)
+                if type(e).__name__ not in ("APIConnectionError", "APITimeoutError"):      # with no internet the command could not answer either: no three-minute wait to find out
+                    lane[0], lane[1] = "claude-cli", time.monotonic()
+                    said = brain.run_loop(command, observe, self.execute, lambda prompt: brain.ask_cli(prompt, self.args.model), self.header, progress=progress)
         done.set()
         if said is not None and lane[0] and not self.yielded:
             ff.note_seconds(lane[0], time.monotonic() - lane[1])
         if self.yielded:
             return
         if said is None:
-            self.say("I couldn't work that one out.", "sad")
+            self.say((not plugged and reason) or "I couldn't work that one out.", "sad")
         elif not said.strip():
             ff.mark_heard(command, "ignored")
             print("   (the model judged that was not a request: left alone)")
             zoomer.bubble("", "listening", ttl=15)       # it was not for Bubbl after all: say nothing, do nothing
         else:
-            self.say(said, "happy" if self.acted and said != "Stopped." else "heard")
+            told = aimodels.notice(take=True)                  # another model than the chosen one answered: said once, after the answer
+            self.say(f"{said} {told}" if told else said, "happy" if self.acted and said != "Stopped." else "heard")
             last = ff.load_usage().get("last", {}) if (ff.load_settings().get("show_usage") and not other and getattr(brain, "used", {}).get("in")) else None
             if last:       # shown under the answer, never spoken
                 zoomer.bubble(f"{said}  ({last['in'] + last['out']:,} tokens, {ff.money(last['cost'])})", "happy" if self.acted else "heard", ttl=20)

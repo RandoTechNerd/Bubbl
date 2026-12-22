@@ -15,6 +15,7 @@ from platforms import P
 import re
 import time
 
+import aimodels
 import brain
 
 # How a key starts -> (service, address, words a quick model's name contains, best first)
@@ -25,7 +26,7 @@ PROVIDERS = [
     ("AQ.",     "Gemini",     "https://generativelanguage.googleapis.com/v1beta/openai", ["flash-lite", "flash"]),
     ("sk-or-",  "OpenRouter", "https://openrouter.ai/api/v1",                            ["google/gemini-2.5-flash", "gemini-2.5-flash", "flash"]),
     ("xai-",    "xAI",        "https://api.x.ai/v1",                                     ["fast", "mini", "grok"]),
-    ("sk-ant-", "Anthropic",  "claude",                                                  ["claude-haiku-5-5"]),
+    ("sk-ant-", "Anthropic",  "claude",                                                  [aimodels.FAST]),
     ("sk-",     "OpenAI",     "https://api.openai.com/v1",                               ["mini", "nano"]),
 ]
 ENV_KEYS = ("GROQ_API_KEY", "CEREBRAS_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "OPENROUTER_API_KEY")
@@ -133,8 +134,8 @@ def ask(prompt, max_tokens=400, cfg=None, timeout=20):
     if url == "claude":
         try:
             import anthropic
-            resp = anthropic.Anthropic(api_key=key, timeout=float(timeout), max_retries=1).messages.create(
-                model=model, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}])
+            resp, _ = aimodels.create(anthropic.Anthropic(api_key=key, timeout=float(timeout), max_retries=1), model, max_tokens=max(2000, max_tokens),
+                                      output_config={"effort": "low"}, messages=[{"role": "user", "content": prompt}])
             return next((b.text for b in resp.content if b.type == "text"), "") or None
         except Exception:
             return None

@@ -89,18 +89,20 @@ FF_PRESENCE = ("Out of sight: works in the background and tells you when it is d
                "Front and centre: fills the screen, biggest zoom, nothing missed")
 
 
-FF_MODELS = (("Opus 5.5 (balanced)", "claude-opus-5-5"), ("Fable 5.2 (most capable)", "claude-fable-5-2"), ("Haiku 5.5 (fastest)", "claude-haiku-5-5"))
+# The three to know. The list in settings is longer and keeps itself up to date: mag/modelpick.py.
+FF_MODELS = (("Opus 5.6 (balanced)", "claude-opus-5-6"), ("Fable 5.2 (most capable)", "claude-fable-5-2"), ("Haiku 5.5 (fastest)", "claude-haiku-5-5"))
 
 
 # One slider from fastest to most careful. Each stop sets the knobs that already exist, so they can still be changed one at a time.
+# (Which models there are, their prices and stand-ins: freefall/aimodels.py. mag/modelpick.py brings these up to date.)
 FF_SPEED = (("Fastest: no pause before clicks, quick listening, the fastest model, least checking",
              {"pace": "fast", "careful_speech": False, "fast_lane": True, "model": "claude-haiku-5-5", "effort": "low"}),
             ("Quick: barely pauses, quick listening, a quick model for short requests",
-             {"pace": "fast", "careful_speech": False, "fast_lane": True, "model": "claude-opus-5-5", "effort": "low"}),
+             {"pace": "fast", "careful_speech": False, "fast_lane": True, "model": "claude-opus-5-6", "effort": "low"}),
             ("Balanced: shows each step, careful listening, quick model only for short requests",
-             {"pace": "show", "careful_speech": True, "fast_lane": True, "model": "claude-opus-5-5", "effort": "low"}),
+             {"pace": "show", "careful_speech": True, "fast_lane": True, "model": "claude-opus-5-6", "effort": "low"}),
             ("Careful: shows each step, careful listening, the main model for everything, thinks a little longer",
-             {"pace": "show", "careful_speech": True, "fast_lane": False, "model": "claude-opus-5-5", "effort": "medium"}),
+             {"pace": "show", "careful_speech": True, "fast_lane": False, "model": "claude-opus-5-6", "effort": "medium"}),
             ("Most accurate: the most capable model, thinks longest, slowest and costs the most",
              {"pace": "show", "careful_speech": True, "fast_lane": False, "model": "claude-fable-5-2", "effort": "high"}))
 

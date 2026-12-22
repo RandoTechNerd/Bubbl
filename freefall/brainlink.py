@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import time
+import aimodels
 import brain
 import zoomer
 import freefall as ff
@@ -79,14 +80,21 @@ def check_brain():
         try:
             req = urllib.request.Request(url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
             with urllib.request.urlopen(req, timeout=8) as r:
-                listed = json.loads(r.read().decode("utf-8"))
-            ids = [str(m.get("id", "")).split("/", 1)[-1] if str(m.get("id", "")).startswith("models/") else str(m.get("id", "")) for m in (listed.get("data") or listed.get("models") or []) if isinstance(m, dict)]
+                raw = aimodels.within(12.0, r.read)
+            if raw is None:
+                raise OSError("too slow")
+            ids, prices = aimodels.read_list(raw)              # a list that makes no sense counts as no list: the name is taken as typed
             if not model:
                 ok, note = False, "it answered. Now type a model name in my settings" + (f", for example {', '.join(ids[:3])}" if ids else "")
-            elif ids and model not in ids:
-                ok, note = False, f"it has no model called {model}" + (f". It has {', '.join(ids[:3])}" if ids else "")
+            elif ids and not aimodels.in_list(model, ids):
+                # Gone from the list. On this computer, or where the price list says it costs no more, another takes over; otherwise
+                # the person picks, from the nearest names.
+                use, near = aimodels.other_choice(model, ids, {**aimodels.service_prices(url), **prices}, aimodels.is_local(url))
+                aimodels.service_gone(url, model, use)
+                ok, note = (True, f"{use} ({model} isn't there any more)") if use else (False, f"it has no model called {model}" + (f". It has {', '.join(near)}. Say use the model, and its name" if near else ""))
             else:
                 ok, note = True, model
+                aimodels.service_back(url, model); aimodels.note_prices(url, prices, model)
         except urllib.error.HTTPError as e:
             ok, note = False, "the key was not accepted" if e.code in (401, 403) else f"its server answered with error {e.code}"
         except (urllib.error.URLError, OSError, ValueError):
@@ -96,15 +104,75 @@ def check_brain():
     key = (ff.unprotect(cfg["claude_key"]) if cfg.get("claude_key") else "") or os.environ.get("ANTHROPIC_API_KEY", "")
     if not key:
         return False, "no key"
+    chosen = cfg.get("model") or brain.DEFAULT_MODEL
     try:
         import anthropic
-        model = anthropic.Anthropic(api_key=key, timeout=8.0, max_retries=1).models.retrieve(cfg.get("model", brain.DEFAULT_MODEL))
-        ok, note = True, str(getattr(model, "display_name", "") or model.id)
-    except Exception as e:
-        ok, note = False, {"AuthenticationError": "the key was not accepted", "PermissionDeniedError": "the key may not use that model",
-                           "NotFoundError": "that model was not found"}.get(type(e).__name__, "could not reach Claude")
-    ff.save_settings({"key_ok": ok, "key_note": note if ok else ""})
+        client = anthropic.Anthropic(api_key=key, timeout=8.0, max_retries=1)
+        got = aimodels.within(20.0, lambda: _look_up(client, chosen))
+    except ImportError:
+        got = None
+    if isinstance(got, Exception):
+        kind = type(got).__name__; code = aimodels.status_of(got)
+        if code == 404 or kind == "NotFoundError" or (code == 403 and aimodels.refresh(client)):
+            # Retired, renamed or not open to this key. The key itself is fine: another model stands in, one that costs no more.
+            aimodels.refresh(client)
+            aimodels._keep("trouble", chosen, {"why": "isn't available with this key", "at": time.time()})
+            use = aimodels.usable(chosen)
+            ok, note = (True, f"Claude {aimodels.name(use)} ({aimodels.name(chosen)} isn't available with this key)") if use != chosen \
+                else (False, "that model was not found. Pick another in my settings, or say what AI models can you use")
+        else:
+            ok, note = False, {"AuthenticationError": "the key was not accepted", "PermissionDeniedError": "the key may not use that model"}.get(kind, UNREACHED)
+    elif got is None:
+        ok, note = False, UNREACHED
+    else:
+        ok, note = True, str(getattr(got, "display_name", "") or got.id)
+        if aimodels.trouble(chosen) == "isn't available with this key":
+            aimodels._keep("trouble", chosen, None)                                  # it is there again
+        threading.Thread(target=aimodels.refresh, args=(client,), name="models", daemon=True).start()      # which other models there are: nobody waits for it
+    retry_at[0] = time.monotonic() + 60.0 if note == UNREACHED else 0.0
+    ff.save_settings({"key_ok": ok, "key_note": note})
     return ok, note
+
+
+UNREACHED = "could not reach Claude"
+retry_at = [0.0]         # when to look again after there was no answer (the internet was down as Bubbl started, say)
+
+
+def _look_up(client, model):
+    """What the service says about a model, or the error it gave."""
+    try:
+        return client.models.retrieve(model)
+    except Exception as e:
+        return e
+
+
+def offer_newer():
+    """A newer model of the kind in use has come out: said once in the bubble, when nothing else is going on. Changes nothing."""
+    text = aimodels.offer(ff.load_settings())
+    if text:
+        print(f"   ({text})"); zoomer.bubble(text, "heard", ttl=20)
+
+
+def look_again():
+    """Called every couple of seconds while Bubbl runs. No answer last time: ask again each minute until there is one. A day since the
+    list of Claude's models was read: read it again. Basic mode asks nobody anything."""
+    cfg = ff.load_settings()
+    if not cfg.get("ai", True) or cfg.get("brain_url"):
+        return
+    if retry_at[0] and time.monotonic() >= retry_at[0]:
+        retry_at[0] = 0.0; ok, note = check_brain()
+        if ok:
+            zoomer.tint = BRAIN_TINT[brain_kind()]; print(f"   model connected: {note}"); zoomer.bubble("", "linked", ttl=20); _flash_back()
+    elif cfg.get("key_ok") is True and aimodels.due():
+        def go():
+            try:
+                key = (ff.unprotect(cfg["claude_key"]) if cfg.get("claude_key") else "") or os.environ.get("ANTHROPIC_API_KEY", "")
+                import anthropic
+                if key and aimodels.refresh(anthropic.Anthropic(api_key=key, timeout=8.0, max_retries=1)):
+                    offer_newer()
+            except Exception:
+                pass
+        aimodels._keep("claude", "asked", time.time()); threading.Thread(target=go, name="models", daemon=True).start()
 
 
 # The colour of whichever brain is in use. The bubble flashes it on connecting and wears it while thinking.

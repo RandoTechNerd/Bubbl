@@ -39,6 +39,7 @@ getting the source, Python 3.12 and an AI to use.
 | `steer/` | The `Steerer`'s parts, one mixin per job: `speech`, `setup`, `windows`, `mail`, `local`, `marking`, `editing`, `brep`, `watching`, `dictation`, `models`, `improve`, and `routes` (the stages `handle` tries in order) |
 | `findfiles.py`, `appfind.py`, `onscreen.py`, `heardlog.py`, `usage.py`, `brainlink.py` | Helpers freefall.py imports back: files and folders by name, installed apps, words on the screen, dev-mode logs, AI cost and timing, which AI answers |
 | `brain.py` | Local matching first (`quick`), then the AI model |
+| `aimodels.py` | Which AI models there are, their prices, new and retired ones, and the one door for Claude requests (`create`): it leaves out a setting a model refuses and stands in for one that is gone, never with a dearer one. Name no model anywhere else. Checks in tests/aimodels_check.py |
 | `voice.py` | Microphone, wake phrase, speech recognition, spoken replies |
 | `platforms/` | The one door to the operating system: `from platforms import P`. `base.py` is what Bubbl asks of it; `win/` answers on Windows, `mac/` is the Mac port (a stub so far), `fake.py` is a pretend computer for tests. See `platforms/README.md` |
 | `screen.py` | Which window is meant and what in it is worth reading; the reading itself is the platform's (UI Automation on Windows) |

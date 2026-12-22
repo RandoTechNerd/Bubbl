@@ -69,7 +69,7 @@ from usage import (
     PRICES, load_usage, _clip_image, add_usage, money, usual_seconds, note_seconds, eta_words)
 from brainlink import (
     host_exists, known_hosts, fix_host, remember_site, other_brain, check_brain, BRAIN_TINT, brain_kind,
-    announce_brain, presence)
+    announce_brain, presence, look_again, offer_newer)
 
 # Written by the bubble menu (double-click the bubble). Shared with OK Zoomer.
 SETTINGS_FILE = os.path.join(P.data_root(), "Bubbl", "settings.json")
@@ -375,7 +375,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "steer.models", "steer.numbers", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
-                "sounddevice", "traceback", "py_compile", "shutil")
+                "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
 
 
 def warm_imports(names=WARM_MODULES):
@@ -1636,7 +1636,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             self.open_url("https://www.google.com/search?q=" + urllib.parse.quote_plus(m.group(1).strip()))
             self.say(f"Searching for {m.group(1).strip()[:60]}.", "happy")
             return
-        for stage in (self._route_slides, self._route_lookups, self._route_headphones, self._route_lens,
+        for stage in (self._route_which_model, self._route_slides, self._route_lookups, self._route_headphones, self._route_lens,
                       self._route_drawing, self._route_models, self._route_brightness_mics,
                       self._route_watches_docs_mail, self._route_files):
             out = stage(command, plain)          # each stage does one kind of request, or passes it on
@@ -1797,7 +1797,7 @@ def main():
     ap.add_argument("--window", metavar="TITLE", help="always act on the window whose title contains this")
     ap.add_argument("--model", default=None,
                     help="Claude model for commands the local matcher can't handle "
-                         "(claude-opus-5-5, claude-fable-5-2, or claude-haiku-5-5 for speed)")
+                         "(claude-opus-5-6, claude-fable-5-2, or claude-haiku-5-5 for speed)")
     ap.add_argument("--brain-url", help="plug in another AI: base URL of any OpenAI-compatible server, "
                                         "e.g. http://localhost:11434/v1 for Ollama")
     ap.add_argument("--brain-model", help="model name to ask for on that server")
@@ -2055,11 +2055,13 @@ def main():
                 zoomer.panel("welcome")          # first run with no model: say what works now, and what a key adds
             if not args.no_setup and not first.get("setup_done"):
                 want_setup[0] = True             # a brand-new install: offer the one-minute setup chat
-        announce_brain()
+        if announce_brain()[0]:
+            time.sleep(4.0); offer_newer()           # a newer model of the kind in use: said once, in the bubble
         seen = os.path.getmtime(SETTINGS_FILE) if os.path.exists(SETTINGS_FILE) else 0
         while True:
             time.sleep(2.0)
             try:
+                look_again()                         # no internet a minute ago, or a day since the list of models was read
                 stamp = os.path.getmtime(SETTINGS_FILE)
                 if stamp != seen:
                     seen = stamp

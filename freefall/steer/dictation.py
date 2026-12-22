@@ -162,7 +162,7 @@ class DictationMixin:
         if not plugged and not os.environ.get("ANTHROPIC_API_KEY"):
             os.environ["ANTHROPIC_API_KEY"] = ff.unprotect(cfg.get("claude_key", ""))
         zoomer.bubble("Checking the wording", "thinking", ttl=30)
-        fast = (cfg.get("brain_fast_model") or plugged[1]) if plugged else "claude-haiku-5-5"
+        fast = (cfg.get("brain_fast_model") or plugged[1]) if plugged else brain.FAST_MODEL
         brain.used = {"in": 0, "out": 0, "model": fast}
         ask = (lambda q: turbo.ask(q, max_tokens=1200, cfg=cfg)) if tb else (lambda q: brain.ask_openai(q, plugged[0], fast, plugged[2])) if plugged else None
         fixed = brain.fix_text(typed, self.header(), ask=ask)      # the turbo model, when there is one: someone is waiting to press send

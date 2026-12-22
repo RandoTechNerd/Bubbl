@@ -2,11 +2,12 @@
 import json
 import os
 import time
+import aimodels
 import zoomer
 import freefall as ff
 
 
-PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-fable-5-2": (8.0, 40.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}   # dollars per million tokens in, out
+PRICES = {m: v[2:4] for m, v in aimodels.KNOWN.items()}   # dollars per million tokens in, out (the list itself is in aimodels.py)
 
 
 def load_usage():
@@ -30,22 +31,23 @@ def _clip_image(img):
 
 
 def add_usage(used):
-    """Add what one request spent ({"in", "out", "model"}) to the running totals. The cost is an estimate from list prices."""
+    """Add what one request spent ({"in", "out", "model"}) to the running totals. The cost is an estimate from list prices, and None
+    when the price is not known: no guess is made, and the totals count such requests by themselves."""
     if not used or not (used.get("in") or used.get("out")):
         return None
-    price = PRICES.get(used.get("model", "")) or (PRICES["claude-opus-5-5"] if str(used.get("model", "")).startswith("claude") else None)
-    if used.get("cost") is not None:
-        cost = float(used["cost"])                       # the service said what it charged (OpenRouter does)
-    elif price is None:
-        cost = 0.0                                       # another provider's model: its price is not known here, so none is guessed
+    if used.get("unpriced"):
+        cost = None
+    elif used.get("cost") is not None:
+        cost = float(used["cost"])                       # added up as each answer came, or what the service said it charged (OpenRouter does)
     else:
-        cost = (used["in"] * price[0] + used.get("cached", 0) * price[0] * 0.1 + used["out"] * price[1]) / 1e6
+        cost = aimodels.cost(used.get("model", ""), used["in"], 0, used.get("cached", 0), used["out"])
     used = dict(used, **{"in": used["in"] + used.get("cached", 0)})
     log = load_usage(); day = time.strftime("%Y-%m-%d")
     for bucket in (log.setdefault("total", {}), log.setdefault("days", {}).setdefault(day, {})):
         bucket["in"] = bucket.get("in", 0) + used["in"]; bucket["out"] = bucket.get("out", 0) + used["out"]
-        bucket["cost"] = round(bucket.get("cost", 0.0) + cost, 5); bucket["requests"] = bucket.get("requests", 0) + 1
-    log["last"] = {"in": used["in"], "out": used["out"], "cost": round(cost, 5), "model": used.get("model", "")}
+        bucket["cost"] = round(bucket.get("cost", 0.0) + (cost or 0.0), 5); bucket["requests"] = bucket.get("requests", 0) + 1
+        if cost is None: bucket["unpriced"] = bucket.get("unpriced", 0) + 1
+    log["last"] = {"in": used["in"], "out": used["out"], "cost": None if cost is None else round(cost, 5), "model": used.get("model", "")}
     log["days"] = dict(sorted(log["days"].items())[-60:])
     os.makedirs(os.path.dirname(ff.USAGE_FILE), exist_ok=True)
     with open(ff.USAGE_FILE, "w", encoding="utf-8") as f:
@@ -53,13 +55,18 @@ def add_usage(used):
     try:
         if ff.load_settings().get("show_cost", True) and not ff.SETTINGS_FROZEN:
             n = used["in"] + used["out"]
-            zoomer.tag(f"{n:,} tokens" + (f", about {money(cost)}" if cost else ""), ttl=7)     # a small tag under the bubble: what that used
+            price = f", about {money(cost)}" if cost else ", price not known yet" if cost is None and str(used.get("model", "")).startswith("claude") else ""
+            zoomer.tag(f"{n:,} tokens" + price, ttl=7)     # a small tag under the bubble: what that used
+        if aimodels.notice() and not ff.SETTINGS_FROZEN:
+            zoomer.tag(aimodels.notice(), ttl=12)          # another model answered than the one chosen: that matters more than the count
     except Exception:
         pass
     return log["last"]
 
 
 def money(cost):
+    if cost is None:
+        return "a price I don't know"
     return f"{cost * 100:.1f} cents" if cost < 1 else f"${cost:.2f}"
 
 

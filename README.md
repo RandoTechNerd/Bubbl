@@ -441,10 +441,17 @@ reach the bottom. A long look at the top moves it back up a little.
 
 Bubbl has three doors, so nothing ties it to one company.
 
-**1. Claude (built in).** Pick Opus, Fable or Haiku in the bubble menu, and paste an Anthropic API key
+**1. Claude (built in).** Pick Opus, Fable, Sonnet or Haiku in the bubble menu, and paste an Anthropic API key
 there (it is stored encrypted for your Windows account) or set `ANTHROPIC_API_KEY`. That is the fast
 path. Without a key it uses the `claude` command-line tool if you have it, which works but takes
 around 15 seconds a step.
+
+**New and retired models.** Bubbl reads the list of models your key can use once a day, so a new one shows up in Settings
+without a new Bubbl. It tells you once and never switches by itself: say **"use Opus 5.6"**, **"use the newest model"** or
+**"what AI models can you use"**. If the model you chose is retired, or your key can't use it, Bubbl uses another that costs no
+more and says so. When only dearer ones are left, it asks. The small model for quick requests is the one exception: with that gone,
+they go to the cheapest model that costs no more than your main one. A price Bubbl doesn't know is shown as not known; to fill one
+in, add `"model_prices": {"<model id>": [<dollars per million tokens in>, <out>]}` to the settings file.
 
 **2. Any model that speaks the OpenAI chat format.** That covers OpenAI, Gemini's compatible
 endpoint, OpenRouter, and local models through Ollama, LM Studio or llama.cpp:

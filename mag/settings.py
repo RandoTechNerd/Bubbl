@@ -8,9 +8,10 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication
 from mag.base import (
-    APP_NAME, APP_DIR, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, FF_MODELS, OKZ_REPO, REMOTE_PORT,
+    APP_NAME, APP_DIR, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, OKZ_REPO, REMOTE_PORT,
     SHAPE_CIRCLE, SHAPE_RECTANGLE, SHAPE_SQUARE, STYLE_CROSSHAIR, STYLE_HIDDEN, STYLE_LASER, STYLE_NORMAL,
     VERSION, VK_ALT, VK_MBUTTON, VK_SHIFT, PANEL_QSS, P, ff_load, ff_save)
+from mag import modelpick
 from mag.paint import get_bubbl_icon
 
 # The same look as the Bubbl menu: dark, rounded, Bubbl blue. It used to be OK Zoomer's light grey (2026-12-21).
@@ -127,9 +128,7 @@ class SettingsWindow(QWidget):
             ff.addWidget(self._hdr("How it listens")); self.ff_mode = QButtonGroup(self)
             for label, key in (("Hey Bubbl, or hold Ctrl and talk", 2), ("Wake phrase only (always listening, on this computer only)", 0), ("Push to talk only (hold Ctrl)", 1)):
                 rb = QRadioButton(label); self.ff_mode.addButton(rb, key); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
-            ff.addWidget(self._hdr("Claude model for harder commands")); self.ff_model = QButtonGroup(self)
-            for i, (label, mid) in enumerate(FF_MODELS):
-                rb = QRadioButton(label); self.ff_model.addButton(rb, i); rb.clicked.connect(self.save_freefall); ff.addWidget(rb)
+            ff.addWidget(self._hdr("Claude model for harder commands")); self.ff_model = modelpick.ModelPick(self.save_freefall); ff.addWidget(self.ff_model)
             self.ff_speak = QCheckBox("Speak replies out loud"); self.ff_speak.clicked.connect(self.save_freefall); ff.addWidget(self.ff_speak)
             self.ff_note = QLabel("The listening choice takes effect the next time Bubbl starts. The rest applies to the next command.")
             self.ff_note.setWordWrap(True); self.ff_note.setObjectName("note"); ff.addWidget(self.ff_note)
@@ -171,11 +170,11 @@ class SettingsWindow(QWidget):
         cfg = ff_load()
         from mag.ctrltap import listen_mode
         self.ff_mode.button({"wake": 0, "ptt": 1, "both": 2}[listen_mode(cfg)]).setChecked(True)
-        ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0]); self.ff_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
+        self.ff_model.load(cfg)
         self.ff_speak.setChecked(bool(cfg.get("speak", True))); self._ff_shown = self._ff_form()
 
     def _ff_form(self):
-        return {"mode": {0: "wake", 1: "ptt", 2: "both"}.get(self.ff_mode.checkedId(), "both"), "model": FF_MODELS[max(0, self.ff_model.checkedId())][1], "speak": self.ff_speak.isChecked()}
+        return {"mode": {0: "wake", 1: "ptt", 2: "both"}.get(self.ff_mode.checkedId(), "both"), "model": self.ff_model.chosen(), "speak": self.ff_speak.isChecked()}
 
     def save_freefall(self):
         # Only what was changed here since it was shown: never an out-of-date listening mode over a newer one (2026-12-20).

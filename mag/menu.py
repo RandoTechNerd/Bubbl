@@ -14,7 +14,7 @@ from mag.base import (
     FF_CLICKS, FF_CLICK_DEFAULTS, FF_IMPROVE, FF_MODELS, FF_PRESENCE, FF_SPEED, FF_VOICES, INK, ff_load, ff_save, log_msg,
     protect)
 from mag.shelves import clips_dir
-from mag import ctrltap
+from mag import ctrltap, modelpick
 from mag.panels import ff_images
 from mag.paint import paint_oil, pane_glint
 
@@ -137,9 +137,8 @@ class BubblePanel(QWidget):
         ends.addWidget(a_); ends.addStretch(); ends.addWidget(b_); sl.addLayout(ends)
         self.l_speed = QLabel(""); self.l_speed.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_speed.setWordWrap(True); sl.addWidget(self.l_speed)
         def speed_moved(v):
-            v = max(0, min(len(FF_SPEED) - 1, int(v))); label, changes = FF_SPEED[v]; self.l_speed.setText(label); ff_save({"speed_accuracy": v, **changes})
-            ids = [m for _, m in FF_MODELS]
-            if changes.get("model") in ids: self.g_model.button(ids.index(changes["model"])).setChecked(True)
+            v = max(0, min(len(FF_SPEED) - 1, int(v))); label, changes = FF_SPEED[v]; self.l_speed.setText(label); changes = modelpick.for_speed(changes, ff_load()); ff_save({"speed_accuracy": v, **changes})
+            self.g_model.load(ff_load())
         self.s_speed.valueChanged.connect(speed_moved)
         self.c_simple = QCheckBox("Simple replies"); self.c_simple.clicked.connect(lambda c: ff_save({"simple": bool(c)})); sl.addWidget(self.c_simple)
         s_hint = QLabel("Short, plain answers: one sentence, no extra detail."); s_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); s_hint.setWordWrap(True); sl.addWidget(s_hint)
@@ -194,9 +193,7 @@ class BubblePanel(QWidget):
         crow = QHBoxLayout(); b_clips = QPushButton("Show my clips"); b_cdir = QPushButton("Open the clips folder")
         b_clips.clicked.connect(lambda: (self.owner.shelf.show_shelf(), self.hide())); b_cdir.clicked.connect(lambda: (os.makedirs(clips_dir(), exist_ok=True), os.startfile(clips_dir())))
         crow.addWidget(b_clips); crow.addWidget(b_cdir); sl.addLayout(crow)
-        head("Which AI handles harder commands"); self.g_model = QButtonGroup(self)
-        for i, (label, mid) in enumerate(FF_MODELS):
-            rb = QRadioButton(label); self.g_model.addButton(rb, i); rb.clicked.connect(self._save); sl.addWidget(rb)
+        head("Which AI handles harder commands"); self.g_model = modelpick.ModelPick(self._save); sl.addWidget(self.g_model)
         self.c_ai = QCheckBox("Use AI for harder requests (off = basic mode: free, local only)"); self.c_ai.clicked.connect(self._save); sl.addWidget(self.c_ai)
         self.c_dark = QCheckBox("Dark bubble (black glass instead of clear)"); self.c_dark.clicked.connect(self._save); sl.addWidget(self.c_dark)
         self.c_speak = QCheckBox("Speak replies out loud"); self.c_speak.clicked.connect(self._save); sl.addWidget(self.c_speak)
@@ -356,8 +353,8 @@ class BubblePanel(QWidget):
     def _page(self, n): self.stack.setCurrentIndex(n); self.b_set.setChecked(n == 0); self.b_faq.setChecked(n == 1)
 
     def _load(self):
-        cfg = ff_load(); ids = [m for _, m in FF_MODELS]; mid = cfg.get("model", ids[0])
-        self.g_mode.button({"wake": 0, "ptt": 1, "both": 2}[ctrltap.listen_mode(cfg)]).setChecked(True); self.g_model.button(ids.index(mid) if mid in ids else 0).setChecked(True)
+        cfg = ff_load()
+        self.g_mode.button({"wake": 0, "ptt": 1, "both": 2}[ctrltap.listen_mode(cfg)]).setChecked(True); self.g_model.load(cfg)
         self.c_dark.setChecked(str(cfg.get("bubble", "clear")).lower() == "dark"); self.c_ai.setChecked(bool(cfg.get("ai", True))); self.c_speak.setChecked(bool(cfg.get("speak", True))); self.c_rest.setChecked(cfg.get("rest") == "taskbar")
         try: lvl = max(0, min(4, int(cfg.get("presence", 2))))
         except (TypeError, ValueError): lvl = 2
@@ -512,7 +509,7 @@ class BubblePanel(QWidget):
         has = bool(cfg.get("claude_key") or cfg.get("brain_key")); ok = cfg.get("key_ok")
         who = (cfg.get("brain_name") or "another model") if cfg.get("brain_url") else "Claude"
         if not has: self.l_key.setVisible(False); self.e_key.setPlaceholderText("Paste an API key: Claude (recommended), OpenAI, OpenRouter, Gemini..."); return
-        if ok is False: self.l_key.setStyleSheet("color:#F87171; font-size:11pt; font-weight:600;"); self.l_key.setText(f"\u2715  A key is entered for {who}, but it was not accepted")
+        if ok is False: self.l_key.setStyleSheet("color:#F87171; font-size:11pt; font-weight:600;"); self.l_key.setText(f"\u2715  A key is entered for {who}, but " + (f"it isn't connected: {cfg['key_note']}" if cfg.get("key_note") else "it was not accepted"))
         else:
             self.l_key.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;")
             self.l_key.setText(f"\u2713  Key entered for {who}" + (" and working" if ok is True else ": checking it now") + ("" if cfg.get("ai", True) else " (resting: basic mode is on)"))
@@ -528,7 +525,7 @@ class BubblePanel(QWidget):
             elif cfg.get("key_ok") is False: t = f"Not connected to {who}: {cfg.get('key_note') or 'check the key, the address and the model name'}."
             else: t = f"Saved for {who}. Checking it now: the bubble will turn orange when it connects."
         elif cfg.get("claude_key") and cfg.get("key_ok") is True: t = f"Connected and verified: {cfg.get('key_note') or 'Claude'} with your API key. The bubble flashes orange when it connects."
-        elif cfg.get("claude_key") and cfg.get("key_ok") is False: t = "A key is saved, but it was not accepted. Check it and paste it again."
+        elif cfg.get("claude_key") and cfg.get("key_ok") is False: t = f"A key is saved, but it isn't connected: {cfg['key_note']}." + (" Trying again each minute." if "reach" in cfg["key_note"] else "") if cfg.get("key_note") else "A key is saved, but it was not accepted. Check it and paste it again."
         elif cfg.get("claude_key"): t = "Key saved. Checking it now: the bubble will say when it is connected."
         elif os.environ.get("ANTHROPIC_API_KEY"): t = "Connected: Claude with an API key (fast, works step by step)."
         else: t = "No key set: using the claude command-line tool if it is installed. That works, at about 15 seconds a step."
@@ -589,7 +586,7 @@ class BubblePanel(QWidget):
         dlg.exec(); self._keys_load(ff_load())
 
     def _form(self):
-        return {"mode": {0: "wake", 1: "ptt", 2: "both"}.get(self.g_mode.checkedId(), "both"), "model": FF_MODELS[max(0, self.g_model.checkedId())][1],
+        return {"mode": {0: "wake", 1: "ptt", 2: "both"}.get(self.g_mode.checkedId(), "both"), "model": self.g_model.chosen(),
                 "ai": self.c_ai.isChecked(), "speak": self.c_speak.isChecked(), "dark": self.c_dark.isChecked(),
                 "rest": "taskbar" if self.c_rest.isChecked() else "float", "brain_url": self.e_url.text().strip(), "brain_model": self.e_model.text().strip()}
 

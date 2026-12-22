@@ -611,7 +611,9 @@ class RoutesMixin:
             if not total:
                 self.say("Nothing yet. Simple commands use no tokens at all.", "heard")
                 return
-            self.say(f"Today: {day.get('in', 0) + day.get('out', 0):,} tokens, about {ff.money(day.get('cost', 0.0))}. "
+            some = day.get("unpriced", 0)                       # requests to a model whose price Bubbl doesn't know: said, not guessed
+            self.say(f"Today: {day.get('in', 0) + day.get('out', 0):,} tokens, about {ff.money(day.get('cost', 0.0))}"
+                     + (f", not counting {some} request{'s' if some != 1 else ''} whose price I don't know" if some else "") + ". "
                      f"Last request: {last.get('in', 0) + last.get('out', 0):,}. All time: about {ff.money(total.get('cost', 0.0))}.", "heard")
             return
         if ff.OUR_LINK.match(plain):
