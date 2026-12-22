@@ -31,6 +31,12 @@ import lensshape
 import freefall as ff
 
 
+# With no window open these have nothing to work on. Anything else is worth asking the AI (2026-12-22: "you should default to
+# Seattle being your city" got "I can't find that window").
+IN_A_WINDOW = re.compile(r"^(?:please |now |then |and )*(?:(?:click|double[- ]click|right[- ]click|press|tap|type|scroll|tick|untick|uncheck|zoom|go back|go forward|minimi[sz]e|maximi[sz]e|snap|paste|undo|redo)\b.*|(?:next|previous|last|first)(?: \w+){0,2}|"
+                         r"(?:select|highlight|drag|copy|cut|close|save|check|hit|read|summari[sz]e|explain|translate|what does|what's on|what is on|reply to|send|print|delete) (?:this|that|it|these|those|all|enter|return|the (?:first|last|next|second|page|screen|window|tab|document|email|message|file|text|button|box|link|selected|selection))\b.*)$", re.I)
+
+
 class RoutesMixin:
     """The stages Steerer.handle tries in turn."""
 
@@ -55,6 +61,10 @@ class RoutesMixin:
         if common.handle(self, plain, command, load_settings=ff.load_settings, save_settings=ff.save_settings, heard=getattr(self, "as_heard", None)):
             return True
         return not self.unsure and bool(lookup.wants(plain)) and self.quick_answer(lookup.query_of(plain), command)
+
+    def needs_window(self, command, plain):
+        """With nothing open: is this about something in a window (a button to click, a key to press, words to type, this page)?"""
+        return bool(brain._CLICK.match(plain) or ff.local_key(plain) or ff.OUR_WINDOW.match(plain) or IN_A_WINDOW.match(plain))
 
     def _route_slides(self, command, plain):
         # ---- a presentation: next, back, start, end, go to slide N. Local: it is only ever a key.

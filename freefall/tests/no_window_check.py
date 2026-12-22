@@ -51,4 +51,28 @@ P.reset(empty=True); s = steerer(dry=False); s.said = []; s.say = lambda t, mood
 import time; ask("flip a coin", s); time.sleep(3)
 check("really tossed, with nothing open: the bubble's coin, then the word", s.last_coin[0].capitalize() + "." in s.said and s.last_coin[1] == "silver", (s.said, getattr(s, "last_coin", None)))
 s.unsure = True; out = ask(freefall.UNSURE + "so anyway I told him about it", s); check("room chatter with nothing open is not looked up", "quick look-up" not in out, out)
+
+# Anything else goes to the AI, as it does with a window open (2026-12-22: it got "I can't find that window"). A stand-in service on
+# this computer, through the real loop: it looks (nothing is open), starts an app, and answers.
+import http.server, json
+got = []; steps = [[("open_app", {"name": "Calculator"})], [("finish", {"say": "Here is your haiku."})]]
+class AI(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); got.append(body); n = min(len(got), len(steps)) - 1
+        calls = [{"id": f"c{len(got)}{i}", "type": "function", "function": {"name": k, "arguments": json.dumps(v)}} for i, (k, v) in enumerate(steps[n])]
+        out = json.dumps({"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": calls}, "finish_reason": "tool_calls"}]}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AI); threading.Thread(target=srv.serve_forever, daemon=True).start()
+os.makedirs(os.path.dirname(freefall.SETTINGS_FILE), exist_ok=True); freefall.SETTINGS_FROZEN = False
+def config(**c): json.dump({"brain_url": f"http://127.0.0.1:{srv.server_port}/v1", "brain_model": "stand-in", "key_ok": True, "ai": True, **c}, open(freefall.SETTINGS_FILE, "w"))
+for system in ("mac", "win"):
+    P.name = system; P.reset(empty=True); got.clear(); config()
+    s = steerer(dry=False); s.args.no_llm = False; s.better = lambda *a: None; s.open_app = lambda name: f"now in {name}"
+    out = ask("write me a haiku about rain", s)
+    check(f"{system}, nothing open: the AI gets it, is told nothing is open, and answers", "Here is your haiku." in out and NO not in out and len(got) == 2 and "Nothing is open or in front" in json.dumps(got[0]), (out, len(got)))
+    got.clear(); out = ask("click Save", s); check(f"{system}, nothing open: a click still says so, and costs no AI request", NO in out and not got, out)
+    s.unsure = True; out = ask(freefall.UNSURE + "so anyway I told him about it", s); check(f"{system}, nothing open: talk in the room is left alone, not answered", NO not in out and not got, out)
+    config(ai=False); out = ask("write me a haiku about rain", s); check(f"{system}, nothing open, basic mode: it says what that needs", "needs AI" in out and not got, out)
+P.name = "fake"
 print(f"\n{'all passed' if not bad else 'FAILED: ' + ', '.join(bad)}"); sys.exit(1 if bad else 0)

@@ -51,6 +51,7 @@ import keyspeak         # keys said aloud ("press alt F4", "control shift T") an
 import videos           # videos made on request (Gemini Omni Flash, paid tier), with the same Gemini key
 import outputs          # which kind of output a request wants: a made picture, marks on the screen, a window, or an answer
 import tidy             # the desktop: windows down, files into a folder and back out, again, and recorded
+import mycity           # which city is the person's: told in any words, or guessed once from the internet address
 import timers           # big on-screen countdowns, several at once
 import pages            # windows built from HTML: any clock, timer or counter, and whatever else is asked for
 import aboutme          # questions about Bubbl itself, answered from this copy: its settings, parts, changes and guide
@@ -382,7 +383,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
-WARM_MODULES += ("schedule", "schedule_do", "schedule_words")
+WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity")
 WARM_MODULES += ("creator", "creator_files", "creator_words", "obslink", "prompter", "prompter_text", "videonotes")
 
 
@@ -1330,6 +1331,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             command = f"show me a {solid.group(1).lower()}"           # "bring up a window, like a Bubbl window, and show me an image of a cone": the cone is the request
         command = untangle(command)
         plain = normalize(command)
+        if mycity.handle(self, raw, command, save_settings, load_settings, is_command=lambda t: bool(COMMANDISH.match(t) or voice_commandish(t))):      # "default to Seattle being your city", "no, Tacoma": before any of it is taken for a window or a note
+            return
         if tidy.handle(self, plain, command, raw):        # "start recording, minimize all the windows, bring everything out...": the whole sentence, before anything takes a part of it
             return
         if webcam.wanted(plain) and webcam.cmd(self, plain, command):      # "put a wizard hat on me", "take it off": before "put ... on it" can mean anything else
@@ -1695,9 +1698,12 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             return
         hwnd = self.window()
         if not hwnd:                                             # everything is minimized, or nothing is open
-            if not self.without_window(command, plain):
+            if self.without_window(command, plain):
+                return
+            if self.needs_window(command, plain):
                 self.say("I can't find that window.", "sad")
-            return
+                return
+            return self.think(command, plain, t0, keep_app)      # no button to press, but still a request: the model gets it, as it would with a window open
         print(f"   [{screen.window_title(hwnd)[:60]}]")
         zoomer.bubble("", "heard", ttl=30, heard=plain[:240])
         asking = bool(QUESTION.match(command))
@@ -2425,6 +2431,9 @@ def main():
             cmd, woke = heard, True                  # a job set for later is about to take the mouse, and just said "say stop"
         if not woke and (busy or attentive) and voice.COMMANDISH.match(heard):
             cmd, woke = heard, True                  # a follow-up: no wake phrase needed
+        fix = "" if woke else mycity.is_fix(s, heard)
+        if fix:
+            cmd, woke, unsure = heard, True, fix == "maybe"   # "no, Tacoma", right after it told them which city it guessed
         if not woke and time.monotonic() < getattr(s, "asked_until", 0) and len(heard.split()) >= 1:
             cmd, woke, unsure = heard, True, True    # Bubbl asked something a moment ago: this is the answer
         if not woke and (getattr(s, "scroller", None) or {}).get("on") and OUR_SCROLL_PACE.match(heard.strip().rstrip(".!?").lower()):

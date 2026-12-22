@@ -142,6 +142,8 @@ class BubblePanel(QWidget):
         self.s_speed.valueChanged.connect(speed_moved)
         self.c_simple = QCheckBox("Simple replies"); self.c_simple.clicked.connect(lambda c: ff_save({"simple": bool(c)})); sl.addWidget(self.c_simple)
         s_hint = QLabel("Short, plain answers: one sentence, no extra detail."); s_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); s_hint.setWordWrap(True); sl.addWidget(s_hint)
+        self.c_city = QCheckBox("Find my city by itself, for the weather"); self.c_city.clicked.connect(lambda c: ff_save({"guess_city": bool(c), **({} if c else {"city_guess": None})})); sl.addWidget(self.c_city)
+        c_hint = QLabel("From your internet address, once, and only if you haven't told it. Say: my city is Seattle."); c_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); c_hint.setWordWrap(True); sl.addWidget(c_hint)
         head("Voice for spoken replies")
         self.c_voice = QComboBox()
         for label, vid in FF_VOICES: self.c_voice.addItem(label, vid)
@@ -378,7 +380,7 @@ class BubblePanel(QWidget):
             cb.blockSignals(True); cb.setCurrentIndex(acts.index(cfg.get(key, FF_CLICK_DEFAULTS[key])) if cfg.get(key, FF_CLICK_DEFAULTS[key]) in acts else 0); cb.blockSignals(False)
         self.e_shots.setText(cfg.get("shot_dir") or os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl", "Screenshots")); self.c_keepshots.setChecked(bool(cfg.get("keep_shots", True))); self.c_clipwatch.setChecked(bool(cfg.get("clips_watch", True))); self.e_name.setText(str(cfg.get("name") or ""))
         self.e_key.setText(""); self.e_url.setText(cfg.get("brain_url", "")); self.e_model.setText(cfg.get("brain_model", "")); self._conn_note(cfg)
-        self.c_simple.setChecked(bool(cfg.get("simple", False))); self.c_phones.setChecked(bool(cfg.get("headphones", False)))
+        self.c_simple.setChecked(bool(cfg.get("simple", False))); self.c_city.setChecked(cfg.get("guess_city") is not False); self.c_phones.setChecked(bool(cfg.get("headphones", False)))
         for k, cb in getattr(self, "c_know", {}).items(): cb.setChecked(bool(cfg.get(k, False)))
         if hasattr(self, "c_marks_ttl"):
             want = int(cfg.get("marks_ttl", 0) or 0); i = max(0, self.c_marks_ttl.findData(want))

@@ -17,6 +17,7 @@ import brepcode
 import zoomer
 import images
 import knowme
+import mycity
 import fileops
 import keyspeak
 import videos
@@ -46,6 +47,7 @@ class WindowsMixin:
         notes_mine = ("The person's own choices: " + "; ".join(f"{k} = {v}" for k, v in mine.items()) + ". Use these.\n") if mine else ""
         if ff.FAVOURITES:
             notes_mine += "Apps they use most: " + ", ".join(ff.FAVOURITES[:8]) + ". An unclear word that sounds like one of these means it (\"cloud\" is Claude).\n"
+        notes_mine += mycity.for_model(ff.load_settings())
         notes_mine += self.known_layout(self.window()) if self.window() else ""
         if getattr(self, "brep_open", False):
             ps = brepcode.params()                              # the code itself comes from get_state when it is wanted, not on every step
@@ -69,7 +71,7 @@ class WindowsMixin:
                 notes = ("Notes (things the person has told you):\n" + "\n".join(kept)[-2000:] + "\n") if kept else ""
         except OSError:
             pass
-        extra = source.where(hwnd)
+        extra = source.where(hwnd) if hwnd else "Nothing is open or in front, only the desktop. Answer or build what they asked, or start the app it needs with open_app.\n"
         titles = [t for _, t in screen.list_windows()]
         kinds = []
         for kind, names in ff.KINDS:
@@ -78,7 +80,7 @@ class WindowsMixin:
                 kinds.append(f"{kind}: {', '.join(hits[:3])}")
         if kinds:
             extra += "Open now, by kind: " + "; ".join(kinds) + "\n"
-        if self.page_note:
+        if self.page_note and hwnd:
             # The command is about what the page or file says: give the model the words up front, read from
             # the source, so it does not have to scroll and look a screenful at a time. Once per command.
             self.page_note = False

@@ -1,7 +1,7 @@
 """Built-in answers for the everyday questions people ask most, with no AI at all.
 
 The time here and anywhere in the world, dates, holidays and days until them, the weather (Open-Meteo: free, no key, only
-the place is sent), sums, percentages, tips and unit conversions, coins, dice, random numbers and rock, paper, scissors,
+the place is sent; whose place it is, is mycity.py's), sums, percentages, tips and unit conversions, coins, dice, random numbers and rock, paper, scissors,
 spelling, questions about Bubbl itself, and a little small talk. Timers, reminders, alarms and the stopwatch belong to
 timers.py; a request said another way ("remind me to stretch in 20 minutes") is put the way it understands and handed on.
 
@@ -17,6 +17,7 @@ import operator
 import os
 import random
 import re
+import time
 import urllib.parse
 
 import brain
@@ -414,7 +415,7 @@ FAQ = [
     (r"is (?:it|bubbl|bubble) (?:safe|private|secure)|what about (?:my )?privacy|do you (?:record|listen to|store|save) (?:me|my voice|everything|audio)"
      r"|are you (?:always )?listening|where does my (?:voice|audio|data) go|do you send my (?:voice|data)",
      "Your voice is turned into text on your own computer. The sound stays there for an hour, then it's deleted, and it is never sent. Simple commands stay here too; look-ups and the weather send only "
-     "the question. Harder requests go to the AI you choose.", "faq-privacy"),
+     "the question. If I don't know your city, I look it up once from your internet address. Harder requests go to the AI you choose.", "faq-privacy"),
     (r"(?:what ai|which ai|which model|what model|what llm)(?: do you| does it| does (?:bubbl|bubble))?(?: use| run on)?|do you use (?:chat ?gpt|claude|gemini|openai)|is it chat ?gpt",
      "Whichever you pick: Claude, any OpenAI-style service such as OpenAI, Gemini or OpenRouter, or a local model with Ollama. With none, basic mode "
      "handles the everyday things.", "faq-ai"),
@@ -656,7 +657,7 @@ def _weather_city(m, s, st):
     city = place(m.group(1) or m.group(2) or "")
     if not city or len(city.split()) > 5:
         return None
-    st.save_settings({"home_city": city})
+    st.save_settings({"home_city": city, "city_guess": None})
     print(f"   (weather city: {city})")
     asked = getattr(st, "_weather_asked", None); st._weather_asked = None
     if asked:
@@ -970,16 +971,46 @@ def us_units(cfg=None):
         return True
 
 
+REACHED = [True]         # did the last _get reach the service? "No such place" and "no internet" both come back as nothing
+STATES = {k: v for k, v in (x.split("=") for x in (
+    "AL=Alabama AK=Alaska AZ=Arizona AR=Arkansas CA=California CO=Colorado CT=Connecticut DE=Delaware FL=Florida GA=Georgia HI=Hawaii ID=Idaho IL=Illinois IN=Indiana "
+    "IA=Iowa KS=Kansas KY=Kentucky LA=Louisiana ME=Maine MD=Maryland MA=Massachusetts MI=Michigan MN=Minnesota MS=Mississippi MO=Missouri MT=Montana NE=Nebraska "
+    "NV=Nevada NH=New_Hampshire NJ=New_Jersey NM=New_Mexico NY=New_York NC=North_Carolina ND=North_Dakota OH=Ohio OK=Oklahoma OR=Oregon PA=Pennsylvania RI=Rhode_Island "
+    "SC=South_Carolina SD=South_Dakota TN=Tennessee TX=Texas UT=Utah VT=Vermont VA=Virginia WA=Washington WV=West_Virginia WI=Wisconsin WY=Wyoming").replace("_", "\u00a0").split(" "))}
+STATES = {k: v.replace("\u00a0", " ") for k, v in STATES.items()}
+
+
 def _get(url, timeout=5.0):
+    REACHED[0] = False
     try:
         status, out = brain.http("GET", url, headers=UA, timeout=timeout)
-        return json.loads(out.decode("utf-8")) if status == 200 else None
+        got = json.loads(out.decode("utf-8")) if status == 200 else None
+        REACHED[0] = status == 200
+        return got
     except (OSError, ValueError):
         return None
 
 
+def _in_region(where):
+    """The place of that name in the state or country said with it: "Portland, Maine" is not the one in Oregon. None if there is none."""
+    m = re.match(r"^(.+?)\s*,\s*(.+)$", where.strip()); pairs = [(m.group(1), m.group(2))] if m else []
+    if not m:
+        ws = where.split(); pairs = [(" ".join(ws[:-n]), " ".join(ws[-n:])) for n in (2, 1) if len(ws) > n and " ".join(ws[-n:]).title() in STATES.values()]
+    for city, region in pairs:
+        r = STATES.get(region.replace(".", "").upper(), region).lower().strip()
+        g = _get("https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"name": city.strip(), "count": 20, "language": "en", "format": "json"}))
+        for hit in (g or {}).get("results") or []:
+            if r in (str(hit.get("admin1", "")).lower(), str(hit.get("country", "")).lower(), str(hit.get("country_code", "")).lower()):
+                return hit
+    return None
+
+
 def geocode(where, st=None):
     """{"name", "lat", "lon", "timezone"} for a place name, or None. Only the place name is sent."""
+    hit = _in_region(where)
+    if hit:
+        extra = hit.get("admin1") if hit.get("country_code") == "US" else hit.get("country")
+        return {"name": hit["name"] + (f", {extra}" if extra and extra != hit["name"] else ""), "lat": hit["latitude"], "lon": hit["longitude"], "timezone": hit.get("timezone")}
     tries = [where]
     if "," in where:
         tries.append(where.split(",")[0])
@@ -996,25 +1027,35 @@ def geocode(where, st=None):
 
 
 def weather_answer(st, where, when, asked, saved=False):
-    cfg = st.load_settings()
+    cfg = st.load_settings(); at = None
     if not where:
         where = cfg.get("home_city") or ""
         if not where:
-            st._weather_asked = (when, asked)
-            return {"say": "Which city should I use for the weather? Say: my city is Seattle."}
+            # Nobody has said: the city of the internet address, looked up once (mycity.py). Asked for only when that gives nothing.
+            import mycity
+            if st.args.dry_run and cfg.get("guess_city") is not False:
+                print("   (no city yet: it would be looked up from the internet address; not asked in a dry run)")
+                return {"say": "Checking the weather where you are."}
+            at = mycity.guess(st, cfg)
+            if at:
+                where = at["name"]
+            else:
+                st._weather_asked = (when, asked); st._city_open = time.monotonic() + 45
+                return {"say": "Which city should I use for the weather? Say: my city is Seattle."}
+    called = where if where != where.lower() else title(where)
     if st.args.dry_run:
         print(f"   (weather: {where}, {when}; Open-Meteo is not asked in a dry run)")
-        return {"say": f"Checking the weather in {title(where)}."}
-    zoomer.bubble(f"Checking the weather in {title(where)}", "thinking", ttl=12)
-    got = weather(where, when, asked, us_units(cfg))
+        return {"say": f"Checking the weather in {called}."}
+    zoomer.bubble(f"Checking the weather in {called}", "thinking", ttl=12)
+    got = weather(where, when, asked, us_units(cfg), at)
     if not got:
-        return {"say": f"I couldn't get the weather for {title(where)} just now."}
-    return got
+        return {"say": f"I couldn't get the weather for {called} just now."}
+    return mycity.tell(st, at, got, when, asked) if at else got
 
 
-def weather(where, when, asked, us=True):
+def weather(where, when, asked, us=True, at=None):
     """The weather as {"say", "card"}, or None when Open-Meteo could not be reached. "say" is short; the card has the rest."""
-    at = geocode(where)
+    at = at or geocode(where)
     if not at:
         return {"say": f"I couldn't find a place called {title(where)}."}
     d = _get("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({

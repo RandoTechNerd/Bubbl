@@ -19,6 +19,7 @@ import extras
 import clips
 import turbo
 import jev
+import mycity
 import lookup
 import keyspeak
 import edits
@@ -347,6 +348,9 @@ class ModelMixin:
             return pages.model_call(self, action)
         if do == "webcam":
             return webcam.model_call(self, action)
+        if do == "city":
+            told = mycity.from_model(self, str(action.get("name", "")), getattr(self, "turn", None), ff.save_settings, ff.load_settings)
+            self.acted = self.acted or told.startswith("saved"); return told
         if do == "own":
             phrase = str(action.get("phrase", "")).strip().lower()
             if phrase not in brain.OWN or getattr(self, "_own", False):
@@ -783,8 +787,8 @@ class ModelMixin:
         def observe():
             """The screen for the next step. A page still loading after a click reads as nearly empty: wait for it (up to 3 s)
             rather than telling the model there is nothing there ("I can't see any controls" right after opening a video)."""
-            w = self.window() or hwnd; els = screen.read(w, rich=True); waited = 0.0
-            while len(els) < 8 and waited < 3.0 and screen.is_browser(w):
+            w = self.window() or hwnd; els = screen.read(w, rich=True) if w else []; waited = 0.0          # no window open: nothing to read
+            while w and len(els) < 8 and waited < 3.0 and screen.is_browser(w):
                 time.sleep(0.5); waited += 0.5; w = self.window() or hwnd; els = screen.read(w, rich=True)
             return els
         lane = [None, time.monotonic(), ""]                 # the model in use, when the wait began, what the bubble was last told

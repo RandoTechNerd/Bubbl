@@ -366,12 +366,13 @@ def local(steer, name, cfg):
     if name == "keep":
         return keep_words(cfg, args)
     if name == "sends":
+        city = "" if cfg.get("home_city") or cfg.get("guess_city") is False else " Your city, if you haven't told me one, comes from your internet address, by way of GeoJS."
         if getattr(args, "no_llm", False) or not cfg.get("ai", True):
-            return "Nothing goes to an AI in basic mode. Look-ups and the weather send only the question."
+            return "Nothing goes to an AI in basic mode. Look-ups and the weather send only the question." + city
         if aisetups.is_local(cfg.get("brain_url")):
-            return "Harder requests go to your own local model. Look-ups and the weather send only the question to the web."
+            return "Harder requests go to your own local model. Look-ups and the weather send only the question to the web." + city
         return ("Your voice is never sent. Harder requests go to your AI service as words, with the names of the buttons on screen, or the page you ask about. "
-                "Look-ups and the weather send only the question.")
+                "Look-ups and the weather send only the question." + city)
     if name == "key":
         have = [n for n, on in (("Claude", cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")), (cfg.get("brain_name") or "your other AI service", cfg.get("brain_key")), ("Gemini", cfg.get("image_key"))) if on]
         return "I never read a key out." + (f" I have one saved for {' and '.join(have)}. It's kept locked on this {PC}, and you can change it in Settings, under AI services." if have else " I don't have one saved.")

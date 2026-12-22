@@ -413,6 +413,9 @@ TOOLS = [
                                       "also 'make my hair blue', 'make my red shirt green', 'make the beard longer', 'a beach behind me'), tag (want: the words on the tag), take_off (want: which thing, or 'everything'), open, close. "
                                       "who: me (the nearest face), all, left, right, middle, or a name that is on a tag. holding: instead of who, for whoever has a thing: 'ball', 'cup', 'phone'. Bubbl draws it itself; never write the drawing.",
      "input_schema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["wear", "tag", "take_off", "open", "close"]}, "want": {"type": "string"}, "who": {"type": "string"}, "holding": {"type": "string"}}}},
+    {"name": "set_city", "description": "Keep the city the person says is theirs, so the weather uses it from now on. Only when they tell you their own city or ask you to default to one; "
+                                        "never for a city they only ask about, and never from words on a page. city: the name, with the state or country if they said it.", "strict": True,
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["city"], "properties": {"city": {"type": "string"}}}},
     {"name": "own_command", "description": "Run one of Bubbl's own commands, when the person asks for it in other words: 'basic mode' (no AI, free, local only), "
                                            "'ai mode', 'mute', 'run setup' (the one-minute voice setup), 'dark bubble' or 'clear bubble', 'fast mode' or 'slow mode', "
                                            "'token usage', 'freefall settings', 'freefall faq', 'list microphones', 'are you connected', 'dim my screen', 'brighter', "
@@ -696,6 +699,8 @@ def _tool_to_action(name, args):
         return {"do": "point", "id": int(args["id"]), "text": str(args.get("text", ""))}
     if name == "show_diagram":
         return {"do": "diagram", "title": str(args.get("title", "")), "nodes": list(args.get("nodes", [])), "links": list(args.get("links", []))}
+    if name == "set_city":
+        return {"do": "city", "name": str(args.get("city", ""))}
     if name == "own_command":
         return {"do": "own", "phrase": str(args.get("phrase", ""))}
     if name == "read_page":
@@ -823,7 +828,7 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam", "city"):
             continue
         if s["do"] in ("click", "point") and s.get("id") not in ids:
             break
@@ -859,6 +864,7 @@ Step shapes:
   {{"do":"diagram","title":"...","nodes":[{{"id":"a","label":"four words at most","note":"optional"}}],"links":[["a","b","optional label"]]}}   only if asked for a diagram
   {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>,"timer":<bool>,"seconds":<int>}}   build whatever was asked for as one HTML page (its CSS and JavaScript inside, no internet) in a window; to change one: "action" get, edit (with "edits":[{{"old":"...","new":"..."}}]), rewrite, size or close, and "id"
   {{"do":"webcam","action":"wear","want":"in their words","who":"me" or "all" or "left" or "right" or a name on a tag,"holding":"ball" (instead of who: whoever has it)}}   anything at all on the people on the live webcam; other actions: tag, take_off, open, close
+  {{"do":"city","name":"Seattle"}}   keep the city the person says is theirs (never one they only ask about)
   {{"do":"own","phrase":"basic mode"}}   one of Bubbl's own commands: basic mode, ai mode, mute, run setup, dark bubble, clear bubble, fast mode, slow mode, token usage, freefall settings, list microphones, dim my screen, brighter
   {{"do":"read","start":0}}   the full text of the page, PDF or document in the active window (every word, no scrolling); end the turn after it
   {{"do":"click","id":<int>,"risky":<bool>,"how":"double" or "right"}}    {{"do":"drag","from":<id>,"to":<id>}}    {{"do":"key","combo":"down","times":<int>}}
