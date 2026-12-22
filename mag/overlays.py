@@ -1,4 +1,6 @@
 """Click-through overlays: the water splash, the gaze mark, screen annotations and the spotlight that points things out."""
+import json
+import os
 import time
 import math
 from PyQt6.QtWidgets import QApplication, QWidget
@@ -6,11 +8,13 @@ from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRectF
 from PyQt6.QtGui import (
     QPolygonF, QPainter, QBrush, QPen, QColor, QFont, QFontMetrics, QConicalGradient, QLinearGradient,
     QRadialGradient, QPainterPath, QCursor, QGuiApplication)
+from mag import shine
 from mag.paint import (
     card_shadow, card_style, film_conical, film_linear, glass_card, glass_pill, grab_frost, oil_bead, oil_glare,
     paint_oil, pane_glint, pastel_text, shadow_text)
 from mag.base import INK, INK_TEXT, log_msg
 from mag.panels import FrameClose
+from mag.turntable import Artist, GrabPad, ShinePanel, Turntable
 
 
 class WaterOverlay(QWidget):
@@ -367,7 +371,8 @@ class Annotations(QWidget):
 class Spotlight(QWidget):
     """Full-screen, click-through layer for showing rather than doing. It dims the screen and leaves pools of
     light on the things being pointed out, parks a bubble with a few words beside each one, and can hold an
-    explainer diagram. Nothing here takes clicks: what is underneath stays usable."""
+    explainer diagram. Nothing here takes clicks: what is underneath stays usable. The one exception is a BREPcode
+    model: a round pad over it takes the mouse, so it can be turned by hand."""
     FADE = 0.22
 
     def __init__(self):
@@ -384,9 +389,12 @@ class Spotlight(QWidget):
         self._glass = True; self._frost = None                    # frosted glass cards, and the blurred picture of the screen they sit on
         self.hover = QTimer(self); self.hover.setInterval(120); self.hover.timeout.connect(self._hover); self.hover.start()
         self._font = QFont("Segoe UI", 11); self._font.setWeight(QFont.Weight.DemiBold)
+        self.table = Turntable(); self.artist = Artist(); self.pad = GrabPad(self.table, self._touched); self.lab = None; self._ttl = 60.0; self._lift = True; self._drawn = None      # a model being turned by hand
         self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
 
     def _begin(self, screen, ttl, keep_zoom=False):
+        self._ttl = ttl; self._lift = True                         # this layer is about to come to the front: the pad and the X go back above it
+        if not self._is_mesh(): self._hands_off()
         if not keep_zoom: self._zoom = None
         if self.geometry() != screen.geometry(): self.setGeometry(screen.geometry())
         fresh = not self.isVisible() or self._closing is not None
@@ -436,7 +444,7 @@ class Spotlight(QWidget):
             if self._frame is None and self.closer.isVisible(): self.closer.hide()
             return
         c = QCursor.pos(); g = self.geometry(); b = self._box.translated(g.x(), g.y())
-        near = b.adjusted(-24, -40, 24, 24).contains(QPointF(c)) or self.closer.geometry().contains(c)
+        near = self._is_mesh() or b.adjusted(-24, -40, 24, 24).contains(QPointF(c)) or self.closer.geometry().contains(c)      # a model you can hold always has its X
         if near:
             self.closer.setToolTip("Close"); self.closer.move(int(b.right() - 40), int(b.top() + 10))
             if not self.closer.isVisible(): self.closer.show()
@@ -450,6 +458,12 @@ class Spotlight(QWidget):
 
     def show_model(self, screen, spec, ttl):
         """A simple solid turning slowly in a bubble: what a box or a cylinder of those sizes looks like, before anything is built."""
+        same = self._is_mesh() and self.active() and spec.get("id") and spec.get("id") == self._model.get("id")      # the same one, changed: it keeps facing the way it was turned
+        if spec.get("kind") == "mesh":
+            if not same: self.table.reset(); self.artist.forget()
+            self._drawn = None
+            if same and self.lab is not None and self.lab.isVisible(): self.lab.load(self._mat(spec), spec.get("look"))
+            elif self.lab is not None: self.lab.hide()
         self._model = spec; self._mesh = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._dim = self._dim_for(0.35, 0.1); self._begin(screen, ttl)
 
     def show_sketch(self, screen, shapes, ttl):
@@ -461,6 +475,46 @@ class Spotlight(QWidget):
 
     def level(self, v):
         self._lv = max(0.0, min(1.0, float(v)))
+
+    # ---- a BREPcode model held in the hand
+    def _is_mesh(self): return self._model is not None and self._model.get("kind") == "mesh"
+
+    def _touched(self):
+        """Someone is turning it: it stays up for as long again as it was first shown for."""
+        self._until = max(self._until, time.monotonic() + self._ttl); self.timer.start(16)
+
+    def _hands_off(self):
+        self.pad.hide()
+        if self.lab is not None: self.lab.hide()
+
+    def _mat(self, spec): return shine.material(spec)
+
+    def turn(self, msg):
+        """Turning, zooming and the Shine panel by voice, for the model already showing. False when there is none."""
+        if not self._is_mesh() or not self.active(): return False
+        t = self.table; num = lambda k: float(msg.get(k) or 0); self._touched()
+        if msg.get("view") or msg.get("yaw") or msg.get("pitch"): t.go(str(msg.get("view") or "") or None, max(-720.0, min(720.0, num("yaw"))), max(-360.0, min(360.0, num("pitch"))))
+        if msg.get("zoom"): t.go(zoom=max(0.4, min(6.0, (t.goal or (0, 0, t.zoom))[2] * max(0.1, min(10.0, num("zoom"))))))
+        if "spin" in msg: t.goal = None; t.spin = bool(msg["spin"]); t.vy = t.vp = 0.0
+        if "lab" in msg:
+            if msg["lab"]: self.open_lab()
+            elif self.lab is not None: self.lab.hide()
+        return True
+
+    def open_lab(self):
+        if not self._is_mesh(): return
+        if self.lab is None: self.lab = ShinePanel(self._restyled, self._touched)
+        g = self.geometry(); self._box = self._mesh_card(); self.lab.show_for(self._mat(self._model), self._model.get("look"), self._box.translated(g.x(), g.y()), g)
+
+    def _restyled(self, mat, look):
+        """Something was picked in the Shine panel: show it, and leave a note beside the model so it is remembered."""
+        if not self._is_mesh(): return
+        self._model["mat"] = mat; self._model["look"] = look; self._drawn = None; self._touched(); path = self._model.get("style")
+        if path:
+            try:
+                with open(path + ".tmp", "w", encoding="utf-8") as f: json.dump({"look": look, "mat": mat, "at": time.time()}, f)
+                os.replace(path + ".tmp", path)
+            except OSError as e: log_msg(f"SHINE SAVE ERROR: {e}")
 
     @staticmethod
     def _dim_for(solid, glass):
@@ -483,14 +537,15 @@ class Spotlight(QWidget):
     def active(self): return self.isVisible() and self._closing is None
 
     def clear(self):
-        self.closer.hide()
+        self.closer.hide(); self._hands_off()
         if self.isVisible() and self._closing is None: self._closing = time.monotonic(); self.timer.start(16)
 
     def _tick(self):
         now = time.monotonic()
-        if self._closing is None and now > self._until: self._closing = now
+        if self._closing is None and now > self._until and not self.table.held: self._closing = now
+        if self._closing is not None or not self._is_mesh(): self._hands_off()
         if self._closing is not None and now - self._closing > self.FADE:
-            self.timer.stop(); self.hide(); self.closer.hide(); self._zoom = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._model = None; self._frame = None; self._closing = None; self._frost = None; return
+            self.timer.stop(); self.hide(); self.closer.hide(); self.artist.forget(); self._zoom = None; self._items = []; self._diagram = None; self._cover = None; self._sketch = None; self._model = None; self._frame = None; self._closing = None; self._frost = None; return
         self._lvs += (self._lv - self._lvs) * 0.35; self._lv *= 0.86
         settled = self._closing is None and now - self._t0 > 0.6 and self._cover is None and now - self._new_at > 0.4
         self.timer.setInterval(33 if (self._model is not None or (self._frame is not None and self._closing is None and now - self._t0 > 0.4)) else 50 if settled else 16)     # once it has arrived only the oil film keeps moving (a turning solid stays smooth)
@@ -587,61 +642,27 @@ class Spotlight(QWidget):
         self._say(p, QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), Qt.AlignmentFlag.AlignCenter, QFontMetrics(hf).elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
         p.setOpacity(1.0)
 
-    # ---- a real BREPcode model, turning, in one of its looks
+    # ---- a real BREPcode model, in the hand, in one of its materials (mag/turntable.py turns it, mag/shine.py draws it)
+    def _mesh_card(self):
+        W, H = float(self.width()), float(self.height()); ch = max(320.0, min(600.0, H - 170.0, W - 40.0)); return QRectF(W / 2 - ch / 2, H / 2 - ch / 2 - 20, ch, ch + 70)
+
     def _paint_mesh(self, p, a, now, spec):
-        import numpy as np
-        if getattr(self, "_mesh_for", None) != spec.get("mesh"):
-            try: self._tris = np.load(spec["mesh"]).astype("float64")
-            except Exception as e: log_msg(f"MESH LOAD ERROR: {e}"); self._tris = np.zeros((0, 3, 3))
-            self._mesh_for = spec.get("mesh"); n = len(self._tris)
-            self._seed = np.random.default_rng(7).random(n); self._zrel = (self._tris[:, :, 2].mean(1) + 1) / 2 if n else np.zeros(0)
-        W, H = float(self.width()), float(self.height()); none = Qt.PenStyle.NoPen
-        cw = ch = 600.0; card = QRectF(W / 2 - cw / 2, H / 2 - ch / 2 - 20, cw, ch + 70); body = QPainterPath(); body.addRoundedRect(card, 44, 44); self._box = QRectF(card)
+        card = self._mesh_card(); cw = ch = card.width(); body = QPainterPath(); body.addRoundedRect(card, 44, 44); self._box = QRectF(card)
         p.setOpacity(a); self._card(p, body, card.center(), now * 0.05, 1.1)
-        t = self._tris
-        if len(t):
-            ang = now * 0.6; ca, sa = math.cos(ang), math.sin(ang); tilt = math.radians(-64); ct, st = math.cos(tilt), math.sin(tilt)
-            x, y, z = t[..., 0], t[..., 1], t[..., 2]
-            x, y = x * ca - y * sa, x * sa + y * ca; y, z = y * ct - z * st, y * st + z * ct
-            P = np.stack([x, y, z], -1); n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); ln = np.linalg.norm(n, axis=1); ln[ln == 0] = 1; n = n / ln[:, None]
-            finish = spec.get("finish", "matte"); clear = finish == "clear"
-            vis = np.ones(len(t), bool)                                   # a lightened mesh's faces can point either way: draw them all, back to front
-            n = n * np.where(n[:, 2:3] < 0, -1.0, 1.0)                  # and light each as if it faces the viewer
-            L = np.array([0.35, 0.5, 0.79]); dif = np.clip(n @ L, 0, 1)
-            col = np.array(spec.get("colour") or [125, 211, 252], dtype="float64") / 255.0
-            base = np.tile(col, (len(t), 1)); k = 0.30 + 0.70 * dif
-            if finish in ("gloss", "metal", "clear"):
-                R = 2 * (n @ L)[:, None] * n - L; spec_ = np.clip(R[:, 2], 0, 1) ** (14 if finish == "metal" else 30)
-                k = (0.28 + 0.8 * dif) if finish == "metal" else k
-                base = base * k[:, None] + spec_[:, None] * (0.85 if finish == "metal" else 0.6); k = np.ones(len(t))
-            elif finish in ("rainbow", "holo", "irid", "silk"):
-                hue = ((n[:, 0] * 0.5 + n[:, 1] * 0.35 + now * 0.07) if finish != "silk" else (self._zrel * 3 + now * 0.03)) % 1.0
-                rgb = np.stack([np.abs(hue * 6 - 3) - 1, 2 - np.abs(hue * 6 - 2), 2 - np.abs(hue * 6 - 4)], -1).clip(0, 1)
-                mix = 0.4 if finish == "irid" else 0.5 if finish == "holo" else 0.65
-                base = base * (1 - mix) + rgb * mix
-            elif finish == "gradient":
-                other = 1.0 - col * 0.6; base = col[None, :] * (1 - self._zrel[:, None]) + other[None, :] * self._zrel[:, None]
-            elif finish == "glow":
-                k = 0.65 + 0.35 * dif
-            out = (base * k[:, None]).clip(0, 1)
-            tw = np.zeros(len(t), bool)
-            if finish in ("glitter", "rainbow", "holo"):
-                tw = (np.sin(self._seed * 97.0 + now * (2.0 + self._seed * 4)) > 0.97) & (dif > 0.4)      # flakes catching the light as it turns
-            depth = P[:, :, 2].mean(1); order = np.argsort(depth); S = 200.0; cx, cy = card.center().x(), card.top() + ch / 2 + 6
-            sx = cx + P[:, :, 0] * S; sy = cy - P[:, :, 1] * S; alpha = 165 if clear else 255
-            for i in order:
-                if not vis[i]: continue
-                c = out[i]; q = QColor(int(c[0] * 255), int(c[1] * 255), int(c[2] * 255), alpha)
-                p.setPen(QPen(q, 0.6)); p.setBrush(q)
-                p.drawPolygon(QPolygonF([QPointF(sx[i, 0], sy[i, 0]), QPointF(sx[i, 1], sy[i, 1]), QPointF(sx[i, 2], sy[i, 2])]))
-                if tw[i]:                                               # a flake: a small bright point, not a whole face
-                    fx, fy = sx[i].mean(), sy[i].mean(); r_ = 0.9 + 1.6 * self._seed[i]
-                    p.setPen(none); p.setBrush(QColor(255, 255, 255, 235)); p.drawEllipse(QPointF(fx, fy), r_, r_)
-                    p.setBrush(QColor(255, 255, 255, 70)); p.drawEllipse(QPointF(fx, fy), r_ * 2.6, r_ * 2.6)
-        f = QFont("Segoe UI", 13); f.setWeight(QFont.Weight.DemiBold); p.setFont(f); p.setPen(QColor(INK_TEXT)); fm = QFontMetrics(f)
-        self._say(p, QRectF(card.left() + 20, card.bottom() - 96, cw - 40, 36), Qt.AlignmentFlag.AlignCenter, fm.elidedText(str(spec.get("label", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
-        hf = QFont("Segoe UI", 9); p.setFont(hf); p.setPen(QColor("#B4C2D4" if self._glass else "#9FB0C6"))
-        self._say(p, QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), Qt.AlignmentFlag.AlignCenter, QFontMetrics(hf).elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
+        t = self.table; t.step(now); R = ch * 0.36; c = QPointF(card.center().x(), card.top() + ch / 2 - 8); side = ch - 40.0; mat = self._mat(spec); still = not t.moving()
+        want = (spec.get("mesh"), round(t.yaw, 2), round(t.pitch, 2), round(t.zoom, 3), str(mat))
+        if self._drawn is None or want != self._drawn[0] or (still and not self._drawn[1]):      # moving: the newest view as fast as it comes; at rest: once more, large and sharp
+            self.artist.ask(spec.get("mesh"), t.matrix(), t.zoom, mat, side * self.devicePixelRatioF(), still); self._drawn = (want, still)
+        if self._closing is None:
+            g = self.geometry(); up = self._lift or not self.pad.isVisible(); self._lift = False; self.pad.place(QRectF(g.x() + c.x() - R - 14, g.y() + c.y() - R - 14, 2 * R + 28, 2 * R + 28))
+            if up: self.pad.raise_(); self.closer.raise_()
+        img = self.artist.image; f = QFont("Segoe UI", 13); f.setWeight(QFont.Weight.DemiBold); hf = QFont("Segoe UI", 9); fm = QFontMetrics(f); hm = QFontMetrics(hf); mid = Qt.AlignmentFlag.AlignCenter
+        if img is not None:
+            p.save(); clip = QPainterPath(); clip.addRoundedRect(card.adjusted(2, 2, -2, -90), 42, 42); p.setClipPath(clip); p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform); p.drawImage(QRectF(c.x() - side / 2, c.y() - side / 2, side, side), img); p.restore()
+        elif self.artist.error:
+            p.setFont(hf); p.setPen(QColor(INK_TEXT)); self._say(p, QRectF(card.left() + 30, c.y() - 20, cw - 60, 40), mid, "I couldn't draw this one. Ask me to make it again.")
+        p.setFont(f); p.setPen(QColor(INK_TEXT)); self._say(p, QRectF(card.left() + 20, card.bottom() - 90, cw - 40, 36), mid, fm.elidedText(str(spec.get("label", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
+        p.setFont(hf); p.setPen(QColor("#B4C2D4" if self._glass else "#9FB0C6")); self._say(p, QRectF(card.left() + 20, card.bottom() - 54, cw - 40, 28), mid, hm.elidedText(str(spec.get("hint", "")), Qt.TextElideMode.ElideRight, int(cw - 60)))
         p.setOpacity(1.0)
 
     # ---- the drawing bubble: simple shapes, drawn by voice

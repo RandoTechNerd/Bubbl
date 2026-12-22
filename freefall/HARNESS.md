@@ -47,7 +47,10 @@ getting the source, Python 3.12 and a coding agent.
 | `clips.py` | My clips, Bubbl's own clipboard: clips.json + PNGs in %APPDATA%\Bubbl\clips, newest is clip 1. Grab, paste, copy, pin, the copy watcher. The shelf itself is `ClipShelf` in magnifier.py |
 | `textmove.py` | Moving words between apps: cut/copy everything, a paragraph by number, or a summary (model), then paste into Gmail or any app. `parse()` is the grammar; checks in tests/text_moves.txt and gmail_flow.txt |
 | `sysctl.py` | Volume, mute, speakers and microphones, radios. Hands on to `platforms/win/sysctl.py` |
-| `brepbubble.py` + `brepbuild.mjs` | BREPcode models built headlessly (Node + a BREPcode source folder) and shown in the bubble |
+| `brepbubble.py` + `brepbuild.mjs` | BREPcode models built headlessly (Node + a BREPcode source folder) and shown in the bubble. `quick()` is asked early in `handle`: words about the model on screen, or one made before. Code from a link or an AI runs fenced: it can reach only the BREPcode folder and Bubbl's model folder |
+| `brepedit.py` | What can be said about a model on screen: sizes, a hole, a base, turning, undo (no AI), and which requests go to the AI. No windows in here |
+| `brepshelf.py` | The models kept: one folder each in Bubbl's data folder, `brep/models/<id>/` (record, code, shape, every step before) |
+| `brepshine.py` | The Shine materials by name, the words that change one, and the mesh the bubble draws. The lens side is `mag/turntable.py` (turning, the grab pad, the Shine panel) and `mag/shine.py` (the drawing, numpy only) |
 | `selfedit.py` | This harness. The agent may not edit it |
 | `tests/` | The checks. The agent may not edit them |
 

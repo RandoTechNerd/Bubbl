@@ -685,6 +685,16 @@ def unit_features():
     lm = brepbubble.light_mesh(cube, target=10)
     check("brep: the bubble mesh is small and fits a unit ball", len(lm) <= 10 and float(np.abs(lm).max()) <= 1.0001)
     brepbubble._cat = None
+    # a model already made: what is said about it, and what is not (the whole of it is tests/brep_bubble_check.py)
+    import brepedit, brepshine
+    code = "// Hook\nconst width = 22;       // [10:80] hook width, mm\nconst plateH = 70;      // [30:160] back plate height, mm\nconst angle = 10;       // [0:40] upward tilt of the arm, degrees\nreturn cube([width, plateH, 6]);"
+    change = lambda w: (brepedit.size_change(w, code, [], [22, 70, 6]) or {}).get("code", "")
+    check("brep: a size is changed by voice, with no AI", "width = 30;" in change("make it 30 mm wide") and "width = 44;" in change("make it twice as wide") and "plateH = 90;" in change("make the back plate taller by 2 cm") and "angle = 25;" in change("set the tilt to 25 degrees"))
+    check("brep: the whole model bigger", "scale(1.2, bubblPart1)" in change("make it 20 percent bigger") and "scale(2, bubblPart1)" in change("double its size"))
+    check("brep: not a size", not change("make it red") and not change("make a note") and not change("turn it left"))
+    check("brep: turned by voice", brepedit.turn_said("turn it left") == {"yaw": -45.0} and brepedit.turn_said("show me the back") == {"view": "back"} and brepedit.turn_said("turn the volume up") is None)
+    mat = brepshine.mat_for("plain"); red = brepshine.change("make it red", mat)[0]; holo = brepshine.change("add a hexagon hologram", red)[0]
+    check("brep: a color keeps the material, a hologram keeps the color", holo["color"] == red["color"] and holo["pattern"] == "hex" and brepshine.change("no hologram", holo)[0].get("holo") is None)
 
 
 def unit_recording():

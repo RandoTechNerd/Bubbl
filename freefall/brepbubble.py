@@ -6,6 +6,10 @@ Three ways in:
   - BREPcode links: models saved at brepcode.com/m/<name> ("show me the jet engine", "brepcode.com/m/hinged-coat-hook")
   - looks: "make it rainbow glitter", "show it in brushed steel" restyle what is turning
 
+Once it is up it can be turned by hand (drag, wheel) or by voice, changed ("20 percent wider", "add a hole", "make it red",
+"add a hexagon hologram"), undone, and pulled back up later ("bring back the phone stand"). See brepedit.py (the words and
+the changes), brepshelf.py (what it keeps), brepshine.py (materials), and mag/turntable.py and mag/shine.py (the lens side).
+
 It needs a BREPcode source folder (Settings > brepcode_src, else the newest BrepScript folder beside Bubbl) and Node.
 Without them, the BREPcode app or brepcode.com takes the request instead, as before.
 """
@@ -94,22 +98,66 @@ def source_root():
 
 
 def node():
-    return shutil.which("node") or (r"C:\Program Files\nodejs\node.exe" if os.path.exists(r"C:\Program Files\nodejs\node.exe") else None)
+    """Node, from the PATH or where its installers put it (an app started from the Dock or the Start menu has a short PATH)."""
+    spots = [r"C:\Program Files\nodejs\node.exe", "/opt/homebrew/bin/node", "/usr/local/bin/node", os.path.expanduser("~/.volta/bin/node")]
+    spots += sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/node")), key=lambda d: [int(x) for x in re.findall(r"\d+", d.split("node")[-2])] or [0], reverse=True)[:1]
+    return shutil.which("node") or next((d for d in spots if os.path.exists(d)), None)
 
 
 def available():
     return bool(source_root() and node())
 
 
-def _run(*args, timeout=90):
-    root = source_root()
-    out = subprocess.run([node(), os.path.join(HERE, "brepbuild.mjs"), root, *args], capture_output=True, text=True, timeout=timeout,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # Windows: no console window
-    line = (out.stdout or "").strip().splitlines()[-1:] or ['{"ok": false, "error": "no answer"}']
-    try:
-        return json.loads(line[0])
-    except ValueError:
-        return {"ok": False, "error": (out.stderr or out.stdout or "")[-300:]}
+def missing():
+    """What a build here still needs, in words, or ""."""
+    if not node(): return "Node, a free program from nodejs.org"
+    return "" if source_root() else "BREPcode's source folder beside Bubbl's, with its packages installed"
+
+
+_fence = {}
+
+
+def _fenced(root):
+    """Node flags that keep a model's code to the BREPcode folder and Bubbl's own model folder. A shared link or an AI wrote
+    that code: it draws a shape, and has no business reading or changing anything else on this computer. [] on a Node too old for it."""
+    if "flags" not in _fence:
+        try: v = [int(x) for x in re.findall(r"\d+", subprocess.run([node(), "--version"], capture_output=True, text=True, timeout=10, creationflags=NO_WINDOW).stdout)[:2]]
+        except Exception: v = [0, 0]
+        _fence["flags"] = "--permission" if v >= [23, 5] or (v[0] == 22 and v >= [22, 13]) else "--experimental-permission" if v[0] in (20, 21, 22) else ""
+    if not _fence["flags"]: return []
+    may = {os.path.realpath(root), root, HERE, os.path.realpath(HERE), CACHE, os.path.realpath(CACHE)} | {os.path.realpath(os.path.join(root, "node_modules", d)) for d in ("three", "manifold-3d", "brep-io-kernel")}
+    return [_fence["flags"], *[f"--allow-fs-read={d}" for d in sorted(may)], f"--allow-fs-write={CACHE}", f"--allow-fs-write={os.path.realpath(CACHE)}"]
+
+
+BUILD = os.path.join(HERE, "brepbuild.mjs")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)              # Windows: no console window
+STOPPED = "stopped"
+
+
+def _run(*args, timeout=90, stop=None, tick=None):
+    """One build in Node. Never waits past `timeout` seconds; `stop` (an event) ends it at once; tick(seconds) is told every
+    few seconds that it is still going. Always answers {"ok": ...}."""
+    root, exe = source_root(), node()
+    if not root or not exe: return {"ok": False, "error": f"I need {missing()}"}
+    os.makedirs(CACHE, exist_ok=True); fence = _fenced(root) if args and args[0] == "code" else []
+    try: job = subprocess.Popen([exe, *fence, BUILD, root, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=CACHE, creationflags=NO_WINDOW)
+    except OSError as e: return {"ok": False, "error": f"Node did not start ({type(e).__name__})"}
+    t0 = time.monotonic(); told = 0; out = err = ""; why = ""
+    while True:
+        try: out, err = job.communicate(timeout=0.2); break
+        except subprocess.TimeoutExpired: pass
+        took = time.monotonic() - t0; why = STOPPED if stop is not None and stop.is_set() else f"it was still not done after {timeout} seconds" if took > timeout else ""
+        if why:
+            job.kill()
+            try: job.communicate(timeout=3)
+            except subprocess.TimeoutExpired: pass
+            return {"ok": False, "error": why, "stopped": why == STOPPED}
+        if tick and int(took // 5) > told: told = int(took // 5); tick(took)
+    for line in reversed((out or "").strip().splitlines()):
+        try: got = json.loads(line)
+        except ValueError: continue
+        if isinstance(got, dict): return got
+    return {"ok": False, "error": (err or out or "no answer").strip().splitlines()[-1][:300] if (err or out or "").strip() else "no answer"}
 
 
 # ------------------------------------------------------------------ the catalogue
@@ -125,8 +173,10 @@ def catalog():
     try:
         if time.time() - os.path.getmtime(path) < 86400:
             with open(path, encoding="utf-8") as f:
-                _cat = json.load(f); return _cat
-    except OSError:
+                got = json.load(f)
+            if isinstance(got, list) and got:
+                _cat = got; return _cat
+    except (OSError, ValueError):
         pass
     if not available():
         _cat = []; return _cat
@@ -134,8 +184,11 @@ def catalog():
     _cat = got.get("families") or []
     if _cat:
         os.makedirs(CACHE, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(_cat, f)
+        os.replace(path + ".tmp", path)
+    else:
+        got, _cat = _cat, None; return got                          # it did not answer this time: ask again next time
     return _cat
 
 
@@ -181,23 +234,31 @@ def _fetch_link(slug):
     return str(data.get("payload") or ""), str(data.get("name") or slug)
 
 
-def build(kind, entry, params=None):
+def _cached(stl, days=None):
+    """A build from before, when both its files are whole; else None."""
+    try:
+        if days and time.time() - os.path.getmtime(stl) > days * 86400: return None
+        with open(stl + ".json", encoding="utf-8") as f: got = json.load(f)
+        return got if got.get("ok") and "dials" in got and os.path.getsize(stl) > 100 and os.path.exists(got.get("code", "")) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def build(kind, entry, params=None, stop=None, tick=None):
     """Build it. Returns {"ok", "stl", "title", "size", "triangles", "ms", "code"} or {"ok": False, "error"}."""
     import urllib.parse  # noqa: F401  (used by _fetch_link)
     os.makedirs(CACHE, exist_ok=True)
     if kind == "family":
         key = entry["id"] + ("-" + "-".join(f"{k}{v}" for k, v in sorted((params or {}).items())) if params else "")
         stl = os.path.join(CACHE, re.sub(r"[^\w.-]+", "_", key) + ".stl")
-        if os.path.exists(stl) and os.path.exists(stl + ".json") and not params:
-            with open(stl + ".json", encoding="utf-8") as f:
-                return json.load(f)
-        got = _run("family", entry["id"], stl, *[f"{k}={v}" for k, v in (params or {}).items()])
+        was = None if params else _cached(stl)
+        if was: return was
+        got = _run("family", entry["id"], stl, *[f"{k}={v}" for k, v in (params or {}).items()], stop=stop, tick=tick)
         title = entry["title"]
     else:
         stl = os.path.join(CACHE, "link-" + re.sub(r"[^\w.-]+", "_", entry["slug"]) + ".stl")
-        if os.path.exists(stl) and os.path.exists(stl + ".json") and time.time() - os.path.getmtime(stl) < 7 * 86400:
-            with open(stl + ".json", encoding="utf-8") as f:
-                return json.load(f)
+        was = _cached(stl, days=7)
+        if was: return was
         try:
             import urllib.parse
             code, name = _fetch_link(entry["slug"])
@@ -208,26 +269,26 @@ def build(kind, entry, params=None):
         src = stl[:-4] + ".js"
         with open(src, "w", encoding="utf-8") as f:
             f.write(code)
-        got = _run("code", src, stl, timeout=180)
+        got = _run("code", src, stl, timeout=180, stop=stop, tick=tick)
         title = entry.get("title") or name
     if not got.get("ok"):
-        return {"ok": False, "error": str(got.get("error", "it did not build"))[:200]}
+        return {"ok": False, "error": str(got.get("error", "it did not build"))[:200], "stopped": bool(got.get("stopped"))}
     out = {"ok": True, "stl": stl, "title": title, "size": got.get("size"), "triangles": got.get("triangles"), "ms": got.get("ms"),
-           "params": got.get("params") or [], "code": stl[:-4] + ".js", "kind": kind, "id": entry.get("id") or entry.get("slug")}
+           "params": got.get("params") or [], "dials": got.get("dials") or [], "code": stl[:-4] + ".js", "kind": kind, "id": entry.get("id") or entry.get("slug")}
     with open(stl + ".json", "w", encoding="utf-8") as f:
         json.dump(out, f)
     return out
 
 
-def build_code(code, title):
+def build_code(code, title, stop=None, tick=None):
     """Build code someone (or a model) wrote. Same answer as build()."""
     os.makedirs(CACHE, exist_ok=True)
     stl = os.path.join(CACHE, "written-" + re.sub(r"[^\w.-]+", "_", title.lower())[:40] + ".stl")
     with open(stl[:-4] + ".js", "w", encoding="utf-8") as f:
         f.write(code)
-    got = _run("code", stl[:-4] + ".js", stl, timeout=120)
+    got = _run("code", stl[:-4] + ".js", stl, timeout=120, stop=stop, tick=tick)
     if not got.get("ok"):
-        return {"ok": False, "error": str(got.get("error", "it did not build"))[:300]}
+        return {"ok": False, "error": str(got.get("error", "it did not build"))[:300], "stopped": bool(got.get("stopped"))}
     return {"ok": True, "stl": stl, "title": title, "size": got.get("size"), "triangles": got.get("triangles"), "ms": got.get("ms"),
             "params": [], "code": stl[:-4] + ".js", "kind": "written", "id": title}
 
@@ -313,7 +374,9 @@ def handle(st, plain, command, zoomer, app_first=False, write=None):
     p = plain.strip(" .?!")
     if app_first and not re.search(r"\bbubble\b", p, re.I):
         return False
+    import brepedit, brepshelf, brepshine                          # noqa: F401
     last = getattr(st, "last_brep", None)
+    if last is not None and not os.path.exists(last.get("stl", "")): last = None      # an old one, or one made on the website: nothing here to restyle or save
     if last is None:                                               # Bubbl restarted (or reloaded its source) since: the last one shown
         try:
             path = os.path.join(CACHE, "last.json")
@@ -350,16 +413,8 @@ def handle(st, plain, command, zoomer, app_first=False, write=None):
                 webbrowser.open("https://brepcode.com/?ask=" + urllib.parse.quote(last["title"]))
         st.acted = True; st.say(f"Opening {last['title']} in BREPcode.", "happy")
         return True
-    m = OUR_LOOK.match(p)
-    if last and m:
-        look = look_named(m.group("look") or m.group("look2") or "")
-        if look:
-            col, finish = LOOKS[look]
-            print(f"\n> {command}   (look: {look}, {finish})")
-            if not st.args.dry_run:
-                show(st, last, zoomer, look=look)
-            st.say(f"{look.capitalize()}.", "happy")
-            return True
+    if last and restyle(st, p, command, zoomer, last):
+        return True
     link = OUR_LINK.search(command)
     m = OUR_BUBBLE_MODEL.match(p)
     if not (link or m):
@@ -381,18 +436,20 @@ def handle(st, plain, command, zoomer, app_first=False, write=None):
         for attempt in range(2):
             if not code:
                 break
-            got = build_code(code, wanted[:40].title())
-            if got.get("ok") or attempt:
+            got = build_code(code, wanted[:40].title(), stop=_stop(st), tick=_still(zoomer, wanted))
+            if got.get("ok") or got.get("stopped") or attempt:
                 break
             code = write(wanted, got.get("error", ""), code)
         if not got.get("ok"):
-            st.say(f"I couldn't get {wanted} to build: {got.get('error', '')[:100]}", "sad"); return True
-        st.last_brep = got; show(st, got, zoomer); st.acted = True
-        st.say(f"Here is {wanted}, designed just now. Say a look, save it as an STL, or open it in BREPcode.", "happy")
+            st.say("Stopped." if got.get("stopped") else f"I couldn't get {wanted} to build: {got.get('error', '')[:100]}", "heard" if got.get("stopped") else "sad"); return True
+        if not keep_and_show(st, got, zoomer, command): return True
+        st.acted = True; st.say(f"Here is {wanted}, designed just now. Drag it to turn it, or tell me what to change.", "happy")
         return True
     if not hit:
         return False
     if not available():
+        if re.search(r"\bin (?:the |a )?bubb(?:le|l)\b", p, re.I) and not st.args.dry_run:
+            print(f"\n> {command}   (BREPcode in the bubble: missing {missing()})"); st.say(f"To build it here in the bubble I need {missing()}.", "heard"); return True
         return False                                               # no BREPcode source here: the app or the website takes it, as before
     kind, entry = hit
     what = entry.get("title") or entry.get("id")
@@ -400,29 +457,230 @@ def handle(st, plain, command, zoomer, app_first=False, write=None):
     if st.args.dry_run:
         return True
     zoomer.bubble(f"Building {what}...", "working", ttl=60)
-    t0 = time.time(); got = build(kind, entry)
+    t0 = time.time(); got = build(kind, entry, stop=_stop(st), tick=_still(zoomer, what))
     if not got.get("ok"):
-        st.say(f"{what} didn't build: {got.get('error', '')[:120]}", "sad"); return True
+        st.say("Stopped." if got.get("stopped") else f"{what} didn't build: {got.get('error', '')[:120]}", "heard" if got.get("stopped") else "sad"); return True
     print(f"   built in {time.time() - t0:.1f} s: {got.get('triangles')} triangles, {got.get('size')} mm")
-    st.last_brep = got
-    show(st, got, zoomer)
+    if not keep_and_show(st, got, zoomer, command): return True
     sz = got.get("size") or []
     st.acted = True
-    st.say(f"{got['title']}" + (f", {sz[0]:g} by {sz[1]:g} by {sz[2]:g} millimetres" if len(sz) == 3 else "") + ". Say a look like rainbow glitter, save it as an STL, or open it in BREPcode.", "happy")
+    st.say(f"{got['title']}" + (f", {sz[0]:g} by {sz[1]:g} by {sz[2]:g} millimetres" if len(sz) == 3 else "") + ". Drag it to turn it, or tell me what to change.", "happy")
     return True
 
 
-def show(st, got, zoomer, look=None):
-    look = look or getattr(st, "brep_look", None) or "plain"
-    st.brep_look = look; st.last_brep = got
+def _stop(st):
+    """The event "stop" sets while Bubbl is busy, so a build ends when the person says so."""
+    return getattr(getattr(st, "listener", None), "stop", None)
+
+
+def _still(zoomer, what):
+    return lambda t: zoomer.bubble(f"Still building {what}... {int(t)} s. Say stop to stop.", "working", ttl=30)
+
+
+def keep_and_show(st, got, zoomer, asked=""):
+    """A model just built: onto the shelf, and up on screen. False (having said why) when it cannot be shown."""
+    import brepshelf, brepshine
+    look = getattr(st, "brep_look", None) or "plain"
+    try: m = brepshelf.new(got, asked=asked, mat=brepshine.mat_for(look), look=look)
+    except OSError as e:
+        print(f"   (could not keep the model: {e})"); st.last_brep = got; show(st, got, zoomer); return True       # a full disk: still show it
+    return show_kept(st, m, zoomer)
+
+
+def as_built(m):
+    """A kept model the way the rest of this file knows one (last_brep)."""
+    import brepshelf
+    return {"ok": True, "stl": brepshelf.stl_path(m), "code": brepshelf.code_path(m), "title": m["title"], "size": m.get("size") or [], "triangles": m.get("triangles"), "kind": m.get("kind"), "id": m.get("source") or m["id"], "shelf": m["id"], "look": m.get("look")}
+
+
+def show_kept(st, m, zoomer):
+    """Put a kept model on screen. A missing or broken shape is built again from its code. False, having said why, when neither works."""
+    import brepshelf, brepshine
+    stl = brepshelf.stl_path(m)
+    try: brepshine.bubble_file(stl)
+    except Exception as e:
+        print(f"   (its shape can't be read: {type(e).__name__}: {e}; building it again)")
+        try:
+            with open(brepshelf.code_path(m), encoding="utf-8") as f: code = f.read()
+        except OSError: code = ""
+        zoomer.bubble(f"Building {m['title']} again...", "working", ttl=60); got = build_code(code, m["title"], stop=_stop(st), tick=_still(zoomer, m["title"])) if code.strip() else {"ok": False, "error": "its code is gone too"}
+        try:
+            if got.get("ok"): shutil.copyfile(got["stl"], stl); brepshine.bubble_file(stl)
+        except Exception as e2: got = {"ok": False, "error": str(e2)}
+        if not got.get("ok"): st.say("Stopped." if got.get("stopped") else f"I found {m['title']}, but it can't be shown: {got.get('error', '')[:100]}", "sad"); return False
+    st.brep_model = m; st.last_brep = as_built(m); show(st, st.last_brep, zoomer, look=m.get("look"), mat=m.get("mat")); return True
+
+
+def restyle(st, p, command, zoomer, last):
+    """Said something about how it looks: its colour, its material, how shiny, the hologram. True when it was that."""
+    import brepedit, brepshelf, brepshine
+    m = brepshelf.load(last.get("shelf")); mat = (m or {}).get("mat") or last.get("mat") or brepshine.mat_for((m or last).get("look") or "plain"); look = (m or last).get("look")
+    got = OUR_LOOK.match(p); words = (got.group("look") or got.group("look2") or "") if got else ""; named = look_named(words); new = brepshine.change(p, mat)
+    if brepedit._NEW.match(p): return False                         # "make me a gold ring" is a new thing, not this one in gold
+    if named:                                                       # the look has to be all of it: "make the base gold" is about a part, "put it by the glass door" about nothing here
+        said = {named, *(a for a, n in LOOK_ALIASES.items() if n == named)}; rest = min((re.sub(r"\b" + re.escape(a) + r"\b", " ", " ".join(_words(words.replace("-", " ")))) for a in said if re.search(r"\b" + re.escape(a) + r"\b", " ".join(_words(words.replace("-", " "))))), key=len, default="x")
+        if [w for w in rest.split() if w not in ("look", "like", "it", "that", "this", "made", "out", "all", "with", "finish", "material", "color", "colour", "effect", "coat", "filament", "nice", "real", "to", "be")]: named = None
+    if not named and p.lower() in LOOKS and p.lower() != "chrome": named = p.lower()               # just its name, with one on screen (Chrome is the browser)
+    if named and (new is None or re.search(r"\b" + re.escape(named) + r"\b", p, re.I)):                # a look by its own name beats a word in it: "ruby red" is the look, "red" is the colour
+        col, finish = LOOKS[named]; print(f"\n> {command}   (look: {named}, {finish})"); mat, words, look = brepshine.mat_for(named), named.capitalize(), named
+    elif new: mat, words, _ = new; print(f"\n> {command}   (look: {words.lower()})")
+    else: return False
+    if not st.args.dry_run:
+        if m: brepshelf.styled(m, mat, look); st.brep_model = m
+        show(st, last, zoomer, look=look, mat=mat)
+    st.say(f"{words}.", "happy"); return True
+
+
+def show(st, got, zoomer, look=None, mat=None):
+    """Puts a built model in the bubble. got: from build(), build_code() or as_built(). mat: its material (brepshine), or the named look's own."""
+    import brepshine
+    look = look or getattr(st, "brep_look", None) or "plain"; mat = mat or brepshine.mat_for(look)
+    st.brep_look = look if look in LOOKS else "plain"; st.last_brep = {**got, "look": look, "mat": mat}
     try:
         os.makedirs(CACHE, exist_ok=True)
-        with open(os.path.join(CACHE, "last.json"), "w", encoding="utf-8") as f:
-            json.dump({**got, "look": look}, f)
-    except OSError:
+        with open(os.path.join(CACHE, "last.json.tmp"), "w", encoding="utf-8") as f:
+            json.dump(st.last_brep, f)
+        os.replace(os.path.join(CACHE, "last.json.tmp"), os.path.join(CACHE, "last.json"))
+    except (OSError, TypeError):
         pass
-    col, finish = LOOKS.get(look, LOOKS["plain"])
-    sz = got.get("size") or []
-    label = got["title"] + (f": {sz[0]:g} x {sz[1]:g} x {sz[2]:g} mm" if len(sz) == 3 else "")
-    zoomer._send({"cmd": "model", "kind": "mesh", "mesh": bubble_mesh(got["stl"]), "label": label, "colour": list(col), "finish": finish,
-                  "hint": f"{look.title()} look. Say: save it as an STL, or open it in BREPcode", "ttl": 180}, timeout=1.0)
+    finish = LOOKS.get(look, LOOKS["plain"])[1]; sz = got.get("size") or []
+    label = got["title"] + (f": {sz[0]:g} x {sz[1]:g} x {sz[2]:g} mm" if len(sz) == 3 else ""); style = os.path.join(os.path.dirname(got["stl"]), "style.json") if got.get("shelf") else ""
+    return zoomer._send({"cmd": "model", "kind": "mesh", "mesh": brepshine.bubble_file(got["stl"]), "label": label, "colour": list(mat.get("color") or (125, 211, 252)), "finish": finish, "id": got.get("shelf") or os.path.basename(got["stl"]),
+                         "look": look, "mat": mat, "style": style, "hint": "Drag to turn, scroll to zoom, double-click to spin. Say: open the shine lab", "ttl": 300}, timeout=1.0)
+
+
+# ------------------------------------------------------------------ a model already made: turn it, change it, pull one back up
+def quick(st, plain, command, zoomer, write=None):
+    """Asked before anything else in Bubbl gets a look, because "turn it left", "undo" and "make it wider" mean the model
+    while one is on screen, and other things when none is. Costs nothing unless the words fit. True when it was ours.
+    write: a function that answers cad_writer()'s function, or None without AI."""
+    import brepedit as E, brepshelf as shelf
+    p = re.sub(r"^(?:(?:ok(?:ay)?|now|then|and|so|please|can you|could you|will you|would you|let'?s|i want you to|bubbl),? )+", "", plain.strip(" .?!"), flags=re.I); p = re.sub(r",? (?:please|now|for me)$", "", p, flags=re.I)
+    if not p or len(p) > 240: return False
+    # ---- the shelf, with or without one on screen
+    if E.OUR_LIST.match(p):
+        print(f"\n> {command}   (BREPcode models kept)"); all_ = shelf.everything()
+        if not all_: st.say("I haven't made any models yet. Say: make me a phone stand.", "heard"); return True
+        st.brep_list = [m["id"] for m in all_[:10]]; line = lambda n, m: f"{n}. {m['title']}, {shelf.when(m['used'])}" + (f", {len(m['changes'])} change{'s' if len(m['changes']) != 1 else ''}" if m["changes"] else "")
+        st.say(f"{len(all_)} model{'s' if len(all_) != 1 else ''}. " + ". ".join(line(n, m) for n, m in enumerate(all_[:6], 1)) + ". Say: show me number 2.", "heard"); return True
+    m = E.OUR_NTH.match(p)
+    if m and getattr(st, "brep_list", None):
+        n = int(E._num(m.group("n")) or 0); got = shelf.load(st.brep_list[n - 1]) if 1 <= n <= len(st.brep_list) else None
+        if got: return _recall(st, got, command, zoomer)
+    m = E.OUR_FORGET.match(p)
+    if m and (m.group("w") or m.group("w2")):
+        hits = shelf.find(m.group("w") or m.group("w2"))
+        if hits:
+            print(f"\n> {command}   (BREPcode model off the shelf: {hits[0]['title']})")
+            if not st.args.dry_run:
+                info = (zoomer.ping() or {}).get("model") or {}; shelf.remove(hits[0]); st.last_brep = None; st.brep_model = None
+                if info.get("id") == hits[0]["id"]: zoomer.spot_clear()
+            st.say(f"{hits[0]['title']} is off the shelf. Its files are in the removed folder if you want them back.", "heard"); return True
+    m = E.OUR_RECALL.match(p)
+    if m and E._MINE.search(p) and not re.search(r"\b(?:window|tab|page|email|mail|file|folder|app|song|video|chrome|browser|desktop)\b", p, re.I):
+        what = next(w for w in m.group("w1", "w2", "w3", "w4", ) if w) if any(m.group("w1", "w2", "w3", "w4")) else ""; words = shelf._words(re.sub(r"\b(?:up|back|again|on (?:the )?screen)\b", " ", what)); hits = shelf.find(what)
+        if hits and (words or re.search(r"\bmodel|one\b", what, re.I) or what.lower() in ("it", "that")) and not (what.lower() in ("it", "that") and time.time() - hits[0]["used"] > 1800):
+            if re.search(r"\b(?:previous|other) (?:3d )?model\b", p, re.I) and len(hits) > 1: hits = hits[1:]
+            return _recall(st, hits[0], command, zoomer)
+        if re.search(r"\bmodel\b", p, re.I) and words and not st.args.dry_run:
+            print(f"\n> {command}   (BREPcode models kept: none like that)"); st.say(f"I have no kept model like that. Say: show my models, to hear what there is.", "heard"); return True
+    # ---- the one on screen
+    turn = E.turn_said(p); looks = E.OUR_LAB.match(p) or E.OUR_LAB_OFF.match(p)
+    if not (turn or looks or E.OUR_CLOSE.match(p) or E.OUR_UNDO.match(p) or E.OUR_ORIGINAL.match(p) or E.OUR_ASK_SIZE.match(p) or E.OUR_ASK_DIALS.match(p) or E.needs_ai(p) or E.OUR_BY.match(p) or E.OUR_TO.match(p) or E.OUR_TIMES.match(p) or E.OUR_HOLE.match(p) or E.OUR_BASE.match(p) or E.OUR_RENAME.match(p) or _about_looks(p)):
+        return False
+    info = zoomer.ping() if not st.args.dry_run else None; info = info if isinstance(info, dict) else {}; up = info.get("model") if info.get("showing") == "model" else None
+    if not up:
+        return False
+    m = shelf.load(up.get("id"))
+    if turn:
+        print(f"\n> {command}   (the model: {', '.join(f'{k} {v}' for k, v in turn.items())})"); zoomer._send({"cmd": "model", "turn": True, **turn}); zoomer.bubble("", "happy", ttl=10); st.acted = True; return True
+    if looks:
+        off = bool(E.OUR_LAB_OFF.match(p)); print(f"\n> {command}   (the Shine panel{' away' if off else ''})"); zoomer._send({"cmd": "model", "turn": True, "lab": not off}, timeout=1.5); st.acted = True
+        zoomer.bubble("", "happy", ttl=10) if off else st.say("Here's the shine lab. Pick one, or say any look.", "happy"); return True
+    if E.OUR_CLOSE.match(p):
+        print(f"\n> {command}   (the model put away)"); zoomer.spot_clear(); zoomer.bubble("", "happy", ttl=10); return True
+    if m is None: return False
+    last = as_built(m); size = m.get("size") or []
+    if E.OUR_ASK_SIZE.match(p) and len(size) == 3:
+        print(f"\n> {command}   (the model's size)"); st.say(f"{size[0]:g} wide, {size[1]:g} deep and {size[2]:g} tall, in millimeters.", "happy"); return True
+    try:
+        with open(shelf.code_path(m), encoding="utf-8") as f: code = f.read()
+    except OSError: code = ""
+    if E.OUR_ASK_DIALS.match(p):
+        ds = [d for d in E.dials(code, m.get("dials") or []) if d["note"]][:7]; print(f"\n> {command}   (what can be changed: {len(ds)})")
+        st.say("You can change: " + "; ".join(re.sub(r",\s*(?:mm|degrees?)\b.*$|\s*\([^)]*\)", "", d["note"]) for d in ds) + "; or the whole size." if ds else "The whole size, its color and material, or ask me to add something.", "heard"); return True
+    if E.OUR_UNDO.match(p) or E.OUR_ORIGINAL.match(p): return _undo(st, m, command, zoomer, everything=bool(E.OUR_ORIGINAL.match(p)))
+    r = E.OUR_RENAME.match(p)
+    if r and re.match(r"^(?:call|name|rename)\b", p, re.I):
+        print(f"\n> {command}   (the model's name: {r.group('t')})"); shelf.rename(m, r.group("t").strip()[:1].upper() + r.group("t").strip()[1:]); show_kept(st, m, zoomer); st.say(f"It's called {m['title']} now.", "happy"); return True
+    done = E.size_change(p, code, m.get("dials") or [], size) if code else None
+    if done is None and restyle(st, p, command, zoomer, last): return True
+    if done is None and code and (E.OUR_HOLE.match(p) or E.OUR_BASE.match(p)):
+        try:
+            t = read_stl(shelf.stl_path(m)).reshape(-1, 3); done = E.simple_add(p, code, (t.min(0).tolist(), t.max(0).tolist()))
+        except Exception as e: print(f"   (its shape can't be measured: {e})")
+    if done and done.get("say"): print(f"\n> {command}   (the model: as far as it goes)"); st.say(done["say"], "heard"); return True
+    if done: print(f"\n> {command}   (the model: {done['words']})"); return _rebuild(st, m, done["code"], p, done["words"], zoomer)
+    if not code or not E.needs_ai(p): return False
+    writer = write() if write else None
+    if writer is None: print(f"\n> {command}   (the model: needs an AI)"); st.say("That one needs an AI connected. Without one I can change its sizes, add a hole or a base, and change its look.", "heard"); return True
+    print(f"\n> {command}   (the model: changed by the connected AI)"); zoomer.bubble("Working out the change...", "thinking", ttl=90); stop = _stop(st)
+    want = (f"this change to an existing model called \"{m['title']}\": {p}. Keep everything else about it as it is: the same sizes, the same names and the same slider lines, plus a new slider line for any new size. "
+            f"Send the whole new code.\n\nThe model's code now:\n{code}"); new = writer(want, None, None); err = "no code came back"
+    for again in (False, True):
+        if stop is not None and stop.is_set(): st.say("Stopped. It's as it was.", "heard"); return True
+        if not new: break
+        got = build_code(new, f"{m['title']} change", stop=stop, tick=_still(zoomer, m["title"]))
+        if got.get("ok") or got.get("stopped"): return _settle(st, m, got, new, p, "Done", zoomer)
+        err = got.get("error", ""); new = None if again else writer(want, err, new)
+    st.say(f"I couldn't get that change to build, so it's as it was: {err[:90]}", "sad"); return True
+
+
+def _about_looks(p):
+    """Could this be about how it looks? A cheap first sift; restyle() decides."""
+    import brepshine as S
+    return bool(S.OUR_OFF.match(p) or S.OUR_SET.match(p) or S.OUR_ADD.match(p) or S.OUR_MORE.match(p) or S.OUR_COLOUR.match(p) or OUR_LOOK.match(p) or p.lower() in LOOKS or re.search(r"\b(?:pattern|hologram)\b", p, re.I))
+
+
+def _recall(st, m, command, zoomer):
+    import brepshelf as shelf
+    print(f"\n> {command}   (BREPcode model kept: {m['title']})")
+    if st.args.dry_run: return True
+    shelf.used(m)
+    if show_kept(st, m, zoomer): st.acted = True; n = len(m["changes"]); st.say(f"Here's {m['title']}, from {shelf.when(m['made'])}" + (f", with your {n} change{'s' if n != 1 else ''}" if n else "") + ".", "happy")
+    return True
+
+
+def _rebuild(st, m, code, asked, words, zoomer):
+    zoomer.bubble(f"{words[:1].upper()}{words[1:]}...", "working", ttl=60); return _settle(st, m, build_code(code, f"{m['title']} change", stop=_stop(st), tick=_still(zoomer, m["title"])), code, asked, words, zoomer)
+
+
+def _settle(st, m, got, code, asked, words, zoomer):
+    """A change has been built, or not: keep it and show it, or leave the model as it was and say so."""
+    import brepshelf as shelf, brepshine
+    if got.get("ok"):
+        try: brepshine.bubble_file(got["stl"])                       # it has a surface that can be shown, before the old one is replaced
+        except Exception as e: got = {"ok": False, "error": str(e)}
+    if not got.get("ok"): st.say("Stopped. It's as it was." if got.get("stopped") else f"That didn't build, so it's as it was: {got.get('error', '')[:100]}", "heard" if got.get("stopped") else "sad"); return True
+    try: shelf.changed(m, got, code, asked)
+    except OSError as e: st.say(f"I couldn't save that change ({type(e).__name__}), so it's as it was.", "sad"); return True
+    if show_kept(st, m, zoomer): st.acted = True; sz = m.get("size") or []; st.say(f"{words[:1].upper()}{words[1:]}." + (f" It's {sz[0]:g} by {sz[1]:g} by {sz[2]:g} now." if len(sz) == 3 else "") + " Say undo to go back.", "happy")
+    return True
+
+
+def _undo(st, m, command, zoomer, everything=False):
+    import brepshelf as shelf
+    print(f"\n> {command}   (the model: {'back to the start' if everything else 'undo'})")
+    if not m["changes"]: st.say("This is how it was first made. There's nothing to undo.", "heard"); return True
+    if everything:
+        while len(m["changes"]) > 1:                                 # the steps between go; the first one is what is built
+            try: os.remove(os.path.join(shelf.folder(m), f"v{len(m['changes'])}.js"))
+            except OSError: pass
+            m["changes"].pop()
+    code = shelf.before(m)
+    if not code: st.say("I can't find how it was before that change.", "sad"); return True
+    zoomer.bubble("Putting it back...", "working", ttl=60); got = build_code(code, f"{m['title']} change", stop=_stop(st), tick=_still(zoomer, m["title"]))
+    if not got.get("ok"): st.say("Stopped." if got.get("stopped") else f"I couldn't put it back: {got.get('error', '')[:100]}", "sad"); return True
+    last = shelf.undone(m, got, code)
+    if show_kept(st, m, zoomer): st.acted = True; st.say("Back to how it was first made." if everything else f"Undone: {last.get('what', 'the last change')}.", "happy")
+    return True

@@ -1360,6 +1360,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         if OUR_DRAW_CLOSE.match(plain.strip(" .?!")) and zoomer.showing() not in ("", "cover", None):
             print(f"\n> {command}   (put away what I was showing)"); zoomer.spot_clear(); zoomer.media("clear"); zoomer.bubble("", "happy", ttl=15); self.last_shape = None
             return                                                      # "close the zoom" while a close-up is up: ours, not the Zoom app
+        if brepbubble.quick(self, plain, command, zoomer, write=self.cad_writer):      # a BREPcode model on screen, or one made before: turn it, change it, pull it back up
+            return
         # "Can you magnify the step files text? I can't read it." The request is the first sentence; the rest is why, and only a model needs that.
         first = split_sentences(command)[0]
         rest_ = command[len(first):].strip()

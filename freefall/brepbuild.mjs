@@ -22,7 +22,7 @@ try {
     await say({ ok: true, families: FAMILIES.map((f) => ({ id: f.id, category: f.category, title: f.title, names: (f.names || []).slice(0, 6), examples: (f.examples || []).slice(0, 2), summary: f.summary || "" })) });
   }
   const { build, toSTL } = await from("index.js");
-  let shape, title = "", params = [];
+  let shape, title = "", params = [], dials = [];
   const t0 = performance.now();
   if (what === "family") {
     const [id, out, ...kv] = rest;
@@ -36,6 +36,8 @@ try {
     const code = familyCode(f, resolved.values);
     ({ shape } = runEditorCode(code));
     title = f.title; params = Object.entries(resolved.values || {}).slice(0, 16);
+    // what each size is called and the words people use for it, so "make it taller" finds the right one with no AI
+    dials = Object.entries(f.params || {}).map(([name, d]) => ({ name, label: d.label || "", say: d.say || [], more: d.more || [], less: d.less || [] }));
     rest.splice(0, rest.length, out, code);
   } else if (what === "code") {
     const [file, out] = rest;
@@ -54,7 +56,7 @@ try {
   for (const m of stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) {      // a loop, not Math.min(...all): big models overflow the stack
     nv++; for (let k = 0; k < 3; k++) { const x = +m[k + 1]; if (x < lo[k]) lo[k] = x; if (x > hi[k]) hi[k] = x; }
   }
-  await say({ ok: true, ms: Math.round(performance.now() - t0), triangles: nv / 3, size: hi.map((h, k) => +(h - lo[k]).toFixed(1)), params, title });
+  await say({ ok: true, ms: Math.round(performance.now() - t0), triangles: nv / 3, size: hi.map((h, k) => +(h - lo[k]).toFixed(1)), params, dials, title });
 } catch (e) {
   await say({ ok: false, error: String(e?.message || e).slice(0, 500) });
 }

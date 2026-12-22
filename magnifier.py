@@ -241,7 +241,7 @@ class Magnifier(QWidget):
             lens = {"at": [int(self._ai_pos[0]), int(self._ai_pos[1])], "target": [int(self._ai["tx"]), int(self._ai["ty"])]} if (self._ai is not None and self._ai_shown) else None   # raw pixels: where the lens is, and where it is going
             return {"ok": True, "app": APP_NAME, "version": VERSION, "busy": self._is_active, "frame_closed": self.spot.frame_closed, "bubble": [int(spot[0]), int(spot[1])] if spot else None, "spot": self.spot.active(),
                     "lens": lens, "bubble_size": round(self.home.k, 3), "bubble_card": self._card_raw(), "bubble_box": [self.home.x(), self.home.y(), self.home.width(), self.home.height()] if self.home.isVisible() else None,
-                    "showing": ("zoom" if self.spot._zoom is not None else "model" if self.spot._model is not None else "sketch" if self.spot._sketch is not None else "diagram" if self.spot._diagram is not None else "cover" if self.spot._cover is not None else "spot") if self.spot.active() else ""}
+                    "showing": ("zoom" if self.spot._zoom is not None else "model" if self.spot._model is not None else "sketch" if self.spot._sketch is not None else "diagram" if self.spot._diagram is not None else "cover" if self.spot._cover is not None else "spot") if self.spot.active() else "", "model": ({"id": self.spot._model.get("id"), **self.spot.table.state()} if self.spot.active() and self.spot._is_mesh() else None)}
         if cmd == "release": self._ai_release(); return {"ok": True}
         if cmd == "resense":                       # as after a screen change (the tests use it); "work": [l, t, r, b] logical stands in a smaller work area, [] puts the real one back
             wk = msg.get("work")
@@ -324,9 +324,11 @@ class Magnifier(QWidget):
             return {"ok": True}
         if cmd == "model":
             if msg.get("clear"): self.spot.clear(); return {"ok": True}
+            if msg.get("turn"): return {"ok": self.spot.turn(msg), "model": self.spot.table.state()}      # the one already showing: view, yaw, pitch, zoom, spin, lab
             spec = {"kind": str(msg.get("kind", "box"))[:12], "dims": {str(k)[:6]: float(v) for k, v in (msg.get("dims") or {}).items() if isinstance(v, (int, float))}, "label": str(msg.get("label", ""))[:80],
                     "hint": str(msg.get("hint", ""))[:90], "colour": [int(v) for v in (msg.get("colour") or [125, 211, 252])][:3],
-                    "mesh": str(msg.get("mesh", ""))[:400], "finish": str(msg.get("finish", "matte"))[:12]}
+                    "mesh": str(msg.get("mesh", ""))[:400], "finish": str(msg.get("finish", "matte"))[:12], "id": str(msg.get("id", ""))[:80], "look": str(msg.get("look", ""))[:40] or None,
+                    "mat": msg.get("mat") if isinstance(msg.get("mat"), dict) else None, "style": str(msg.get("style", ""))[:400]}
             scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
             self.spot.show_model(scr, spec, max(2.0, min(600.0, float(msg.get("ttl", 60))))); self.home.raise_()
             return {"ok": True}

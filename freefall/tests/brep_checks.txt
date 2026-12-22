@@ -1,0 +1,15 @@
+# BREPcode models: these must stay what they were when no model is on screen (practice mode has none up). What happens with
+# one on screen is tests/brep_bubble_check.py. Run: python tests\route_check.py tests\brep_checks.txt
+undo => !the model
+zoom in => !the model
+make it bigger => !the model
+go back => !the model
+close it => !the model
+turn the volume up => !the model
+move the window to the left half => !the model
+add milk to my shopping list => !the model
+make me a phone stand => brepcode bubble: family phone-stand
+make me a gold phone stand => brepcode bubble: family phone-stand
+show me my models => brepcode models kept
+what models have you made => brepcode models kept
+bring back the window => !brepcode model
