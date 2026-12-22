@@ -215,6 +215,7 @@ Also in 0.4.1, from work since 0.4.0:
 | "set a timer for 10 minutes", "pasta timer for 12 minutes", "remind me in 20 minutes to call Dana", "how much time is left", "pause the timer", "add 5 minutes to the timer", "cancel all timers", "make the timer bigger" | **Timers** you can read across the room: a big countdown card per timer (several at once), drag them anywhere. It chimes and says so when time is up; "stop" or "OK" (no wake phrase needed while it rings) or a click puts it away. |
 | "make my timer a sand timer", "set a 5 minute timer with number tubes", "make me a futuristic clock", "make me a counter", then "make it bigger", "make it 600 by 400", "make it red", "flip it over", "undo" | **Clocks, timers and counters in any style**, in a window of their own, with no AI. Five looks come ready: plain, sand timer, number tubes, futuristic and clock face. Bubbl keeps the time whatever the look, so changing it never changes or loses a timer. **Edit** in the window has colors, size, style and the HTML itself, shown as you type, with Undo and Original. "save it as kitchen", then "bring back kitchen". |
 | "make me a snake game in a 500 by 500 window", "build a tip calculator", "make a timer that looks like a lava lamp", "a score keeper for ping pong", then "add a moon to it" | **Anything a web page can be**, written by your AI as HTML and shown in a window at the size you say. Ask again to change it. The page is sealed off: no internet, files, camera, microphone or say over Bubbl, and one that freezes is closed. |
+| "in 30 minutes, click the chat with Miriam and respond I'll be right there, and then click send", "at 5, open Spotify", "send this email in 10 minutes", "watch this video until it exports, and as soon as it does, attach it to this email to Dana and click send", "what do you have scheduled", "cancel the message to Miriam" | **Things to do later.** Bubbl reads back who gets it, in which app, what it says and when, and asks for your yes then, so it isn't stuck waiting for one later. See **Later** below. |
 | "what time is it in Tokyo", "how many days until Christmas", "what's the weather" ("my city is Seattle"), "do I need an umbrella", "set an alarm for 7 am", "what's an 18 percent tip on 75", "convert 350 Fahrenheit to Celsius", "flip a coin", "how do you spell necessary", "is it free", "tell me a joke" | **Built-in answers** for the everyday requests people make most, with no AI: of a test list of 1,000 (tests/common_requests.txt), all 967 that apply to the app are answered on the PC. Weather comes from Open-Meteo (free, no key); longer answers show in a card. |
 | "simple replies on", "keep it short", "turn off simple replies" | **Simple replies**: one short, plain sentence for every answer (also a switch in Settings). |
 | "what can my camera see", "tag the things on my webcam" | One picture from your camera, with everyday things boxed and named (person, cup, phone, laptop...), in a glass card. The picture is deleted when the card closes. |
@@ -322,6 +323,21 @@ out dates, times and phone numbers and says so; and shows the working ("Added 6 
 **Pointing and magnifying.** "Put an arrow pointing at Save As", "point at this" (what the pointer is on), "magnify the
 second paragraph", "zoom into paragraph 2", "magnify this button". "Square lens", "make the lens a rectangle", and "close
 the lens" when you're done.
+
+**Later.** Say when, then what: "in 30 minutes, ...", "at 5:30 pm, ...", "tomorrow at 9, ...", or "when the export finishes, ...".
+For a message or an email, Bubbl works out who and where right away, reads it all back, and asks for your yes. That yes covers
+exactly those people, that app, those words and that file, once. When it's time, it says so and waits a few seconds: say "stop"
+(no name needed) and it holds, or keep using the mouse and it waits. Right before Send it checks that the right chat or email is open and says what you agreed to.
+If anything is different (another Miriam, a group, words already in the box, a changed email, a locked screen), it asks out loud
+and waits. It never picks someone with a similar name. "Go ahead" or "skip it" answers it.
+
+- **Look after them:** "what do you have scheduled", "move the message to Miriam to 6 pm", "change the message to Miriam to say
+  ...", "cancel the message to Miriam", "cancel everything scheduled".
+- **Exports:** it watches the program's own words and the new file in Videos, Desktop, Documents or Downloads, and goes on only
+  when the file is whole. If it can't tell, it says so.
+- **Kept through a restart**, in `schedule.json` beside your settings, on this computer only. If the time went by while Bubbl was
+  closed or the computer slept, it asks first. The computer has to be awake and unlocked, with Bubbl running.
+- **Still asked at the time:** buying, deleting, publishing, printing. Passwords stay off limits. Jobs can't repeat yet.
 
 **Send by saying so.** In a chat or prompt box (Claude, ChatGPT and the like), end what you're saying with "send message",
 "end of message", "prompt now", "Bubbl enter", "Bubbl send" or "Bubbl click send", or say one on its own right after. No

@@ -23,7 +23,7 @@ class SpeechMixin:
 
     # ---- talking back
     def say(self, text, mood="heard"):
-        if ff.load_settings().get("simple") and len(text) > 90:
+        if ff.load_settings().get("simple") and len(text) > 90 and not getattr(self, "_whole", False):
             text = ff.simple_words(text)                       # Simple replies: the first sentence (and a question, if one is asked)
         if voice.CUSTOM["name"]:
             text = re.sub(r"\b(Hey|OK) Bubbl\b", lambda m: f"{m.group(1)} {voice.CUSTOM['name']}", text)    # their name for it, in every reply
@@ -267,7 +267,7 @@ class SpeechMixin:
             print("   (you already said yes to this a moment ago)")       # the same request, the same window: asked once, not again for the click
             return True
         sendish = re.search(r"\b(?:send|submit|post|enter)\b", what, re.I)
-        if sendish and getattr(self, "said_send", False):
+        if sendish and getattr(self, "said_send", False) and not getattr(self, "_later", False):     # a job set for later asks at the time
             hwnd = self.window()
             if not ff.CAREFUL_PLACES.search((screen.window_title(hwnd) if hwnd else "") + " " + (source.where(hwnd) if hwnd else "")):
                 print("   (your request said to send it: no need to ask again)")     # mail and anything to do with buying still ask, always

@@ -138,6 +138,7 @@ TOP_HOWTO = [
     ("stop you talking", "Say be quiet, or turn off Speak replies out loud in Settings. Headphone mode on makes me talk you through everything."),
     ("connect earbuds", "Say connect my earbuds, or the device's name. Bluetooth itself only turns on or off after a yes."),
     ("change the volume", "Say turn it up a notch, volume down, set the volume to 30, or mute the sound."),
+    ("schedule a message", "Say in 30 minutes, message, a name, saying, and the words. I read it back and ask once, then send it at that time. What do you have scheduled lists them."),
     ("find something on a page", "Say find the text that says, and the words, or find the comment by, and a name. I scroll there and stop with it in the middle."),
     ("set a timer", "Say set a timer for 10 minutes. Cancel the timer stops it."),
     ("improve you", "Say improve yourself so, and what you want. I change a copy of my code, test it, and ask you before I keep it. Needs my source version and an AI: a coding tool like Claude Code or Codex, a local model, or an AI key."),

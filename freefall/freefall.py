@@ -53,6 +53,7 @@ import timers           # big on-screen countdowns, several at once
 import pages            # windows built from HTML: any clock, timer or counter, and whatever else is asked for
 import aboutme          # questions about Bubbl itself, answered from this copy: its settings, parts, changes and guide
 import common           # built-in answers with no AI: the time anywhere, dates, weather, sums, conversions, chance, the FAQ
+import schedule         # things to do later: "in 30 minutes, message Miriam saying ...", "when the export finishes, ..."
 
 # Helpers that live in their own modules, imported here so freefall.find_place and the rest still work.
 from findfiles import (
@@ -378,6 +379,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
+WARM_MODULES += ("schedule", "schedule_do", "schedule_words")
 
 
 def warm_imports(names=WARM_MODULES):
@@ -775,7 +777,7 @@ def heard_as_request(heard):
     if not plain:
         return False
     try:
-        return bool(voice.COMMANDISH.match(t) or tidy.sure(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain)
+        return bool(voice.COMMANDISH.match(t) or schedule.mine(t) or tidy.sure(t) or known_whole("hey bubbl " + t) or quicknotes.parse(plain)[0] or edits.parse(plain)[0] or OUR_NEW_NOTE.match(plain)
                     or (time.time() - common.YT_JOKE[0] < 120 and common.REALLY.fullmatch(plain)))      # "no really", right after the YouTuber joke
     except Exception:
         return bool(voice.COMMANDISH.match(t))
@@ -1305,6 +1307,10 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         self.unsure = command.startswith(UNSURE)          # heard without the wake phrase: perhaps not meant for Bubbl
         raw = tidy_heard(command.lstrip(UNSURE))
         self.as_heard = raw                               # as heard: the built-in answers read it too ("good morning" is not "morning")
+        if command.startswith(schedule.MARK):
+            return schedule.run_due(self, command[len(schedule.MARK):])          # its time has come (the clock queued it)
+        if schedule.handle(self, raw, command):           # "in 30 minutes, ...", and the answers to what those jobs ask
+            return
         self._acts = []; self._local_type = False                                  # this request's actions (the repeat guard in execute)
         cmp = outputs.compare_request(raw)               # "compare Jev and Clef. Can you draw a sunset": first, before anything can turn it into a picture
         if cmp:
@@ -1856,13 +1862,19 @@ def main():
     if args.text:
         s = Steerer(args)
         print("Bubbl (typed mode). Commands act on the window behind this one. Blank line quits.")
+        typing = [False]
+        schedule.start(s, lambda c: s.run(c), lambda: not typing[0])            # things set for later
         while True:
             zoomer.bubble("", "idle", ttl=600)
             cmd = input("\nfreefall> ").strip()
             if not cmd:
                 zoomer.bubble_hide()
                 return
-            s.run(cmd)
+            typing[0] = True
+            try:
+                s.run(cmd)
+            finally:
+                typing[0] = False
             if s.restart:
                 print("Restart Bubbl to use the change.")
                 zoomer.bubble_hide()
@@ -2179,14 +2191,17 @@ def main():
                 zoomer.bubble("Something went wrong with that one.", "sad", ttl=8)
             finally:
                 job["running"] = False                      # the stall watch stops here too, whatever happened
-                follow[0] = time.monotonic() + FOLLOW_UP
-                open_until[0] = time.monotonic() + open_for()
+                if not cmd.startswith(schedule.MARK):           # a job set for later is no reason to start listening without the name
+                    follow[0] = time.monotonic() + FOLLOW_UP
+                    open_until[0] = time.monotonic() + open_for()
                 if jobs.empty():
                     listener.busy.clear()
                 if s.restart:
                     restart()
 
     threading.Thread(target=worker, daemon=True).start()
+    schedule.start(s, lambda c: (listener.busy.set(), jobs.put((c, None))),           # things set for later: run by the worker, when it is free
+                   lambda: not listener.busy.is_set() and jobs.empty() and s.dictating is None and s.answer is None and s.setup_card is None and not getattr(listener, "talking", False))
     missed, last_beat = 0, 0.0
     stamps, last_look, bad = (watched_files() if args.dev else {}), 0.0, None
     if args.dev:
@@ -2385,6 +2400,8 @@ def main():
         # sent anywhere, in AI mode too (2026-12-19).
         if not woke and stay_open and (busy or now < open_until[0]) and heard_as_request(heard):
             cmd, woke, unsure = heard, True, True    # the conversation is open: taken as for Bubbl, but marked as unsure (a stray word or two is not taken at all)
+        if not woke and schedule.STATE["doing"] and voice.STOP.match(heard):
+            cmd, woke = heard, True                  # a job set for later is about to take the mouse, and just said "say stop"
         if not woke and (busy or attentive) and voice.COMMANDISH.match(heard):
             cmd, woke = heard, True                  # a follow-up: no wake phrase needed
         if not woke and time.monotonic() < getattr(s, "asked_until", 0) and len(heard.split()) >= 1:
@@ -2466,7 +2483,7 @@ def main():
         cmd = cmd.strip()
         if not cmd:
             continue
-        if voice.STOP.match(cmd):
+        if voice.STOP.match(cmd) and not schedule.not_stop(cmd, busy) and not timers.CANCEL.match(normalize(cmd)) and (busy or not timers.wanted(normalize(cmd))):      # "cancel the timer" is for the timer
             listener.stop.set()
             zoomer.release()
             continue

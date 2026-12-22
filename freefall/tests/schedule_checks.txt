@@ -1,0 +1,19 @@
+# Things to do later. Run: route_check.py tests\schedule_checks.txt
+Hey, in 30 minutes I want you to click the chat with Miriam and respond, I'll be right there, and then click send. => (later: at && chat to Miriam: "I'll be right there", send)
+in 10 minutes message Sam on Slack saying running late => chat to Sam: 'Running late', send
+send this email in 10 minutes => (later: at && here
+at 5, open Spotify => (later: at 5:00 && ask: open Spotify
+when the export finishes, attach it to this email to Dana and click send => (later: when the export finishes: mail to Dana, attach, send)
+let me know when the export is finished => (later: when the export finishes: say
+in 5 minutes delete the report file => (later: at && ask: delete the report file
+every day at 5 open Spotify => can't repeat
+what do you have scheduled => (later: list, 0)
+remind me in 20 minutes to call Dana => (timer: 20 minutes, call Dana) && !later:
+set a timer for 10 minutes => (timer: 10 minutes) && !later:
+wake me up at 6:30 => (alarm && !later:
+check claude every 30 minutes and if stuck prompt eta => !later:
+tell Miriam I'll be there in 30 minutes => !later:
+type I'll be done in 30 minutes => !later:
+when the page is ready click Save => !later:
+cancel that => !later:
+[Gmail - Inbox] delete the email to Dana => !later:
