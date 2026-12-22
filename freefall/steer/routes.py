@@ -15,6 +15,8 @@ import brepcode
 import everyday
 import zoomer
 import clips
+import common
+import lookup
 import voice
 import turbo
 import jev
@@ -31,6 +33,28 @@ import freefall as ff
 
 class RoutesMixin:
     """The stages Steerer.handle tries in turn."""
+
+    def without_window(self, command, plain):
+        """No window is open or in front: do what needs none (an app or website to open, the sound, a coin flip, the time in
+        Tokyo, a look-up), in the order handle() and think() try them. False for anything that does need a window."""
+        zoomer.bubble("", "heard", ttl=30, heard=plain[:240])
+        self.acted = False
+        m = ff.OUR_OPEN.match(command)
+        if m and self.site_for(m.group(2)):
+            self.open_thing(m.group(1), m.group(2), command); return True
+        if re.match(r"^(?:open |show )?(?:the )?settings$", plain, re.I):
+            zoomer.panel("settings"); return True
+        keys = ff.local_key(plain)
+        if keys and keys[0] in hands._SYSTEM_KEYS:               # the volume and the music belong to no window
+            print(f"   (local: {keys[0]}" + (f" x{keys[1]})" if keys[1] > 1 else ")"))
+            for _ in range(0 if self.args.dry_run else keys[1]):
+                hands.press(keys[0]); time.sleep(0.03); self.acted = True
+            zoomer.bubble("", "happy", ttl=15); return True
+        if m and self.open_thing(m.group(1), m.group(2), command):
+            return True
+        if common.handle(self, plain, command, load_settings=ff.load_settings, save_settings=ff.save_settings, heard=getattr(self, "as_heard", None)):
+            return True
+        return not self.unsure and bool(lookup.wants(plain)) and self.quick_answer(lookup.query_of(plain), command)
 
     def _route_slides(self, command, plain):
         # ---- a presentation: next, back, start, end, go to slide N. Local: it is only ever a key.

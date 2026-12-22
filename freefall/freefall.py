@@ -1671,8 +1671,9 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         if command is None:
             return
         hwnd = self.window()
-        if not hwnd:
-            self.say("I can't find that window.", "sad")
+        if not hwnd:                                             # everything is minimized, or nothing is open
+            if not self.without_window(command, plain):
+                self.say("I can't find that window.", "sad")
             return
         print(f"   [{screen.window_title(hwnd)[:60]}]")
         zoomer.bubble("", "heard", ttl=30, heard=plain[:240])
