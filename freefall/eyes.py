@@ -9,6 +9,7 @@ It is not exact enough to pick a word, only the top, middle or bottom of the scr
 """
 import os
 from platforms import P
+import sys
 import threading
 import time
 import ctypes
@@ -235,6 +236,8 @@ class Eyes:
     def start(self, cal=None):
         if self.running:
             return True
+        if sys.platform == "darwin":                 # this older way asks Windows about the camera and the mouse; read mode replaces it
+            self.problem = "it isn't ready on a Mac yet"; return False
         try:
             import cv2, mediapipe  # noqa: F401  (optional: only eye scrolling needs them)
         except Exception:

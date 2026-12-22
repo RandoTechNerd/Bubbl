@@ -370,7 +370,7 @@ NUMS = {"one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, 
 # Everything a request can reach, loaded once at startup in the background, so no request ever reads a module from disk.
 # (2026-12-20: "close this window" sat 30 s inside an import, reading a .py file; by then other windows were in front.)
 WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps", "bluetooth", "brain", "brainlink", "brepbubble", "brepcode", "brepedit", "brepshelf", "brepshine", "clips", "common", "edits",
-                "everyday", "extras", "eyecam", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
+                "everyday", "extras", "eyes", "fileops", "findfiles", "hands", "heardlog", "images", "jev", "keyspeak", "knowme",
                 "lensshape", "livefacts", "lookup", "mailfields", "mapper", "marks", "numbersum", "ocr", "onscreen", "outputs", "picmatch", "picmatch_fit", "quicknotes",
                 "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "tidy", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
