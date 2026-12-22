@@ -50,6 +50,22 @@ class WinPlatform(Platform):
         buf = ctypes.create_unicode_buffer(260)
         return buf.value if ctypes.windll.shell32.SHGetFolderPathW(None, code, None, 0, buf) == 0 and buf.value else os.path.join(os.path.expanduser("~"), kind.title())
 
+    def desktop_icons(self):
+        try:
+            from platforms.win import uia
+            return uia.desktop_icons()
+        except Exception as e:
+            print(f"   (desktop icons: {type(e).__name__}: {e})")
+            return []
+
+    def desktop_changed(self, *folders):
+        import ctypes
+        try:
+            for f in folders:
+                ctypes.windll.shell32.SHChangeNotify(0x1000, 0x1005, ctypes.c_wchar_p(f), None)      # SHCNE_UPDATEDIR; SHCNF_PATHW, not waiting
+        except Exception:
+            pass
+
     def set_dpi_aware(self):
         _w.set_dpi_aware()
 

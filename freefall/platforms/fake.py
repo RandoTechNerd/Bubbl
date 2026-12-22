@@ -79,6 +79,16 @@ class FakePlatform(Platform):
     def home_folder(self, kind):
         return os.path.join(self.default_data_root(), "home", kind.title())       # never the real Desktop or Documents
 
+    # ------------------------------------------------------------------ the desktop's icons: none, until a test puts some there
+    icons_seen = None           # a function that answers desktop_icons()
+    wall = None                 # a function that answers wallpaper(rect)
+
+    def desktop_icons(self):
+        return self.icons_seen() if self.icons_seen else []
+
+    def wallpaper(self, rect):
+        return self.wall(rect) if self.wall else None
+
     # ------------------------------------------------------------------ keyboard and mouse
     def send_input(self, events):
         for ev in events:

@@ -211,6 +211,14 @@ def release():
     return _send({"cmd": "release"})
 
 
+def carry(op, **what):
+    """The small bubble that carries a file across the desktop (mag/carrier.py). op: "open", "peek", "go" (to a rectangle, in secs),
+    "take", "set", "seen", "no", "home", "clear". Rectangles are raw screen pixels. None when Bubbl is kept quiet (presence), or no lens answers."""
+    if presence <= 1 and op not in ("home", "clear", "seen"):
+        return None                                # quiet or out of sight: nothing swoops over the screen
+    return _send({"cmd": "carry", "op": op, **{k: [int(round(x)) for x in v] if k in ("to", "at", "patch") and v else v for k, v in what.items()}}, timeout=3.0 if op == "open" else 0.3)
+
+
 
 def ensure_running():
     """Start OK Zoomer from source (quietly, in the tray) if nothing answers on the port."""

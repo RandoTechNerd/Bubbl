@@ -139,7 +139,8 @@ list (windows.py looks there).
   `tests/mac_screenrec_live.py`; `tests/screenrec_check.py` runs everywhere on the pretend computer.
 - The desktop (`tidy.py`, `platforms/mac/desktop.py`): `P.move_item` (renamex_np with RENAME_EXCL: never over another
   file), `P.window_app` and `P.can_minimise`. Written without a Mac: `tests/mac_tidy_live.py` tries the real ones, on a
-  throwaway folder.
+  throwaway folder. For showing the work: `P.desktop_icons` (Finder's desktop through Accessibility), `P.wallpaper` (the
+  desktop picture's own window, by screencapture) and `P.file_picture` (qlmanage). `python tidy.py --icons` tries those.
 - Still Windows-only: the places that talk to UI Automation directly (below), OCR, the lens's tray and hotkeys.
 
 ## What still calls Windows directly

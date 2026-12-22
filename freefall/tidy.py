@@ -13,6 +13,10 @@ What keeps the files safe:
   Taking things out goes by that list, so it is exact, also after a stop halfway, a crash or a restart.
 - The mouse moving, a click, or "stop" ends it after the item being moved. What moved stays moved, and it says how many.
 
+It shows its work: Bubbl goes to each file, carries it over and sets it down (`_Show`, drawn by mag/carrier.py in the lens).
+That is only a picture of what happens. Each file still moves by one P.move_item: as the bubble takes it off the desktop, or as
+it sets it down there. The pointer is never touched. Where the icons can't be seen, or Bubbl is kept quiet, only the count shows.
+
 `plan()` reads the words, `handle()` does them. `python tidy.py --snapshot FILE`, then `--compare FILE`, says whether every
 file is still there and the same; those two only look.
 """
@@ -21,7 +25,9 @@ import math
 import os
 import re
 import sys
+import threading
 import time
+import unicodedata
 
 import hands
 import screen
@@ -34,6 +40,8 @@ DIR = os.path.join(P.data_root(), "Bubbl")
 STATE = os.path.join(DIR, "tidy.json")
 SPEED = 1.0                                        # every wait is multiplied by this (the tests make it small)
 PACES = {"slow": (20.0, 0.15, 1.4), "normal": (10.0, 0.06, 0.7), "fast": (3.0, 0.02, 0.25)}   # seconds for the lot, least and most for one
+CARRY = {"slow": (2.2, 1.0, 30.0, 0.3), "normal": (1.4, 0.55, 16.0, 0.14), "fast": (0.55, 0.3, 8.0, 0.1)}   # carried by the bubble: seconds for the first two, then quicker down to this, less when there are many (this long shared out), never under
+SETTLE = 5.0                                       # the longest to wait for the desktop to show what has already moved
 WINDOW_PAUSE = {"slow": 1.2, "normal": 0.6, "fast": 0.25}
 MOUSE = 14                                         # how far the pointer may drift before it counts as the person taking it
 
@@ -216,7 +224,7 @@ def _note(st, mv):
     b = _book(st, mv["folder"]); src, dst = os.path.basename(mv["src"]), os.path.basename(mv["dst"])
     if mv["way"] == "in":
         b["out"].pop(src, None)
-        b["in"][dst] = {"name": mv["name"], "run": mv["run"]}
+        b["in"][dst] = {"name": mv["name"], "run": mv["run"], **({"spot": mv["spot"]} if mv.get("spot") else {})}      # spot: where it lay on the desktop
     else:
         b["in"].pop(src, None)
         b["out"][dst] = {"as": src, "name": mv["name"], "run": mv["run"]}
@@ -433,6 +441,230 @@ def _move_one(src, folder, name):
             time.sleep(0.25 * SPEED)
 
 
+# ------------------------------------------------------------------ showing it: Bubbl goes to each file, carries it, sets it down
+def _same(label, name):
+    """Does an icon's label belong to this file? Its ending may be hidden, and a Mac shows ":" in a name as "/"."""
+    a, b = (unicodedata.normalize("NFC", x).replace("/", ":").strip().lower() for x in (label, name))
+    return 2 if a == b else 1 if a and a == os.path.splitext(b)[0] else 0
+
+
+class _Eyes(threading.Thread):
+    """Keeps looking at where the desktop's icons are, on its own thread: a desktop that is slow to answer never holds up a "stop".
+    What it sees is what the person sees, which on a Mac is up to four seconds behind the disk. It tells the lens as each change shows."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.icons = []; self.looks = 0; self.due = {}; self.end = None; self.lock = threading.Lock()
+
+    def run(self):
+        P.thread_init()
+        while self.end is None or (self.due and time.monotonic() < self.end):
+            try:
+                got = P.desktop_icons()
+            except Exception as e:
+                print(f"   (desktop icons: {type(e).__name__}: {e})"); got = []
+            if got or self.looks < 1 or not self.icons:
+                self.icons = got
+            self.looks += 1
+            with self.lock:
+                due = list(self.due.items())
+            for name, there in due if got else []:
+                at = self.find(name)
+                if bool(at) == there:
+                    with self.lock:
+                        self.due.pop(name, None)
+                    zoomer.carry("seen", name=name, at=at)
+            time.sleep(0.05 * min(1.0, SPEED * 5))
+
+    def find(self, name):
+        """Where a file's picture is on the desktop now (l, t, r, b), or None."""
+        best = max(((_same(n, name), r) for n, r in self.icons), key=lambda x: x[0], default=(0, None))
+        return tuple(best[1]) if best[0] else None
+
+    def expect(self, name, there):
+        with self.lock:
+            self.due[name] = there
+
+    def finish(self):
+        self.end = time.monotonic() + SETTLE + 1.0
+
+
+_eyes = None                                       # the one that is looking now
+_clean = None                                      # the screen before things came out: (picture, its rectangle, icons on it then, the bubble's box)
+
+
+def _looker():
+    global _eyes
+    if _eyes is None or not _eyes.is_alive():
+        _eyes = _Eyes(); _eyes.start()
+    _eyes.end = None
+    return _eyes
+
+
+def _near(a, b, by=0):
+    return a[0] - by < b[2] and b[0] - by < a[2] and a[1] - by < b[3] and b[1] - by < a[3]
+
+
+def _alike(a, b, rect, skip):
+    """Are two pictures of one place the same, leaving out what is known to lie on top? Half of the points have to be close."""
+    off = []
+    for i in range(40):
+        for j in range(24):
+            x, y = int((i + 0.5) * a.width / 40), int((j + 0.5) * a.height / 24); at = (rect[0] + x, rect[1] + y, rect[0] + x + 1, rect[1] + y + 1)
+            if not any(_near(at, r) for r in skip):
+                off.append(max(abs(p - q) for p, q in zip(a.getpixel((x, y)), b.getpixel((x, y)))))
+    return bool(off) and sorted(off)[len(off) // 2] <= 16
+
+
+class _Show:
+    """The bubble that carries things, for one batch. `on` is False when it can't be shown: then only the count is."""
+
+    def __init__(self, watch, way, folder, items, pace):
+        self.watch = watch; self.way = way; self.folder = os.path.basename(folder); self.on = False; self.wall = None; self.lying = {}; self.screen = None
+        if not items or zoomer.presence <= 1 or "carry" not in (zoomer.ping() or {}):
+            return
+        try:
+            self._look(way, folder, items, pace)
+        except Stopped:
+            raise
+        except Exception as e:                                           # showing it is an extra: the files move all the same
+            print(f"   (showing it: {type(e).__name__}: {e})"); self.on = False
+
+    def _look(self, way, folder, items, pace):
+        watch = self.watch; self.eyes = _looker(); looks = self.eyes.looks; names = [n for n, _ in items]
+        end = time.monotonic() + SETTLE * SPEED
+        while time.monotonic() < end:                                    # the desktop may still be showing how things were a few seconds ago
+            watch.wait(0.05)
+            if self.eyes.looks > looks + 1 and not self.eyes.icons and os.path.isdir(folder) and time.monotonic() > end - SETTLE * SPEED * 0.6:
+                break
+            if self.eyes.looks > looks + 1 and self.eyes.find(self.folder) and (way == "out" or all(self.eyes.find(n) for n in names[:200])):
+                break
+        self.box = self.eyes.find(self.folder)
+        if not self.box or (way == "in" and not any(self.eyes.find(n) for n in names)):
+            print("   (desktop: I can't see where the icons are, so only the count shows)"); self.eyes.finish(); return
+        first, least, share, never = CARRY[pace]; least = min(least, max(never, share / len(items)))
+        self.secs = [least + (first - least) * 0.8 ** max(0, i - 1) for i in range(len(items))]
+        self.on = True
+        self._backdrop()
+
+    def _backdrop(self):
+        """A picture of the desktop with nothing on it, to lay over an icon whose file has gone while the desktop still shows it."""
+        global _clean
+        if not P.slow_desktop:
+            return
+        done = threading.Event()
+
+        def look():
+            global _clean
+            try:
+                mid = ((self.box[0] + self.box[2]) // 2, (self.box[1] + self.box[3]) // 2); rect = tuple(P.monitor_rect(P.monitor_at(*mid)))
+                ours = ((zoomer.ping() or {}).get("bubble_card") or {}).get("card"); now = P.screen_grab(rect, all_screens=True)
+                on = [(r[0] - 28, r[1] - 4, r[2] + 28, r[3] + 42) for _, r in self.eyes.icons] + ([ours] if ours else [])
+                if self.way == "out":
+                    _clean = (now, rect, on)
+                else:
+                    pic = P.wallpaper(rect)
+                    if pic is not None and pic.size == now.size and _alike(pic, now, rect, on):
+                        self.wall = (pic, rect, [])
+                    elif _clean and _clean[1] == rect and _alike(_clean[0], now, rect, on + _clean[2]):
+                        self.wall = _clean
+            except Exception as e:
+                print(f"   (backdrop: {type(e).__name__}: {e})")
+            done.set()
+        threading.Thread(target=look, daemon=True).start(); end = time.monotonic() + 6
+        while not done.is_set() and time.monotonic() < end:
+            self.watch.wait(0.05)
+        if self.wall and done.is_set():
+            path = os.path.join(DIR, "backdrop.png")
+            try:
+                os.makedirs(DIR, exist_ok=True); self.wall[0].save(path); zoomer.carry("open", wall=path, at=self.wall[1])
+            except OSError as e:
+                print(f"   (backdrop: {e})"); self.wall = None
+            finally:
+                try: os.remove(path)                                     # a picture of the screen: never left lying about
+                except OSError: pass
+
+    def fly(self, where, secs):
+        """Go there. `where` is asked again on the way, because a desktop that keeps itself sorted moves its icons as others leave."""
+        at = where(); end = time.monotonic() + secs * SPEED; zoomer.carry("go", to=at, secs=secs * SPEED)
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                self.watch.check(); return at
+            self.watch.wait(min(0.06 / max(SPEED, 0.01), left / max(SPEED, 0.01)))
+            new = where()
+            if max(abs(a - b) for a, b in zip(new, at)) > 6 and end - time.monotonic() > 0.05:
+                at = new; zoomer.carry("go", to=at, secs=max(0.03, end - time.monotonic()))
+
+    def home_box(self):
+        self.box = self.eyes.find(self.folder) or self.box
+        return self.box
+
+    def covered(self, box):
+        """Is a window over that place? Then nothing may be painted there."""
+        for h in P.top_windows():
+            if screen.window_title(h) in screen.OURS or P.window_class(h) in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+                continue
+            r = P.window_rect(h)
+            if r and _near(box, r):
+                return True
+        return False
+
+    def patch(self, name, box):
+        try:
+            return self._patch(name, box)
+        except Exception as e:
+            print(f"   (backdrop: {type(e).__name__}: {e})"); return None
+
+    def _patch(self, name, box):
+        """The place to lay the bare desktop over, now that this file has gone: its picture and its name. None when that would hide
+        anything else that is there."""
+        if not self.wall:
+            return None
+        wide = max(box[2] - box[0] + 56, 124) // 2; mid = (box[0] + box[2]) // 2; lies = (mid - wide, box[1] - 5, mid + wide, box[3] + 42)
+        with self.eyes.lock:
+            going = {n for n, there in self.eyes.due.items() if not there} | {name}
+        others = [r for label, r in self.eyes.icons if not any(_same(label, n) for n in going)]
+        return None if any(_near(lies, r) for r in others + self.wall[2]) or self.covered(lies) else lies
+
+    def place(self, name, spot):
+        try:
+            return self._place(spot)
+        except Exception as e:                                           # under the folder, then: the picture slides to its true place once that shows
+            print(f"   (a place for it: {type(e).__name__}: {e})"); l, t, r, b = self.box; return l, b + 40, r, b + 40 + (b - t)
+
+    def _place(self, spot):
+        """Where a file coming out will most likely lie: where it lay before, else the next free place the way the desktop fills up."""
+        self.lying = {n: r for n, r in self.lying.items() if not self.eyes.find(n)}          # the rest have been given their real places
+        icons = [r for _, r in self.eyes.icons] or [self.box]; taken = icons + list(self.lying.values()); side = self.box[2] - self.box[0]
+        if spot and len(spot) == 4 and any(_near(spot, area) for area in P.monitors()):
+            return tuple(spot)
+        mid = lambda r: ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); xs = sorted({round(mid(r)[0]) for r in icons}); ys = sorted({round(mid(r)[1]) for r in icons})
+
+        def step(v, usual):                                              # how far apart the desktop puts them, going by the ones that are there
+            gaps = sorted(q - p for p, q in zip(v, v[1:]) if side * 1.05 < q - p < side * 2.6)
+            return gaps[len(gaps) // 2] if gaps else usual
+        dx, dy = step(xs, side * 1.92), step(ys, side * 1.75)
+        l, t, r, b = P.work_area(P.monitor_at(*(int(v) for v in mid(self.box)))); left = P.name == "win"
+        x, top = (xs[0] if left else xs[-1]), ys[0]; y = top
+        for _ in range(3000):
+            if not any(abs(mid(k)[0] - x) < dx * 0.5 and abs(mid(k)[1] - y) < dy * 0.5 for k in taken):
+                break
+            y += dy
+            if y + side / 2 + 30 > b:
+                y = top; x += dx if left else -dx
+                if not l + side / 2 < x < r - side / 2:
+                    break
+        return int(x - side / 2), int(y - side / 2), int(x + side / 2), int(y + side / 2)
+
+    def peek(self, paths):
+        zoomer.carry("peek", paths=paths)
+
+    def close(self):
+        if self.on:
+            zoomer.carry("home"); self.eyes.finish(); self.on = False
+
+
 def _move(s, st, batch, watch, pace, run):
     """Move one batch. Returns what happened: {"n", "both", "left", "gone", "folder", "way"}; the same is in Stopped.args[1] when stopped."""
     folder, way, items, stays, gone = batch
@@ -445,32 +677,67 @@ def _move(s, st, batch, watch, pace, run):
         os.mkdir(folder)
     total, least, most = PACES[pace]; each = max(least, min(most, total / max(1, len(items))))
     here, there = (desktop(), folder) if way == "in" else (folder, desktop())
+    show = None
     try:
+        show = _Show(watch, way, folder, items, pace)
         for i, (name, want) in enumerate(items, 1):
-            watch.wait(each)
-            src = os.path.join(here, name)
+            src = os.path.join(here, name); spot = None; shown = False
+            if show.on:                                                  # to the file first: on the desktop, or in the folder
+                secs = show.secs[i - 1]; show.peek([os.path.join(here, n) for n, _ in items[i - 1:i + 3]])
+                spot = show.eyes.find(name) if way == "in" else book["in"].get(name, {}).get("spot")
+                shown = way == "out" or bool(spot)
+                if shown:
+                    if way == "in":
+                        spot = show.fly(lambda n=name, at=spot: show.eyes.find(n) or at, secs * 0.44)
+                    else:
+                        show.fly(show.home_box, secs * 0.42)
+                else:                                                    # its icon can't be seen (it lies under others): the count goes on
+                    watch.wait(each)
+            else:
+                watch.wait(each)
             if not os.path.lexists(src):
                 got["gone"].append(name); (book["out"] if way == "in" else book["in"]).pop(name, None); continue
             zoomer.bubble(f"{'Putting away' if way == 'in' else 'Taking out'} {i} of {len(items)}", "working", ttl=20)
+            if shown and way == "out":                                   # taken out of the folder, carried to its place; it moves as it is set down
+                small = show.box; zoomer.carry("take", path=src, name=name, at=small); spot = show.place(want, spot)
+                show.fly(lambda at=spot: at, secs * 0.5)
             first = (book["out"] if way == "in" else book["in"]).get(name, {}).get("name", name)          # what it was called before Bubbl ever touched it
             mv = None
             try:
                 for dst in _move_one(src, there, want):
                     mv = {"way": way, "folder": folder, "src": src, "dst": dst, "name": first, "run": run}
+                    if shown and way == "in":
+                        mv["spot"] = list(spot)
                     st["moving"] = mv; save(st)
             except OSError as e:
                 st["moving"] = None
+                if shown:
+                    zoomer.carry("no")
+                    if way == "out":
+                        show.fly(show.home_box, 0.35); zoomer.carry("set", at=show.box, name=name, into=True)          # it stays in the folder
                 if not os.path.lexists(src):                             # taken away by somebody else in that very moment
                     got["gone"].append(name); (book["out"] if way == "in" else book["in"]).pop(name, None)
                 else:
                     got["left"].append((name, _why_not(e)))
                 continue
             _note(st, mv); st["moving"] = None; got["n"] += 1; s.acted = True
-            if os.path.basename(mv["dst"]) != want:
+            now = os.path.basename(mv["dst"])
+            if now != want:
                 got["both"].append(name)
+            if shown:
+                P.desktop_changed(here, there)
+                if way == "in":                                          # it is in the folder already: now carry it there where it can be seen
+                    zoomer.carry("take", path=src, name=name, at=spot, patch=show.patch(name, spot)); show.eyes.expect(name, False)
+                    show.fly(show.home_box, secs * 0.5); zoomer.carry("set", at=show.box, name=name, into=True)
+                else:
+                    zoomer.carry("set", at=spot, name=now, into=False); show.eyes.expect(now, True); show.lying[now] = spot
+        if show.on:
+            watch.wait(0.35)
     except Stopped as e:
         raise Stopped(e.args[0], got) from None
     finally:
+        if show:
+            show.close()
         save(st)
     return got
 
@@ -727,6 +994,7 @@ def _run(s, st, steps, command):
             path = screenrec.stop()[1]
         if (stopped or failed) and want_rec:
             _bubble_back(st)
+    globals()["_clean"] = None                                           # a picture of the screen: kept no longer than the job
     if stopped:
         zoomer.release()
         how = "You took the mouse, so I stopped" if stopped[0] == "mouse" else "Stopped"
@@ -833,7 +1101,18 @@ def main(argv):
         with open(argv[1], encoding="utf-8") as f:
             ok, words = compare(json.load(f), snapshot())
         print(words); return 0 if ok else 1
-    print("python tidy.py --snapshot FILE    or    python tidy.py --compare FILE"); return 2
+    if argv == ["--icons"]:                                              # what Bubbl can see of the desktop; moves nothing
+        t = time.time(); got = P.desktop_icons(); names = [n for n, w in _listing(desktop())]
+        found = [n for n in names if any(_same(label, n) for label, _ in got)]
+        print(f"{len(got)} icons seen in {time.time() - t:.2f} s, {len(names)} things on the desktop, {len(found)} of them matched.")
+        for label, r in got[:40]:
+            print(f"   {r[0]:5d},{r[1]:5d}  {r[2] - r[0]} x {r[3] - r[1]}  {label[:40]}")
+        if P.slow_desktop and got:
+            r = got[0][1]; rect = tuple(P.monitor_rect(P.monitor_at((r[0] + r[2]) // 2, (r[1] + r[3]) // 2))); pic = P.wallpaper(rect)
+            same = pic is not None and _alike(pic, P.screen_grab(rect), rect, [(k[0] - 28, k[1] - 4, k[2] + 28, k[3] + 42) for _, k in got])
+            print("The bare desktop can be photographed: " + ("yes." if same else "no picture came." if pic is None else "a picture came, but not like what is on the screen (windows over it?)."))
+        return 0 if found or not names else 1
+    print("python tidy.py --snapshot FILE    or    --compare FILE    or    --icons"); return 2
 
 
 if __name__ == "__main__":

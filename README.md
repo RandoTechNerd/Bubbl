@@ -79,7 +79,7 @@ card required; the speech model, about 140 MB, downloads the first time).
 | **make the bubble** dark / pink / clear | Changes how the bubble looks |
 | **open** YouTube Music / **go to** github.com / **open** Notepad | Opens a website, switches to an open app, or starts one |
 | **bring** Chrome **here** | Pulls a window onto the screen you are looking at (minimised and off-screen windows come back too) |
-| **clean up my desktop and put everything into a folder** / **take it all back out** | Moves what is on the desktop into a folder there, one by one so you can watch, and puts it back exactly as it was. Nothing is deleted or replaced. Moving the mouse or saying stop ends it |
+| **clean up my desktop and put everything into a folder** / **take it all back out** | Moves what is on the desktop into a folder there, one by one: a small bubble goes to each file, carries it over and sets it down. Puts it all back exactly as it was. Nothing is deleted or replaced. Moving the mouse or saying stop ends it |
 | **minimize all my windows** one at a time / **bring my windows back** | Every window goes down by itself, then comes back in the same order (Windows does a plain "minimize everything" at once) |
 | start recording, minimize all the windows, **bring everything out of the desktop cleanup folder, then put it back in** | All of it in order, recorded, with Bubbl itself made big for the video. Then: **do that again and record it** |
 | **take a screenshot** (of this window) | Saves it to Pictures\\Bubbl |

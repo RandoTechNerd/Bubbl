@@ -62,6 +62,35 @@ class MacPlatform(Platform):
         from platforms.mac import desktop
         desktop.move(src, dst)
 
+    slow_desktop = True
+
+    def desktop_icons(self):
+        from platforms.mac import desktop
+        try:
+            return desktop.icons()
+        except Exception as e:
+            print(f"   (desktop icons: {type(e).__name__}: {e})")
+            return []
+
+    def desktop_changed(self, *folders):
+        from platforms.mac import desktop
+        desktop.changed(folders)
+
+    def wallpaper(self, rect):
+        from platforms.mac import desktop
+        try:
+            return desktop.wallpaper(rect)
+        except Exception as e:
+            print(f"   (wallpaper: {type(e).__name__}: {e})")
+            return None
+
+    def file_picture(self, path, size=256):
+        from platforms.mac import desktop
+        try:
+            return desktop.file_picture(path, size)
+        except Exception:
+            return None
+
     # ------------------------------------------------------------------ keyboard and mouse
     def send_input(self, events):
         _in.send(events)

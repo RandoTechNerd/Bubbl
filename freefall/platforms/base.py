@@ -55,6 +55,25 @@ class Platform:
             raise FileExistsError(17, "there is already something by that name", dst)
         os.rename(src, dst)
 
+    slow_desktop = False        # True where the desktop shows a moved file seconds late (a Mac's Finder looks about every four)
+
+    def desktop_icons(self):
+        """[(the name shown under it, (l, t, r, b) of its picture)] for every icon on the desktop that can be seen, in the same
+        coordinates as window_rect. Only looks. [] when it cannot be read (no permission, icons hidden)."""
+        return []
+
+    def desktop_changed(self, *folders):
+        """Tell the desktop these folders have just changed, so it looks sooner. Never waits."""
+
+    def wallpaper(self, rect):
+        """A picture (PIL, RGB, the size of rect) of what lies behind the icons in rect, with no icon or window in it, or None."""
+        return None
+
+    def file_picture(self, path, size=256):
+        """PNG bytes of the small picture the system shows for a file that is not a picture itself (a film's first frame), or
+        None. May take a second: never on a thread that draws."""
+        return None
+
     # ------------------------------------------------------------------ start-up
     def set_dpi_aware(self):
         """Work in raw pixels, so rectangles read from windows and the pointer agree."""

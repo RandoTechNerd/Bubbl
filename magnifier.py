@@ -56,6 +56,8 @@ class Magnifier(QWidget):
             self.picture = PicturePanel(self); self.answer_window = AnswerWindow(self); self.video = VideoPanel(self); self.help = HelpPopup(self)                                                          # Make a picture (Gemini), by voice or typed
             self.answer = AnswerCard(self); self.gaze_target = GazeMark("target"); self.gaze_dot = GazeMark("dot")     # quick answers, and the eye-tracking marks
             from mag.creator_lens import CreatorLens
+            from mag.carrier import Carrier
+            self.carrier = Carrier(self)                                                        # the small bubble that carries files about the desktop
             self.creator = CreatorLens(self)                                                    # keyboard commands for people making videos
             self.timers = TimerBoard(self)                                                      # kitchen timers, shown big
             # Ctrl twice = pause, three times = mute (2026-12-20). Watched only, never blocked; which key is in Settings.
@@ -242,9 +244,15 @@ class Magnifier(QWidget):
             spot = self._ai_home() if self.home.isVisible() else None      # where the bubble is, in raw screen pixels
             lens = {"at": [int(self._ai_pos[0]), int(self._ai_pos[1])], "target": [int(self._ai["tx"]), int(self._ai["ty"])]} if (self._ai is not None and self._ai_shown) else None   # raw pixels: where the lens is, and where it is going
             return {"ok": True, "app": APP_NAME, "version": VERSION, "busy": self._is_active, "frame_closed": self.spot.frame_closed, "bubble": [int(spot[0]), int(spot[1])] if spot else None, "spot": self.spot.active(),
-                    "lens": lens, "bubble_size": round(self.home.k, 3), "bubble_card": self._card_raw(), "bubble_box": [self.home.x(), self.home.y(), self.home.width(), self.home.height()] if self.home.isVisible() else None,
+                    "lens": lens, "carry": self.carrier.state(), "bubble_size": round(self.home.k, 3), "bubble_card": self._card_raw(), "bubble_box": [self.home.x(), self.home.y(), self.home.width(), self.home.height()] if self.home.isVisible() else None,
                     "showing": ("zoom" if self.spot._zoom is not None else "model" if self.spot._model is not None else "sketch" if self.spot._sketch is not None else "diagram" if self.spot._diagram is not None else "cover" if self.spot._cover is not None else "spot") if self.spot.active() else "", "model": ({"id": self.spot._model.get("id"), **self.spot.table.state()} if self.spot.active() and self.spot._is_mesh() else None)}
-        if cmd == "release": self._ai_release(); return {"ok": True}
+        if cmd == "release":
+            self._ai_release()
+            if self.carrier.isVisible(): self.carrier.handle({"op": "home"})
+            return {"ok": True}
+        if cmd == "carry":                         # the small bubble that carries a file (mag/carrier.py): go, take, set, seen, home, clear
+            if self._is_active: return {"ok": False, "reason": "user is zooming"}
+            return self.carrier.handle(msg)
         if cmd == "resense":                       # as after a screen change (the tests use it); "work": [l, t, r, b] logical stands in a smaller work area, [] puts the real one back
             wk = msg.get("work")
             if isinstance(wk, list): self.home._work_override = QRect(int(wk[0]), int(wk[1]), int(wk[2] - wk[0]), int(wk[3] - wk[1])) if len(wk) == 4 else None

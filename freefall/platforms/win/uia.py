@@ -134,3 +134,43 @@ def element_at(x, y):
     el = client().ElementFromPoint(UIA.tagPOINT(int(x), int(y)))
     r = el.CurrentBoundingRectangle
     return (int(r.left), int(r.top), int(r.right), int(r.bottom)), str(el.CurrentName or "")
+
+
+def _desktop_list():
+    """The window that holds the desktop's icons: in Progman, or in a WorkerW once the wallpaper has been changed by some apps."""
+    u = ctypes.WinDLL("user32"); find = u.FindWindowExW
+    find.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]; find.restype = ctypes.c_void_p
+    for klass in ("Progman", "WorkerW"):
+        top = None
+        for _ in range(200):
+            top = find(None, top, klass, None)
+            if not top:
+                break
+            view = find(top, None, "SHELLDLL_DefView", None)
+            if view:
+                return find(view, None, "SysListView32", None) or 0
+    return 0
+
+
+def desktop_icons():
+    """[(name shown, (l, t, r, b) of the picture)]: only looks. The name may be without its ending, as Explorer shows it."""
+    hwnd = _desktop_list()
+    if not hwnd:
+        return []
+    uia = client(); cr = uia.CreateCacheRequest()
+    for pid in (P_RECT, P_NAME):
+        cr.AddProperty(pid)
+    found = uia.ElementFromHandle(ctypes.c_void_p(hwnd)).FindAllBuildCache(UIA.TreeScope_Children, uia.CreatePropertyCondition(P_TYPE, 50007), cr)
+    try:
+        scale = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(hwnd)) / 96.0
+    except Exception:
+        scale = 1.0
+    out = []
+    for i in range(min(found.Length, 3000)):
+        el = found.GetElement(i); r = el.CachedBoundingRectangle; name = (el.CachedName or "").strip()
+        w, h = r.right - r.left, r.bottom - r.top
+        if not name or w < 12 or h < 12:
+            continue
+        side = int(min(w, max(16 * scale, h - 36 * scale))); x = (r.left + r.right) // 2          # the picture, above its name
+        out.append((name, (x - side // 2, r.top + int(2 * scale), x - side // 2 + side, r.top + int(2 * scale) + side)))
+    return out
