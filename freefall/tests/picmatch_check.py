@@ -4,6 +4,7 @@ Run: python tests\\picmatch_check.py          add --real to also use the real BR
 import io, json, os, socket, subprocess, sys, tempfile, threading, time, types
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 if sys.platform != "win32": os.environ.setdefault("BUBBL_PLATFORM", "fake")
+for k_ in ("GEMINI_API_KEY", "GOOGLE_API_KEY"): os.environ.pop(k_, None)      # no Gemini key unless a check gives one (run_all.py sets a stand-in key for the other checks)
 import numpy as np
 from PIL import Image
 import images, picmatch as pm, picmatch_fit as fit
