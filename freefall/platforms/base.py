@@ -35,8 +35,10 @@ class Platform:
     # ------------------------------------------------------------------ where Bubbl keeps its things
     def data_root(self):
         """The folder that holds Bubbl's own folder ("Bubbl"). APPDATA, when set, wins on every platform: the tests point
-        it at a throwaway folder so a test run never touches the person's own settings."""
-        return os.environ.get("APPDATA") or self.default_data_root()
+        it at a throwaway folder so a test run never touches the person's own settings. BUBBL_DATA wins over that: a second
+        copy of Bubbl, kept beside the one in daily use, has its settings, notes and keys to itself, while every program it
+        opens still finds its own in APPDATA."""
+        return os.environ.get("BUBBL_DATA") or os.environ.get("APPDATA") or self.default_data_root()
 
     def default_data_root(self):
         return os.path.expanduser("~")

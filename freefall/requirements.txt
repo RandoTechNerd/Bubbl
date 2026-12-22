@@ -1,5 +1,7 @@
 PyQt6
 comtypes; sys_platform == "win32"
+# the clipboard, Recycle Bin and Start menu on Windows: pasting does not work without it
+pywin32; sys_platform == "win32"
 numpy
 sounddevice
 faster-whisper

@@ -635,7 +635,7 @@ def _tests(root, tick=lambda: False, limit=240):
     home = tempfile.mkdtemp(prefix="bubbl-test-")
     env = {k: v for k, v in os.environ.items() if not aisetups.KEYISH.search(k)}
     env.update(APPDATA=home, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
-    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONPATH", None); env.pop("BUBBL_DATA", None)
     here = os.path.join(root, "freefall"); out = tempfile.TemporaryFile(dir=home)
     try:
         proc = subprocess.Popen([sys.executable, os.path.join(here, "tests", "run_tests.py"), "--unit"], stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
