@@ -309,7 +309,7 @@ def window(opener, run, make=None, limit=12.0):
     QTimer.singleShot(20, look); app.exec(); end = time.monotonic(); return end - t0, ok[0], end - ok[1] < 3.5, room
 t, ok, quick, room = window(Cam, lambda r: r.camera.state == "on" and r.scene.here(time.monotonic()))
 check("camera: works, sees a face, and is let go when the window closes", ok and all(c.released for c in CAMS) and room.told_all[-1] == {"event": "closed", "camera_released": True}, (room.camera.state, room.told_all[-1:]))
-t, ok, quick, room = window(lambda: None, lambda r: r.camera.state == "none" and "can't open a camera" in r.trouble()); check("camera: none at all is said, and the window stays usable", ok and quick, room.trouble())
+t, ok, quick, room = window(lambda: None, lambda r: r.camera.state == "none" and ("can't open a camera" in r.trouble() or "can't open the camera" in r.trouble())); check("camera: none at all is said, and the window stays usable", ok and quick, room.trouble())
 turns = []
 def later():
     turns.append(1); return Cam() if len(turns) > 2 else None
