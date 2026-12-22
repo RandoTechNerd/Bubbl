@@ -20,6 +20,7 @@ import clips
 import turbo
 import jev
 import mycity
+import helpkind
 import lookup
 import keyspeak
 import edits
@@ -282,6 +283,9 @@ class ModelMixin:
         do = action["do"]
         if self.stopped():
             return "cancelled by voice"
+        no = helpkind.refused(self, do)
+        if no:
+            return no
         if do in ("click", "type", "key", "press", "drag", "scroll") and not self.args.dry_run:
             asked = str(getattr(self, "as_heard", "") or "")
             # The same thing over and over is a model that is stuck: stop and say so (it once clicked a name and its action
@@ -783,6 +787,8 @@ class ModelMixin:
                         return self.handle((ff.UNSURE if self.unsure else "") + fine, keep_app=keep_app)
                     finally:
                         self._careful = False
+        if not building and not keep_app and helpkind.consider(self, command, plain, ff.load_settings):
+            return                                             # it could mean more than one kind of help: asked, or done their usual way
         # Everything below is a job for a model: it looks, acts, and looks again until it is done.
         def observe():
             """The screen for the next step. A page still loading after a click reads as nearly empty: wait for it (up to 3 s)
@@ -895,8 +901,10 @@ class ModelMixin:
             zoomer.bubble("", "listening", ttl=15)       # it was not for Bubbl after all: say nothing, do nothing
         else:
             told = aimodels.notice(take=True)                  # another model than the chosen one answered: said once, after the answer
-            self.say(f"{said} {told}" if told else said, "happy" if self.acted and said != "Stopped." else "heard")
-            last = ff.load_usage().get("last", {}) if (ff.load_settings().get("show_usage") and not other and getattr(brain, "used", {}).get("in")) else None
+            tail = helpkind.take_after(self)                   # the same pick three times running: would they like that every time?
+            self.say(" ".join(x for x in (said, told, tail) if x), "happy" if self.acted and said != "Stopped." else "heard")
+            if tail: helpkind.offered(self)
+            last = {} if tail else ff.load_usage().get("last", {}) if (ff.load_settings().get("show_usage") and not other and getattr(brain, "used", {}).get("in")) else None
             if last:       # shown under the answer, never spoken
                 zoomer.bubble(f"{said}  ({last['in'] + last['out']:,} tokens, {ff.money(last['cost'])})", "happy" if self.acted else "heard", ttl=20)
 

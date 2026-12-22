@@ -458,6 +458,14 @@ class Magnifier(QWidget):
         if cmd == "read":
             # Read-along: the asked-for sentence filling in as it is heard (see freefall/readalong.py), or clear.
             self.home.show_read(msg if not msg.get("clear") else None); return {"ok": True}
+        if cmd == "picks":
+            # The buttons beside a question of Bubbl's; an empty list puts them away.
+            got = [(str(i[0]), str(i[1])) for i in msg.get("items") or [] if isinstance(i, (list, tuple)) and len(i) == 2]
+            if getattr(self, "_picks", None) is None:
+                if not got: return {"ok": True}
+                from mag.picks import PickRow
+                self._picks = PickRow(self.home)
+            self._picks.open(got, float(msg.get("ttl", 45) or 45)); return {"ok": True}
         if cmd == "media":
             # A made picture or video in the bubble itself: op show (kind picture|video), busy (being made), clear.
             op = str(msg.get("op", "show")); kind = str(msg.get("kind", "picture")); path = str(msg.get("path", "") or "")

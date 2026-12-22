@@ -353,6 +353,11 @@ def readalong(target=None, heard="", final=False, title="Say this:", listening=F
 
 
 
+def picks(items, ttl=45.0):
+    """Buttons beside a question: [(what the button says, what a click on it says to Bubbl)]. [] puts them away."""
+    return _send({"cmd": "picks", "items": [[str(a), str(b)] for a, b in items], "ttl": float(ttl)}, timeout=0.3)
+
+
 def tag(text, ttl=7.0):
     """A small quiet tag under the bubble, like "1,240 tokens, about 0.4 cents"."""
     return _send({"cmd": "tag", "text": str(text)[:80], "ttl": float(ttl)}, timeout=0.3)
