@@ -24,7 +24,17 @@ DIR = os.path.join(P.data_root(), "Bubbl")
 STATE = os.path.join(DIR, "recording.json")
 LOG = os.path.join(DIR, "recording.log")
 
-_mine = {"thread": None, "stop": None, "error": ""}   # Bubbl's own recorder, when it is the one running
+_mine = {"thread": None, "stop": None, "error": "", "t0": 0.0}   # Bubbl's own recorder, when it is the one running
+LISTENERS = []                         # called as f("start" or "stop", path, time): the video notes (creator.py)
+
+
+def _tell(what, path, at):
+    """Never lets a listener's trouble stop a recording from starting or being saved."""
+    for f in list(LISTENERS):
+        try:
+            f(what, path, at)
+        except Exception as e:
+            print(f"   (screen recording: {type(e).__name__}: {e})")
 
 
 # ------------------------------------------------------------------ the saved state
@@ -105,8 +115,10 @@ def start():
             return "failed", f"I couldn't start a screen recording: {why}"
         handle = {"kind": "frames", "pid": os.getpid(), "path": path}
     st = _load()
-    st.update({"handle": handle, "path": handle["path"], "started": time.time()})
+    began = _mine["t0"] if handle.get("kind") == "frames" else time.time()      # the first picture's time, so notes line up with the video
+    st.update({"handle": handle, "path": handle["path"], "started": began or time.time()})
     _save(st)
+    _tell("start", handle["path"], st["started"])
     return "started", "Recording the screen. Say stop recording when you're done."
 
 
@@ -127,6 +139,7 @@ def stop():
     path = h.get("path", "")
     st.update({"handle": None, "last": path if ok else st.get("last", "")})
     _save(st)
+    _tell("stop", path if ok else "", float(st.get("started") or 0) + took)
     if not ok:
         return False, "The recording stopped, but it wasn't saved." + (f" {_mine['error']}" if _mine["error"] else ""), ""
     where = os.path.basename(os.path.dirname(path)) or "your videos"
@@ -172,6 +185,7 @@ def _frames(path, stop_ev, ready):
     import cv2
     import numpy as np
     out, size, written, t0 = None, None, 0, time.time()
+    _mine["t0"] = t0
     try:
         while not stop_ev.is_set() and time.time() - t0 < MOST_SECONDS:
             img = P.screen_grab(all_screens=False)

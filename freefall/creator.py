@@ -174,6 +174,13 @@ def recording_started(path="", at=None):
     tell("screen", "start", at, path)
 
 
+def screen_recorder(what, path, at):
+    """Bubbl's own screen recorder (screenrec.py) started or saved a recording. It only starts notes for someone who has
+    turned the video tools on: anyone else just gets their recording."""
+    if what == "start" and (ready() or V.on()): recording_started(path, at)
+    elif what == "stop" and V.on(): recording_stopped(path, at)
+
+
 def recording_paused(at=None): tell("screen", "pause", at)
 
 
@@ -283,6 +290,8 @@ def after_a_crash():
 def start(st):
     """Called once Bubbl is up."""
     _say[0] = lambda t, mood: st.say(t, mood)
+    import screenrec
+    if screen_recorder not in screenrec.LISTENERS: screenrec.LISTENERS.append(screen_recorder)
     def loop():
         try: after_a_crash()
         except Exception as e: print(f"   (video notes: {type(e).__name__}: {e})")

@@ -4,6 +4,7 @@ recorder (Windows) writing a real video file, and the ways it can refuse. Run: p
 import os, sys, tempfile, time, types
 os.environ["BUBBL_PLATFORM"] = "fake"                  # on Windows too: this never records the real screen
 os.environ["APPDATA"] = tempfile.mkdtemp(prefix="bubbl_screenrec_")
+os.environ["BUBBL_NOTES_DIR"] = os.path.join(os.environ["APPDATA"], "notes")        # the video notes made below, never the person's own
 os.environ.setdefault("FREEFALL_PORT", "47838")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT); os.chdir(ROOT)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -47,6 +48,27 @@ if have_cv2:
     check("the last one can be opened", screenrec.last_path() == path)
     screenrec.start(); time.sleep(0.5)
     check("a dev-mode reload saves Bubbl's own recording first", "Saved" in screenrec.before_exit(reloading=True) and screenrec.current() is None)
+
+    # ---- the video notes (creator.py) follow the recorder, for someone who uses them
+    import creator, creator_files, videonotes as V
+    screenrec.LISTENERS[:] = [creator.screen_recorder]
+    creator.flash = lambda *a, **k: None
+    CFG = {}; creator.load = lambda: dict(CFG); creator.save = lambda c: CFG.update(c)
+    screenrec.start(); time.sleep(0.4)
+    check("video tools never turned on: a recording starts no notes", not V.on()); screenrec.stop()
+    creator.save({"creator_ready": True})
+    screenrec.start(); time.sleep(0.6); on = V.on(); V.add("keep", by="key"); time.sleep(0.6)
+    ok, words, path = screenrec.stop()
+    check("video tools on: notes start with the recording and end with it", on and not V.on() and V.state().get("due"), V.state())
+    creator.tick(); beside = creator_files.beside(path)
+    import json
+    n = json.load(open(os.path.join(beside, "notes.json"), encoding="utf-8")) if os.path.isdir(beside) else {}
+    h = (n.get("items") or [{}])[0]
+    check("the notes land next to the video, at the right moment", ok and 0.2 < h.get("at", -1) < 1.2, n.get("items"))
+    def breaks(*a): raise RuntimeError("no")
+    screenrec.LISTENERS[:] = [breaks]
+    ok = screenrec.start()[0] == "started"; time.sleep(0.3)
+    check("trouble in the notes never stops a recording", ok and screenrec.stop()[0]); screenrec.LISTENERS[:] = []
 else:
     print("SKIP Bubbl's own recorder: OpenCV is not installed here")
 
