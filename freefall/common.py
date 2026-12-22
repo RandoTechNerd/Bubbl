@@ -392,7 +392,7 @@ FAQ = [
     (r"what (?:kinds?|sorts?|types?) of (?:things|stuff|jobs|tasks) can you do|what else can you do|what can you help (?:me )?with|what (?:things|stuff) can you do|"
      r"what can you do|what do you do|what are you able to do|what are you good at|help me|what can i (?:say|ask)|what commands (?:are there|do you know|can i use)"
      r"|how do i use you|how does this work|show me what you can do|what (?:all )?can (?:bubbl|bubble) do|what are your features|list (?:your )?(?:commands|features)",
-     "I can open and arrange windows, click and type, answer quick questions, set timers and alarms, check the weather and the time anywhere, do sums "
+     "I can open and arrange windows, click and type, answer quick questions, set timers and alarms, build you a clock, a counter or a little app in a window, check the weather and the time anywhere, do sums "
      "and conversions, look things up, and keep a clipboard of my own. Say open the FAQ for the full list.", "faq-what"),
     (r"(?:who|what) are you|what is (?:bubbl|bubble)|tell me about (?:yourself|bubbl|bubble)|introduce yourself|what'?s (?:bubbl|bubble)",
      "I'm Bubbl, a free, open-source voice helper. You say what you want, I float to the right button, show you what I'm about to do, and do it.", "faq-who"),
@@ -434,6 +434,8 @@ FAQ = [
      "Turbo is an optional fast AI for quick requests; JEV mode is a fast decision model that picks the right button in a blink. Both are optional extras.", "faq-turbo"),
     (r"(?:can you|do you|does it) (?:make|create|generate|draw) (?:pictures|images|art|photos)",
      "Yes, with a Google Gemini key: say make me a picture of a red fox, and it lands in a card and in My clips.", "faq-images"),
+    (r"(?:can you|do you|does it|could you) (?:make|create|build|show|do|code|write) (?:me )?(?:an? )?(?:clocks?|counters?|widgets?|apps?|little apps?|games?|html|web pages?|(?:my |your )?own windows?|animations? in html|things in html|different (?:clocks?|timers?))(?: windows?)?|(?:how do i|how can i|can i|can you) (?:change|edit|customi[sz]e) (?:how )?(?:the |my |a )?(?:clock|timer|counter)(?: looks?)?",
+     "Yes. Say make my timer a sand timer, show it as number tubes, or make me a futuristic clock: those need no AI, and Edit in the window changes the color, size, style or the HTML itself. With an AI connected, describe anything and I'll build it in a window, at the size you say.", "faq-build"),
     (r"(?:what are|what is|what'?s) clips|how does (?:the |my )?clipboard work|how do (?:my )?clips work",
      "My clips is my own clipboard: everything you copy lands there, and a clip you click goes back on the clipboard, ready to paste. Say show my clips.", "faq-clips"),
     (r"is (?:it|bubbl|bubble) (?:an? )?(?:accessibility|assistive) (?:tool|app)|can (?:it|you) help (?:with|people with) (?:disabilities|rsi|wrist pain|accessibility|low vision)",

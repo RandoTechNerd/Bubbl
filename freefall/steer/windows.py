@@ -20,6 +20,7 @@ import knowme
 import fileops
 import keyspeak
 import videos
+import pages
 import freefall as ff
 from platforms import P
 
@@ -49,6 +50,7 @@ class WindowsMixin:
         if getattr(self, "brep_open", False):
             ps = brepcode.params()                              # the code itself comes from get_state when it is wanted, not on every step
             notes_mine += "BREPcode's bridge is open: use the brepcode tool for its code, parameters and camera, not clicks." + (" Parameters: " + ", ".join(f"{n} = {v}" for n, v in ps[:20]) + "." if ps else "") + "\n"
+        notes_mine += pages.header()
         tutor = getattr(self, "tutor", None)
         if tutor == "do": notes_mine += "Tutor mode: DO. Teach by doing: point_out each control with a short reason, then click it, a step at a time, to the end.\n"
         elif tutor == "show": notes_mine += "Tutor mode: SHOW ONLY. They asked you not to click: point_out each control in order and click nothing.\n"

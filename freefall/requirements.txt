@@ -17,8 +17,10 @@ pypdf
 psutil
 python-docx
 tzdata
-# optional: scroll with your eyes, and the hats and name tags on the webcam (it brings OpenCV with it)
-mediapipe
+# windows built from HTML (clocks, timers, anything asked for), shown by the web view the system already has
+pywebview>=6,<7
+# the webcam fun, and scrolling with your eyes (it brings OpenCV with it). This version on purpose: 0.10.35 and newer report usage counts to Google by themselves
+mediapipe==0.10.33
 # optional: natural voices for spoken replies (Settings > Voice)
 kokoro-onnx
 # macOS: Quartz events, Accessibility, the clipboard, screens (platforms/mac)

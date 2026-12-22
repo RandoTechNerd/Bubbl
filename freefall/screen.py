@@ -46,10 +46,10 @@ def foreground_window(behind=False):
     guessing "the one behind" once sent keystrokes to the wrong app."""
     fg = P.foreground_window()
     in_terminal = behind and fg and _class(fg) in TERMINALS
-    if fg and not in_terminal and window_title(fg) not in OURS:
+    if fg and not in_terminal and not ours(window_title(fg)):
         return fg
     for hwnd in _top_windows():
-        if hwnd != fg and window_title(hwnd) and window_title(hwnd) not in OURS and _class(hwnd) not in TERMINALS:
+        if hwnd != fg and window_title(hwnd) and not ours(window_title(hwnd)) and _class(hwnd) not in TERMINALS:
             return hwnd
     return fg
 
@@ -68,6 +68,11 @@ def under_mouse(x=None, y=None):
         return (l, t, rr, b), str(name or "").strip()[:60]
     except Exception:
         return ((x - 40, y - 20, x + 40, y + 20), "") if x is not None else (None, "")
+
+
+def ours(title):
+    """Bubbl's own: its overlays, and the windows it builds (pages.py), which are never what "click Save" is about."""
+    return title in OURS or title.endswith(" - Bubbl window")
 
 
 def find_window(title_part):
@@ -90,7 +95,7 @@ def list_windows():
     out = []
     for hwnd in _top_windows(minimised=True):      # a minimised app is still "open" to the person asking for it
         t = window_title(hwnd)
-        if t and t not in OURS and t not in [x[1] for x in out]:
+        if t and not ours(t) and t not in [x[1] for x in out]:
             out.append((hwnd, t))
     return out
 

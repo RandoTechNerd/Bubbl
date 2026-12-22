@@ -25,6 +25,7 @@ import edits
 import outputs
 import aimodels
 import common
+import pages
 import freefall as ff
 from platforms import P
 
@@ -263,7 +264,7 @@ class ModelMixin:
             fg = screen.foreground_window(); cls = screen._class(fg) if fg else ""
         except Exception:
             return "I couldn't tell which window is in front, so I left it."
-        if not fg or cls in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") or screen.window_title(fg) in screen.OURS:
+        if not fg or cls in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") or screen.ours(screen.window_title(fg)):
             return "There's no app window in front to close, so I left it."      # Alt+F4 on the desktop is Shut down Windows
         forced = getattr(self, "forced", None)
         if forced and fg == forced:
@@ -341,6 +342,8 @@ class ModelMixin:
             self.last_diagram = (str(action.get("title", ""))[:70], nodes, links)      # "save that as a Visio diagram"
             print(f"   diagram: {action.get('title', '')!r}, {len(nodes)} boxes, {len(links)} arrows")
             return "shown: the diagram is on screen" if ok and ok.get("ok") else "failed: the diagram could not be drawn"
+        if do == "build":
+            return pages.model_call(self, action)
         if do == "own":
             phrase = str(action.get("phrase", "")).strip().lower()
             if phrase not in brain.OWN or getattr(self, "_own", False):
@@ -657,12 +660,27 @@ class ModelMixin:
                 except OSError:
                     pass
 
+    def build_page(self, command, plain, t0, keep_app=False):
+        """Something to build in a window (pages.py): straight to the model, with none of the handlers for other things in between."""
+        cfg = ff.load_settings()
+        if not self.args.model_given:
+            self.args.model = cfg.get("model", brain.DEFAULT_MODEL)
+        if cfg.get("claude_key") and not os.environ.get("ANTHROPIC_API_KEY"):
+            os.environ["ANTHROPIC_API_KEY"] = ff.unprotect(cfg["claude_key"]) or ""
+        self.page_note = False; self.page_given = None; self.tutor = None; self.step = 0; self.pointed = None; self.points = []; self.acted = False
+        self.turn = [plain, []]; self.history.append(self.turn); self._building = True; brain.ROOM["other"] = 12000
+        try:
+            return self.think(command, plain, t0, keep_app)
+        finally:
+            self._building = False; brain.ROOM["other"] = 2000
+
     def think(self, command, plain, t0, keep_app=False):
         """Nothing on this PC knows how to do it outright, so it goes to a model (if there is one): the last stop for any request,"""
         # and the first stop for a sentence with several steps that cannot all be done by rote.
         # First, the everyday questions with a built-in answer (the time in Tokyo, the weather, 5 miles in km, a coin flip, "is it
         # free"): no screen reading and no model, in basic mode too. Everything else in Bubbl has already had its turn.
-        if common.handle(self, plain, command, load_settings=ff.load_settings, save_settings=ff.save_settings, heard=getattr(self, "as_heard", None)):
+        building = getattr(self, "_building", False)             # a page to write: the main model, with room for it, not the quick one
+        if not building and common.handle(self, plain, command, load_settings=ff.load_settings, save_settings=ff.save_settings, heard=getattr(self, "as_heard", None)):
             return
         hwnd = self.window(); seen = getattr(self, "_seen", None); self._seen = None
         if seen and seen[0] == hwnd:
@@ -671,7 +689,7 @@ class ModelMixin:
             _t = time.perf_counter(); elements = screen.read(hwnd) if hwnd else []; t_read = time.perf_counter() - _t
         # A plain question about the world ("how tall is Everest", "look up Ada Lovelace") gets a quick answer card from the
         # web and, if there is one, the turbo model: no screen work, no long wait. Works in basic mode too (no AI needed).
-        if not self.unsure and lookup.wants(plain) and self.quick_answer(lookup.query_of(plain), command):
+        if not self.unsure and not building and lookup.wants(plain) and self.quick_answer(lookup.query_of(plain), command):
             return
         if self.args.no_llm:
             self.say("I couldn't match that to anything on screen.", "sad")
@@ -788,7 +806,7 @@ class ModelMixin:
         said = None
         has_main = bool(other or ff.load_settings().get("claude_key") or os.environ.get("ANTHROPIC_API_KEY") or shutil.which("claude"))
         tb = turbo.lane()
-        if tb and tb[0] != "claude" and (turbo.suits_screen(command) or not has_main):
+        if tb and tb[0] != "claude" and ((turbo.suits_screen(command) and not building) or not has_main):
             # Turbo: a short, plain request goes to the very fast model first. If it cannot do it, the main model takes over.
             t_url, t_model, t_key, t_svc = tb
             lane[0] = t_model; progress(1)
@@ -811,7 +829,7 @@ class ModelMixin:
             # Any OpenAI-compatible model plugged in as the brain (see README, "Plug in any AI"), with any provider's key.
             _, model, key = plugged
             quick_model = ff.load_settings().get("brain_fast_model")
-            if quick_model and len(command.split()) <= 14 and not re.search(r"\b(?:and then|after that|draft|write|reply|summar|diagram|explain|every|each|all of)\b", command, re.I):
+            if quick_model and not building and len(command.split()) <= 14 and not re.search(r"\b(?:and then|after that|draft|write|reply|summar|diagram|explain|every|each|all of)\b", command, re.I):
                 model = quick_model; print(f"   (fast lane: {model})")      # a short, plain request: the cheap quick model they picked
             lane[0] = model or "plugged-in"; progress(1)
             print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms, asking {model or 'the plugged-in model'})")
@@ -832,7 +850,7 @@ class ModelMixin:
             print(f"   ({len(elements)} controls read in {t_read * 1000:.0f} ms)")
             # Fast lane: a short, plain request goes to the small quick model; a long or many-part one to the model you chose.
             words = len(command.split())
-            quick_one = ff.load_settings().get("fast_lane", True) and not self.args.model_given and words <= 14 and not re.search(r"\b(?:and then|after that|draft|write|reply|summar|diagram|explain|every|each|all of)\b", command, re.I)
+            quick_one = not building and ff.load_settings().get("fast_lane", True) and not self.args.model_given and words <= 14 and not re.search(r"\b(?:and then|after that|draft|write|reply|summar|diagram|explain|every|each|all of)\b", command, re.I)
             model = brain.FAST_MODEL if quick_one else self.args.model; asked = model; reason = ""
             model = aimodels.usable(model)                     # its stand-in, when it was found not to work earlier today
             if quick_one:

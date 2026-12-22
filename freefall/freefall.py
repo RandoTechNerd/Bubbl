@@ -50,6 +50,7 @@ import videos           # videos made on request (Gemini Omni Flash, paid tier),
 import outputs          # which kind of output a request wants: a made picture, marks on the screen, a window, or an answer
 import tidy             # the desktop: windows down, files into a folder and back out, again, and recorded
 import timers           # big on-screen countdowns, several at once
+import pages            # windows built from HTML: any clock, timer or counter, and whatever else is asked for
 import aboutme          # questions about Bubbl itself, answered from this copy: its settings, parts, changes and guide
 import common           # built-in answers with no AI: the time anywhere, dates, weather, sums, conversions, chance, the FAQ
 
@@ -371,6 +372,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "readalong", "screen", "screenrec", "seek", "selfedit", "sight", "source", "sysctl", "textedit", "textmove", "tidy", "timers", "topics",
                 "turbo", "tutorial", "usage", "videos", "vision", "voice", "youtube", "zoomer", "timing",
                 "webcam", "webcam_words",
+                "page_looks", "page_words", "pages",
                 "steer.brep", "steer.dictation", "steer.editing", "steer.improve", "steer.local", "steer.mail", "steer.marking",
                 "steer.models", "steer.numbers", "steer.routes", "steer.setup", "steer.speech", "steer.watching", "steer.windows", "steer.tabs", "tabs",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
@@ -940,6 +942,7 @@ def save_settings(changes):
         json.dump(cfg, f, indent=2)
 
 sight.save = save_settings          # the seeing commands remember the camera answer and the eye map
+pages.load = lambda: load_settings(); pages.save = save_settings; timers.ELSEWHERE = pages.on_timer
 webcam.save = save_settings         # and so does the webcam window
 
 
@@ -1317,6 +1320,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         if tidy.handle(self, plain, command, raw):        # "start recording, minimize all the windows, bring everything out...": the whole sentence, before anything takes a part of it
             return
         if webcam.wanted(plain) and webcam.cmd(self, plain, command):      # "put a wizard hat on me", "take it off": before "put ... on it" can mean anything else
+            return
+        if pages.handle(self, plain, command, to_model=lambda c, p: self.build_page(c, p, t0, keep_app)):      # a window of our own: "make my timer a sand timer", "build me a ..."
             return
         both = re.match(r"^(.+?),?\s+(?:and then|and|then)\s+(.+)$", plain.strip(" .?!"), re.I)
         first_bit = both.group(1) if both else plain.strip(" .?!")

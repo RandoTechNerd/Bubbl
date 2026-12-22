@@ -275,6 +275,14 @@ Rules:
 - Asked for a diagram, chart or picture of how something works, call show_diagram: three to eight boxes, short labels,
   arrows only where they mean something. Then finish with one spoken sentence. Never draw one unasked.
 
+- You can build things. Whatever they ask you to make that a web page can be (a clock, timer, counter, score keeper, game,
+  calculator, animation, chart, sign, little app, or something nobody has asked for before), write it yourself as HTML and put it in
+  a window of its own with build_window, at the size they said. Never say you can't make or show such a thing, and never go to a
+  browser, a website or Notepad for it. The header lists the windows you built that are open: asked to change one ("make it look like
+  a neon sign", "add a moon"), change that one, don't open another. Build only when asked for something made or shown that way:
+  opening an app, clicking, typing or answering a question is never a window. Clocks and timers with no style named need no HTML
+  from you: Bubbl has its own ("set a timer for 5 minutes", "make my timer a sand timer").
+
 Bigger jobs (reading mail and drafting a reply, asking another app to make something, modelling a part and
 sending it to a printer):
 - Work in small steps and look at the screen again after anything that changes it.
@@ -381,6 +389,20 @@ TOOLS = [
                                                                                          "note": {"type": "string", "description": "Optional detail, ten words at most, or empty."}}}},
                                      "links": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["from", "to", "label"],
                                                                           "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "label": {"type": "string"}}}}}}},
+    {"name": "build_window", "description": "Build anything a web page can be and show it in a window of Bubbl's own, or change one that is open. action: open (title, html, width, height), "
+                                            "get (the HTML now: do this before changing one you can't see), edit (edits: exact old text, new text), rewrite (the whole html again), size (width, height), close. id says which window; without it, the last one used. "
+                                            "The answer says whether the page works; if it reports an error, put it right. "
+                                            "Write one complete page with its CSS and JavaScript inside it. It has no internet, libraries, fonts, files, camera, microphone, pop-ups or dialogs: draw with CSS, SVG or canvas, and use system fonts. "
+                                            "Make it look good and fill any window from tiny to full screen (vw, vh, vmin, clamp; no scrolling unless it is a list), with big clear type. Use var(--bg), var(--ink) and var(--accent) for its main colors and "
+                                            "var(--scale) (1 is normal) on its main size, so the person can change them in the editor. Animate with CSS or requestAnimationFrame, never with a loop that waits. "
+                                            "Never ask for a password, a card or anything private in a page. "
+                                            "A page finds an object called Bubbl. Bubbl.onTick(f) calls f every frame. For anything that counts down, set timer true: Bubbl keeps the time and rings, so never count it yourself; draw Bubbl.left and Bubbl.total (seconds), "
+                                            "Bubbl.paused, Bubbl.ringing, Bubbl.label, and Bubbl.text(seconds) for 05:00. timer true shows the timer that is running; add seconds to start a new one. Bubbl's window already has pause and stop buttons. "
+                                            "Bubbl.save(value) keeps a count, a score or a list between times, and Bubbl.saved is what was kept (null at first).",
+     "input_schema": {"type": "object", "required": ["action"],
+                      "properties": {"action": {"type": "string", "enum": ["open", "get", "edit", "rewrite", "size", "close"]}, "id": {"type": "string"}, "title": {"type": "string", "description": "Four words at most."}, "html": {"type": "string"},
+                                     "width": {"type": "integer", "description": "In pixels, as they asked; otherwise what suits it."}, "height": {"type": "integer"}, "timer": {"type": "boolean"}, "seconds": {"type": "number"}, "label": {"type": "string"},
+                                     "edits": {"type": "array", "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}}, "required": ["old", "new"]}}}}},
     {"name": "own_command", "description": "Run one of Bubbl's own commands, when the person asks for it in other words: 'basic mode' (no AI, free, local only), "
                                            "'ai mode', 'mute', 'run setup' (the one-minute voice setup), 'dark bubble' or 'clear bubble', 'fast mode' or 'slow mode', "
                                            "'token usage', 'freefall settings', 'freefall faq', 'list microphones', 'are you connected', 'dim my screen', 'brighter', "
@@ -644,6 +666,8 @@ def _tool_to_action(name, args):
         return {"do": "type", "text": str(args["text"])}
     if name == "brepcode":
         return {"do": "brep", **{k: args[k] for k in ("action", "edits", "code", "name", "value", "view", "text") if k in args}}
+    if name == "build_window":
+        return {"do": "build", **{k: v for k, v in args.items() if k != "do"}}
     if name == "find_controls":
         return {"do": "find", "words": str(args.get("words", ""))}
     if name == "steps":
@@ -729,7 +753,7 @@ def run_api(command, observe, execute, model=DEFAULT_MODEL, log=print, header=la
     # The explicit marker on the instructions is what lets the NEXT request reuse them: the automatic one only marks the end of
     # this conversation, so without it the 7,000 fixed tokens were written fresh on every new request (measured: 1.6-5.9 s per
     # Haiku call, 0.6-0.8 s with this). Automatic caching still covers the growing steps of this one request.
-    kwargs = dict(max_tokens=12000, system=cached_system(), tools=TOOLS, output_config={"effort": effort()}, cache_control={"type": "ephemeral"})
+    kwargs = dict(max_tokens=16000, system=cached_system(), tools=TOOLS, output_config={"effort": effort()}, cache_control={"type": "ephemeral"})
     for _ in range(MAX_STEPS):
         resp = ask_claude(model, 300.0, safety_net=True, messages=messages, **kwargs)
         if resp.stop_reason == "refusal":
@@ -764,6 +788,7 @@ You cannot use tools here. Plan the whole command now from this one snapshot and
 array of steps, no prose and no code fence. Step shapes:
   {{"do":"click","id":<int>,"risky":<bool>}}   {{"do":"type","text":"..."}}
   {{"do":"key","combo":"ctrl+s","risky":<bool>}}   {{"do":"scroll","notches":<int, negative is down>}}
+  {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>}}   build what was asked for in a window (see the rules; actions open, edit, rewrite, size, close)
   {{"do":"say","text":"short spoken status"}}
 Only click ids that are in the list. If later steps need controls that are not visible yet, stop
 before them and end with a say step.
@@ -785,7 +810,7 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build"):
             continue
         if s["do"] in ("click", "point") and s.get("id") not in ids:
             break
@@ -819,6 +844,7 @@ Step shapes:
   {{"do":"wait","seconds":<up to 5>}}    {{"do":"confirm","question":"one line, yes or no"}}
   {{"do":"point","id":<int>,"text":"fourteen words at most"}}   light a control up with your words beside it, touching nothing; several make numbered steps
   {{"do":"diagram","title":"...","nodes":[{{"id":"a","label":"four words at most","note":"optional"}}],"links":[["a","b","optional label"]]}}   only if asked for a diagram
+  {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>,"timer":<bool>,"seconds":<int>}}   build whatever was asked for as one HTML page (its CSS and JavaScript inside, no internet) in a window; to change one: "action" get, edit (with "edits":[{{"old":"...","new":"..."}}]), rewrite, size or close, and "id"
   {{"do":"own","phrase":"basic mode"}}   one of Bubbl's own commands: basic mode, ai mode, mute, run setup, dark bubble, clear bubble, fast mode, slow mode, token usage, freefall settings, list microphones, dim my screen, brighter
   {{"do":"read","start":0}}   the full text of the page, PDF or document in the active window (every word, no scrolling); end the turn after it
   {{"do":"click","id":<int>,"risky":<bool>,"how":"double" or "right"}}    {{"do":"drag","from":<id>,"to":<id>}}    {{"do":"key","combo":"down","times":<int>}}
@@ -856,6 +882,7 @@ def ask_cli(prompt, model=DEFAULT_MODEL):
     return None
 
 
+ROOM = {"other": 2000}    # how much another service's model may write in one step; more while it is writing a page (steer/models.py)
 OPENAI_TOOLS = [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in TOOLS]
 NO_TOOLS = set()        # (address, model) pairs that said they cannot use tools: they get the step-at-a-time text loop instead
 
@@ -923,7 +950,7 @@ def run_openai(command, observe, execute, base_url, model, key="", log=print, he
                 {"role": "user", "content": f"Command: {command}\n\n{header()}Controls:\n{_listing(command, elements)}"}]
     acted = False
     for _ in range(MAX_STEPS):
-        body = {"model": model, "messages": messages, "tools": OPENAI_TOOLS, "tool_choice": "auto", "max_tokens": 2000, "temperature": 0.2}
+        body = {"model": model, "messages": messages, "tools": OPENAI_TOOLS, "tool_choice": "auto", "max_tokens": ROOM["other"], "temperature": 0.2}
         if "openrouter.ai" in base_url:
             body["usage"] = {"include": True}               # OpenRouter then says what each step cost
         reply, err = _post(base_url, key, body)

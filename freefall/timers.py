@@ -59,6 +59,7 @@ _SEQ = [0]
 say = lambda text, mood="happy": None     # set by freefall to Steerer.say
 CURRENT = {"size": "big"}
 SIZE_SAVE = lambda size: None
+ELSEWHERE = lambda msg: False              # set by pages.py: True when a window of its own shows this timer, so the card is not needed
 
 
 def seconds(text):
@@ -94,6 +95,8 @@ def _label(raw):
 
 
 def _send(**msg):
+    if ELSEWHERE(msg):
+        return {"ok": True}
     return zoomer._send(dict(cmd="timer", **msg), timeout=0.5)
 
 

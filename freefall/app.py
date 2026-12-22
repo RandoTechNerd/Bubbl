@@ -1,6 +1,7 @@
 """Entry point for the installed app. One exe plays both parts:
     Bubbl.exe            the voice steerer (starts the lens itself)
     Bubbl.exe --zoomer   OK Zoomer, the lens and bubble display
+    Bubbl.exe --page     one window that Bubbl built from HTML (a clock, a timer, whatever was asked for)
     Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
     Bubbl.exe --webcam   the webcam window (hats, name tags, pictures that follow a face)
     Bubbl.exe --version  prints the version (0.4.3)
@@ -24,6 +25,9 @@ elif "--webcam" in sys.argv:
     from mag import webcam_view
     code = webcam_view.main()
     os._exit(code)                                                         # a stuck camera driver must not keep it alive
+elif "--page" in sys.argv:
+    from mag import page_view
+    os._exit(page_view.main())
 elif "--zoomer" in sys.argv:
     sys.argv.remove("--zoomer")
     import magnifier
