@@ -23,6 +23,8 @@ tzdata
 pywebview>=6,<7
 # the webcam fun, and scrolling with your eyes (it brings OpenCV with it). This version on purpose: 0.10.35 and newer report usage counts to Google by themselves
 mediapipe==0.10.33
+# optional: lets another AI agent, such as Claude, use Bubbl as its hands (mcp_server.py)
+mcp>=2,<3
 # optional: natural voices for spoken replies (Settings > Voice)
 kokoro-onnx
 # macOS: Quartz events, Accessibility, the clipboard, screens (platforms/mac)

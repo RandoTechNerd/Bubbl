@@ -430,6 +430,9 @@ TOOLS = [
     {"name": "open_app", "description": "Start an app, or switch to it if it is already open, by name (e.g. 'Outlook', 'Chrome', 'Bambu Studio').",
      "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {"name": {"type": "string"}}}},
+    {"name": "open_link", "description": "Open a full web link (https:// or http://) in the person's browser. Give it exactly as they or the page gave it, capital letters included; never shorten it, "
+                                         "guess one or put anything private in it. Use this instead of typing an address into the browser.", "strict": True,
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["url"], "properties": {"url": {"type": "string"}}}},
     {"name": "brepcode", "description": "Work inside the BREPcode CAD app directly, without clicking: read its code and parameters, edit the code, turn a parameter, move the camera so the model is in view. "
                                         "Use this whenever the job is in BREPcode and its app is open. action: get_state (code, parameters, build status; call it first), "
                                         "edit_code (edits: exact find-and-replace pairs against the current code, then it rebuilds), set_code (code: a whole new model), "
@@ -707,6 +710,8 @@ def _tool_to_action(name, args):
         return {"do": "read", "start": int(args.get("start", 0))}
     if name == "open_app":
         return {"do": "open", "name": str(args["name"])}
+    if name == "open_link":
+        return {"do": "link", "url": str(args.get("url", ""))}
     if name == "wait":
         return {"do": "wait", "seconds": float(args.get("seconds", 1))}
     if name == "confirm":
@@ -807,6 +812,7 @@ array of steps, no prose and no code fence. Step shapes:
   {{"do":"key","combo":"ctrl+s","risky":<bool>}}   {{"do":"scroll","notches":<int, negative is down>}}
   {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>}}   build what was asked for in a window (see the rules; actions open, edit, rewrite, size, close)
   {{"do":"webcam","action":"wear","want":"funny eyebrows","who":"me"}}   put anything on the people on the live webcam (see the rules; actions wear, tag, take_off, open, close)
+  {{"do":"link","url":"https://..."}}   open a full web link in the browser, exactly as given, capitals included
   {{"do":"say","text":"short spoken status"}}
 Only click ids that are in the list. If later steps need controls that are not visible yet, stop
 before them and end with a say step.
@@ -828,7 +834,7 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam", "city"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam", "city", "link"):
             continue
         if s["do"] in ("click", "point") and s.get("id") not in ids:
             break
@@ -858,7 +864,7 @@ You work in turns. Each turn you see the screen and reply with ONLY one JSON obj
   {{"steps": [ ... ], "done": true, "say": "short spoken result"}}   when the job is finished or cannot go on
 Step shapes:
   {{"do":"click","id":<int>,"risky":<bool>}}    {{"do":"type","text":"..."}}    {{"do":"key","combo":"ctrl+s","risky":<bool>}}
-  {{"do":"scroll","notches":<int, negative is down>}}    {{"do":"open","name":"app name"}}    {{"do":"window","title":"part of a title"}}
+  {{"do":"scroll","notches":<int, negative is down>}}    {{"do":"open","name":"app name"}}    {{"do":"link","url":"https://..."}} (a full link, exactly as given)    {{"do":"window","title":"part of a title"}}
   {{"do":"wait","seconds":<up to 5>}}    {{"do":"confirm","question":"one line, yes or no"}}
   {{"do":"point","id":<int>,"text":"fourteen words at most"}}   light a control up with your words beside it, touching nothing; several make numbered steps
   {{"do":"diagram","title":"...","nodes":[{{"id":"a","label":"four words at most","note":"optional"}}],"links":[["a","b","optional label"]]}}   only if asked for a diagram

@@ -52,6 +52,7 @@ import videos           # videos made on request (Gemini Omni Flash, paid tier),
 import outputs          # which kind of output a request wants: a made picture, marks on the screen, a window, or an answer
 import tidy             # the desktop: windows down, files into a folder and back out, again, and recorded
 import helpkind         # "Should I do it, show you how, or just answer?", when a request could mean any of them
+import links            # full https:// links, opened exactly as given
 import mycity           # which city is the person's: told in any words, or guessed once from the internet address
 import timers           # big on-screen countdowns, several at once
 import pages            # windows built from HTML: any clock, timer or counter, and whatever else is asked for
@@ -384,7 +385,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
-WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity", "helpkind")
+WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity", "helpkind", "links")
 WARM_MODULES += ("creator", "creator_files", "creator_words", "obslink", "prompter", "prompter_text", "videonotes")
 
 
@@ -606,6 +607,7 @@ _POST = re.compile(r"(?:[\s,]+(?:for me|please|now|right now|real quick|quickly|
 _VERBS = r"(?:copy|cut|delete|remove|select|highlight|paste|open|close|click|double click|right click|circle|draw|type|press|go|scroll|replace|take|add|put|show|find|save|send|undo|redo|underline|box|point|play|pause|mute|turn|switch|search|read|move|zoom|start|stop|make a|make the|write|compose|attach)"
 
 
+@links.whole
 def untangle(text):
     """Speech as people say it: "delete the, no, copy the last sentence" -> "copy the last sentence"; "circle the, um, save
     button" -> "circle the save button". A false start is dropped only when the words after the correction are a command of
@@ -1087,6 +1089,7 @@ def _save_recording(reloading):
         return f"could not be saved ({e})"
 
 
+@links.whole
 def tidy_heard(text):
     """What was heard without the bits the recogniser invents over the silence at the end, the ums in the middle,
     and the names it keeps mishearing."""
@@ -1313,6 +1316,11 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         t0 = time.perf_counter()
         self.unsure = command.startswith(UNSURE)          # heard without the wake phrase: perhaps not meant for Bubbl
         raw = tidy_heard(command.lstrip(UNSURE))
+        link = links.wanted(raw)                          # "open https://...": a whole link, before anything can read words into it
+        if link and not (self.unsure and not COMMANDISH.match(raw)):
+            self.as_heard = raw; self._acts = []
+            print(f"\n> {raw}   (open the link {link})")
+            self.open_link(link); return
         self.as_heard = raw                               # as heard: the built-in answers read it too ("good morning" is not "morning")
         if command.startswith(schedule.MARK):
             return schedule.run_due(self, command[len(schedule.MARK):])          # its time has come (the clock queued it)

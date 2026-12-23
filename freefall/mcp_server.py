@@ -8,6 +8,7 @@ Safety carries over from Bubbl: password fields are never listed, moving the mou
 click, and risky clicks (send, delete, buy, publish...) are refused because nobody is there to say yes.
 """
 import argparse
+import sys
 
 from mcp.server.mcpserver import MCPServer
 
@@ -90,6 +91,13 @@ def show_diagram(title: str, nodes: list[dict], links: list[list[str]] | None = 
 
 
 @mcp.tool()
+def open_link(url: str) -> str:
+    """Open a full web link (https:// or http://) in the person's browser, exactly as given, capital letters included.
+    Never put anything private in a link."""
+    return _steer.execute({"do": "link", "url": url}, _last)
+
+
+@mcp.tool()
 def type_text(text: str) -> str:
     """Type text into whatever has keyboard focus. Click a field first."""
     return _steer.execute({"do": "type", "text": text}, _last)
@@ -107,5 +115,26 @@ def scroll(notches: int) -> str:
     return _steer.execute({"do": "scroll", "notches": notches}, _last)
 
 
-if __name__ == "__main__":
+class _LogToStderr:
+    """Bubbl prints what it does. Here standard output is the line to the agent, where a stray word is an error, so what is
+    printed goes to standard error, and only the protocol (which writes to .buffer) keeps the real one."""
+    def __init__(self, real):
+        self.buffer, self.encoding, self.errors = real.buffer, "utf-8", "replace"
+
+    def write(self, text):
+        return sys.stderr.write(text)
+
+    def flush(self):
+        sys.stderr.flush()
+
+    def isatty(self):
+        return False
+
+
+def serve():
+    sys.stdout = _LogToStderr(sys.stdout)
     mcp.run()
+
+
+if __name__ == "__main__":
+    serve()

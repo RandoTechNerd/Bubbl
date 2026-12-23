@@ -380,7 +380,11 @@ class ModelMixin:
             ok = self.confirm(str(action.get("question", "Go ahead"))[:140].rstrip("?. "))
             return "confirmed: the person said yes" if ok else "cancelled: the person did not say yes"
         if do == "open":
+            if re.match(r"\s*https?://", str(action.get("name", "")), re.I):
+                return self.open_link(action["name"])                # a model that gave a link as an app's name
             return self.open_app(str(action.get("name", "")))
+        if do == "link":
+            return self.open_link(action.get("url", ""))
         if do == "window":
             hwnd = self.go_to(str(action.get("title", "")))
             return f"now in {screen.window_title(hwnd)}" if hwnd else "failed: no open window matches that"

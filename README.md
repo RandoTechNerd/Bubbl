@@ -78,6 +78,7 @@ card required; the speech model, about 140 MB, downloads the first time).
 | minimize Chrome **and** search for bubble tea | Several plain instructions in one breath, done in order |
 | **make the bubble** dark / pink / clear | Changes how the bubble looks |
 | **open** YouTube Music / **go to** github.com / **open** Notepad | Opens a website, switches to an open app, or starts one |
+| **open** https://github.com/RandoTechNerd/Bubbl | Opens a full web link exactly as you typed or said it, capital letters kept |
 | **bring** Chrome **here** | Pulls a window onto the screen you are looking at (minimised and off-screen windows come back too) |
 | **clean up my desktop and put everything into a folder** / **take it all back out** | Moves what is on the desktop into a folder there, one by one: a small bubble goes to each file, carries it over and sets it down. Puts it all back exactly as it was. Nothing is deleted or replaced. Moving the mouse or saying stop ends it |
 | **minimize all my windows** one at a time / **bring my windows back** | Every window goes down by itself, then comes back in the same order (Windows does a plain "minimize everything" at once) |
@@ -523,7 +524,7 @@ about you is sent with them.
 
 **3. The other way round: let any AI agent use Bubbl as its hands.** `freefall/mcp_server.py`
 is a Model Context Protocol server with tools for seeing (`read_screen`, `read_page`), acting (`click`, `special_click` for right and
-double clicks, `drag`, `type_text`, `press_keys`, `scroll`) and showing (`highlight`, `clear_highlight`,
+double clicks, `drag`, `open_link`, `type_text`, `press_keys`, `scroll`) and showing (`highlight`, `clear_highlight`,
 `show_diagram`). Every action still shows in the lens, the mouse still cancels it, and
 risky clicks are refused because nobody is there to say yes.
 

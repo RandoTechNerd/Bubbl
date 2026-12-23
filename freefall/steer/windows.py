@@ -19,6 +19,7 @@ import images
 import knowme
 import mycity
 import helpkind
+import links
 import fileops
 import keyspeak
 import videos
@@ -110,6 +111,16 @@ class WindowsMixin:
         if hwnd:
             self.forced = hwnd; self.present(hwnd)
         return hwnd
+
+    def open_link(self, url):
+        """Open one full link, as it was given. Returns what happened, for a model; the person sees it in the bubble."""
+        link = links.clean(url)
+        if not link:
+            return "failed: that is not a full web address (it has to start with https:// or http://)"
+        shown = re.sub(r"^https?://(?:www\.)?", "", link).rstrip("/")
+        self.open_url(link); self.acted = True
+        self.say(f"Opening {shown if len(shown) <= 60 else shown[:57] + '...'}.", "happy")
+        return f"opened {link}" + (" (dry run: nothing opened)" if self.args.dry_run else " in the browser")
 
     def present(self, hwnd, was_front=False):
         """A window Bubbl has just brought forward. Front and centre fills the screen with it; BREPcode is shown with
@@ -649,11 +660,14 @@ class WindowsMixin:
         key = name.lower().strip()
         if key in ff.SITES:
             return ff.SITES[key]
-        spoken = re.sub(r"\s*\b(?:forward )?slash\b\s*", "/", key)
-        spoken = re.sub(r"/\s*at\s+", "/@", spoken)                  # "youtube.com forward slash at rando tech nerd": a handle
-        spoken = re.sub(r"\s*\bdot\b\s*", ".", spoken)
+        said = links.spoken(name.strip())
+        if re.match(r"https?:", said, re.I):
+            return links.clean(said)                                 # a full link: opened as it is, capitals and all
+        spoken = re.sub(r"\s*\b(?:forward )?slash\b\s*", "/", name.strip(), flags=re.I)
+        spoken = re.sub(r"/\s*at\s+", "/@", spoken, flags=re.I)                  # "youtube.com forward slash at rando tech nerd": a handle
+        spoken = re.sub(r"\s*\bdot\b\s*", ".", spoken, flags=re.I)
         host, _, path = spoken.partition("/")
-        squeezed = host.replace(" ", "") + ("/" + path.replace(" ", "") if path else "")
+        squeezed = host.replace(" ", "").lower() + ("/" + path.replace(" ", "") if path else "")
         if re.match(r"^[a-z0-9-]+(\.[a-z0-9-]+)+(/\S*)?$", squeezed):
             return "https://" + ff.fix_host(squeezed)
         return None
