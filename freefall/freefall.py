@@ -53,6 +53,7 @@ import outputs          # which kind of output a request wants: a made picture, 
 import tidy             # the desktop: windows down, files into a folder and back out, again, and recorded
 import helpkind         # "Should I do it, show you how, or just answer?", when a request could mean any of them
 import links            # full https:// links, opened exactly as given
+import settingsfile     # settings.json: one save at a time, and never half written
 import mycity           # which city is the person's: told in any words, or guessed once from the internet address
 import timers           # big on-screen countdowns, several at once
 import pages            # windows built from HTML: any clock, timer or counter, and whatever else is asked for
@@ -385,7 +386,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
-WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity", "helpkind", "links")
+WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity", "helpkind", "links", "settingsfile")
 WARM_MODULES += ("creator", "creator_files", "creator_words", "obslink", "prompter", "prompter_text", "videonotes")
 
 
@@ -946,10 +947,7 @@ def learn_name(heard, works):
 def save_settings(changes):
     if SETTINGS_FROZEN:
         return
-    cfg = load_settings(); cfg.update(changes)
-    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
-    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
+    settingsfile.update(SETTINGS_FILE, changes)
 
 creator.save = prompter.save = save_settings; creator.load = prompter.load = lambda: load_settings()       # video notes and the prompter
 sight.save = save_settings          # the seeing commands remember the camera answer and the eye map
@@ -964,11 +962,7 @@ TIMING_FILE = os.path.join(os.path.dirname(SETTINGS_FILE), "timing.json")
 
 
 def load_settings():
-    try:
-        with open(SETTINGS_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    return settingsfile.load(SETTINGS_FILE)
 
 
 FOLLOW_UP = 10.0   # seconds after a command during which a follow-up that sounds like a command needs no wake phrase

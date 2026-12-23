@@ -921,10 +921,7 @@ class RoutesMixin:
         if m:
             print(f"\n> {command}")
             fast = bool(m.group(1)) or plain.lower() in ("go faster", "speed up", "hurry up")
-            cfg = ff.load_settings(); cfg["pace"] = "fast" if fast else "show"
-            os.makedirs(os.path.dirname(ff.SETTINGS_FILE), exist_ok=True)
-            with open(ff.SETTINGS_FILE, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2)
+            ff.save_settings({"pace": "fast" if fast else "show"})
             self.say("Fast mode. I'll barely pause before clicking." if fast else "Back to showing you each click first.", "happy")
             return
         if ff.OUR_LOG.match(plain):
@@ -962,10 +959,7 @@ class RoutesMixin:
             print(f"\n> {command}")
             want = next(g for g in m.groups() if g).lower()
             want = "clear" if want in ("light", "normal") or want.startswith("see") else want
-            cfg = ff.load_settings(); cfg["bubble"] = want
-            os.makedirs(os.path.dirname(ff.SETTINGS_FILE), exist_ok=True)
-            with open(ff.SETTINGS_FILE, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2)
+            ff.save_settings({"bubble": want})
             self.say({"dark": "Dark bubble it is.", "clear": "Back to clear."}.get(want, f"{want.capitalize()} it is."), "happy")
             return
         m = ff.OUR_REMEMBER.match(plain)

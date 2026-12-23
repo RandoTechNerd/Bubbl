@@ -165,14 +165,13 @@ def ff_dir():
 
 def ff_load():
     try:
-        with open(os.path.join(ff_dir(), "settings.json"), encoding="utf-8") as f: return json.load(f)
-    except: return {}
+        import settingsfile; return settingsfile.load(os.path.join(ff_dir(), "settings.json"))
+    except Exception: return {}
 
 
 def ff_save(changes):
-    cfg = ff_load(); cfg.update(changes)
     try:
-        with open(os.path.join(ff_dir(), "settings.json"), "w", encoding="utf-8") as f: json.dump(cfg, f, indent=2)
+        import settingsfile; settingsfile.update(os.path.join(ff_dir(), "settings.json"), changes)
     except Exception as e: log_msg(f"Bubbl settings save error: {e}")
 
 
