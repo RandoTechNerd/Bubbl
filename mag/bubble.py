@@ -967,6 +967,7 @@ class HomeBubble(QWidget):
             if i >= 0: self._media_act(self._mhits[i][1]); self.update(); return       # an icon under the picture
         if e.button() == Qt.MouseButton.LeftButton and time.monotonic() - getattr(self, "_dbl_at", 0.0) < QApplication.doubleClickInterval() / 1000.0 + 0.05:
             return self.triple_click()                                        # a third click straight after a double-click
+        if e.button() == Qt.MouseButton.LeftButton: self._on_words = HomeBubble._words_open(self)
         if e.button() == Qt.MouseButton.LeftButton: self._press = e.globalPosition().toPoint(); self._drag = self._press - self.pos(); self._moved = False; self._ring = max(self._ring, 0.8); self._st = time.monotonic(); self._run(12)   # a poke: it wobbles
         elif e.button() == Qt.MouseButton.RightButton: self.quick_menu(e.globalPosition().toPoint())
         elif e.button() == Qt.MouseButton.MiddleButton: self.click_do(ff_load().get("click_middle", FF_CLICK_DEFAULTS["click_middle"]))
@@ -1090,7 +1091,20 @@ class HomeBubble(QWidget):
             self.owner.panel.open("settings", "ai"); self.set("Add a key to use AI mode.", "heard", 8.0); return
         ff_save({"ai": bool(on), "key_ok": None})
         self.set("AI mode" if on else "Basic mode: no AI", "happy", 5.0)
+    def _words_open(self):
+        """True while the bubble is opened out into words (a reply, what was heard) that may be covering something."""
+        if getattr(self, "_media", None) or getattr(self, "_w", 0.0) <= getattr(self, "R", 25.0) * 2 + 3: return False
+        if (self._text or "").strip().rstrip(".") in self.SHORT_WORDS and not getattr(self, "_heard", ""): return False   # "Listening", "Muted": a click there is the bubble's own
+        return bool(self._text or getattr(self, "_heard", ""))
+    def words_away(self):
+        """A click on the words: they go, so the next click reaches whatever they were covering. Nothing is muted or paused.
+        (2026-12-23: a reply sat over a "Continue" button in a Google sign-in, and every try at it muted or unmuted Bubbl.)"""
+        self._text_until = 0.0; self._text = ""; self._shown_text = ""; self._all = []; self._lines = [""]; self._heard = ""
+        self._words_away_at = time.monotonic(); self._run(16)
     def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and getattr(self, "_on_words", False) and not (self._drag is not None and self._moved):
+            self._on_words = False; self._drag = None; self.words_away(); return
+        self._on_words = False
         if self._drag is not None and self._moved:
             bx, by = int(self.x() + self._c.x()), int(self.y() + self._c.y())       # where the bubble was dropped
             scr = QGuiApplication.screenAt(QPoint(bx, by)) or QGuiApplication.primaryScreen(); a = scr.availableGeometry(); m = int(self.R) + 8
@@ -1111,6 +1125,8 @@ class HomeBubble(QWidget):
         self.click_do(cfg.get("click_triple", FF_CLICK_DEFAULTS["click_triple"]))
     def mouseDoubleClickEvent(self, e):
         # Double-click: by default mute, or unmute. (The menu is on the right-click.) Bubbl itself sees the change within a second.
+        if HomeBubble._words_open(self) or time.monotonic() - getattr(self, "_words_away_at", 0.0) < QApplication.doubleClickInterval() / 1000.0 + 0.15:
+            self._drag = None; self._on_words = False; return HomeBubble.words_away(self) if HomeBubble._words_open(self) else None   # on the words: they go, nothing is muted
         self._dbl_at = time.monotonic(); self._was_muted = bool(ff_load().get("muted")); self._was_paused = bool(ff_load().get("paused")); self._drag = None
         if self._was_paused:                                                  # paused: a double-click brings it back as well
             self._dbl_did = "pause"; ff_save({"paused": False, "muted": False}); self._ring = max(self._ring, 0.6); self.set("Listening", "happy", 20.0); return
