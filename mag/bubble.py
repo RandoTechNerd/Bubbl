@@ -1,5 +1,6 @@
 """The bubble: Bubbl's face on the screen, its moods, words and clicks, and the Skip pill."""
 import os
+import sys
 import time
 import json
 import re
@@ -91,6 +92,10 @@ class HomeBubble(QWidget):
         self._home_scr = str(sm.value("home_screen", "") or "")                      # which screen the home is on (several screens)
         self._font = QFont("Century Gothic", 11); self._font.setWeight(QFont.Weight.DemiBold)
         self.timer = QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._tick)
+        if sys.platform == "darwin" and QGuiApplication.platformName() == "cocoa":
+            # A Mac window takes clicks even where it is see-through, so this big, mostly empty window would swallow clicks on
+            # whatever is under it (a double-click there muted Bubbl). Clicks pass through except over the bubble itself.
+            self._passer = QTimer(self); self._passer.timeout.connect(self._mac_pass_clicks); self._passer.start(30)
         self._heard = ""; self._heard_at = 0.0                                        # what the person said: a grey line with a microphone, above the reply
         self.k = 0.0; self.H0 = HomeBubble.H; self.TALL = HomeBubble.TALL; self._rescale()
         import threading
@@ -1091,6 +1096,26 @@ class HomeBubble(QWidget):
             self.owner.panel.open("settings", "ai"); self.set("Add a key to use AI mode.", "heard", 8.0); return
         ff_save({"ai": bool(on), "key_ok": None})
         self.set("AI mode" if on else "Basic mode: no AI", "happy", 5.0)
+    def _takes_click_at(self, pos):
+        """True if a click at this point on screen is the bubble's: over what it has drawn (its body, words, picture and their
+        buttons, all inside _card), with a little room round it, or while it is being dragged. Anywhere else is someone else's."""
+        if getattr(self, "_drag", None) is not None: return True
+        card = getattr(self, "_card", None)
+        if card is None or not self.isVisible(): return False
+        m = max(6.0, getattr(self, "R", 25.0) * 0.5)
+        return card.adjusted(-m, -m, m, m).contains(QPointF(pos))
+    def _mac_pass_clicks(self):
+        """macOS: let the clicks through wherever the bubble has not drawn anything (Windows does this by itself)."""
+        try:
+            if not self.isVisible(): return
+            wid = int(self.winId())
+            if getattr(self, "_nsw_id", None) != wid:
+                import ctypes, objc
+                self._nsw = objc.objc_object(c_void_p=ctypes.c_void_p(wid)).window(); self._nsw_id = wid
+            through = not HomeBubble._takes_click_at(self, QCursor.pos())
+            if bool(self._nsw.ignoresMouseEvents()) != through: self._nsw.setIgnoresMouseEvents_(through)
+        except Exception as e:
+            if not getattr(self, "_passer_said", False): self._passer_said = True; log_msg(f"CLICK-THROUGH ERROR: {e}")
     def _words_open(self):
         """True while the bubble is opened out into words (a reply, what was heard) that may be covering something."""
         if getattr(self, "_media", None) or getattr(self, "_w", 0.0) <= getattr(self, "R", 25.0) * 2 + 3: return False
