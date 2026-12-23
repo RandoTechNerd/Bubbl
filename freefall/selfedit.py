@@ -38,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 BACKUPS = os.path.join(P.data_root(), "Bubbl", "backups")
 SKIP_DIRS = {".venv", "build", "dist", ".git", "__pycache__", "docs", "sessions", "node_modules"}
+SKIP_TOP = {"data", "settings-as-they-were"}      # a test copy keeps the person's settings, clips and notes in its own folder: never source, never shown to a tool
 KINDS = (".py", ".md", ".txt", ".nsi", ".ps1", ".json", ".bat", ".mjs", ".js", ".html", ".css", ".toml", ".sh", ".command")      # what a change can be made of
 # The tests, and the code that keeps a change safe: this file, the built-in agent's fences, how tools are started, and the asking.
 PROTECTED = ("freefall/tests/", "freefall/selfedit.py", "freefall/selfagent.py", "freefall/aisetups.py", "freefall/steer/improve.py")
@@ -225,7 +226,7 @@ def files_in(root):
     """{path relative to root: real path} of the source files there. Links are left out: they can point anywhere."""
     out = {}
     for folder, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".") and not os.path.islink(os.path.join(folder, d))]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (folder == root and d.lower() in SKIP_TOP) and not d.startswith(".") and not os.path.islink(os.path.join(folder, d))]
         for n in names:
             p = os.path.join(folder, n)
             if n.lower().endswith(KINDS) and not os.path.islink(p):
@@ -369,7 +370,7 @@ def open_workshop(prompt=""):
     top = _stamp(WORKSHOPS); folder = os.path.join(top, "bubbl")
 
     def skip(where, names):
-        return [n for n in names if n in SKIP_DIRS or n.startswith(".") or os.path.islink(os.path.join(where, n))
+        return [n for n in names if n in SKIP_DIRS or (where == REPO and n.lower() in SKIP_TOP) or n.startswith(".") or os.path.islink(os.path.join(where, n))
                 or (os.path.isfile(os.path.join(where, n)) and os.path.getsize(os.path.join(where, n)) > 8_000_000)]
     shutil.copytree(REPO, folder, ignore=skip)
     _shop["folder"], _shop["base"] = folder, {rel: _digest(p) for rel, p in files_in(folder).items()}

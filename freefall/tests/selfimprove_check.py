@@ -21,7 +21,7 @@ def check(name, ok, extra=""):
 
 # ---- a throwaway Bubbl to change: the real source, with a quick stand-in for the logic tests
 REPO = os.path.join(TMP, "repo")
-shutil.copytree(os.path.dirname(ROOT), REPO, ignore=shutil.ignore_patterns(".git", ".venv", "sessions", "docs", "__pycache__", "build", "dist"))
+shutil.copytree(os.path.dirname(ROOT), REPO, ignore=shutil.ignore_patterns(".git", ".venv", "sessions", "docs", "__pycache__", "build", "dist", "data", "settings-as-they-were"))
 REAL_TESTS = os.path.join(ROOT, "tests", "run_tests.py"); TESTS = os.path.join(REPO, "freefall", "tests", "run_tests.py")
 FAST = '''import os, sys, time
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
