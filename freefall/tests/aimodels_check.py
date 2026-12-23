@@ -33,7 +33,9 @@ def settle():
 def fresh(**cfg):
     """A new person: empty folder, the pretend service as it comes, and these settings."""
     settle()
-    for f in os.listdir(os.path.join(TMP, "Bubbl")): os.remove(os.path.join(TMP, "Bubbl", f))
+    for f in os.listdir(os.path.join(TMP, "Bubbl")):
+        try: os.remove(os.path.join(TMP, "Bubbl", f))
+        except FileNotFoundError: pass                            # a half-written file that a thread put in its place meanwhile
     S.reset(); aimodels._MEM.update(at=None, path=None, data={}); aimodels._NOTICE.update(text="", at=0.0); brain._CLAUDE.clear(); brain.NO_TOOLS.clear(); brainlink.retry_at[0] = 0.0
     os.environ["ANTHROPIC_BASE_URL"] = S.url
     os.environ["ANTHROPIC_API_KEY"] = "stand-in-key"
@@ -167,6 +169,9 @@ for words, got in (("use opus 5.6", "already"), ("use opus five point five", "cl
                    ("go back to opus", "claude-opus-5-6"), ("use opus 9", "don't see Opus 9"), ("what ai models can you use", "With Claude I can use")):
     said.clear(); quiet(st.handle, words); settle(); have = " ".join(said); check(f"'{words}'", (freefall.load_settings().get("model") == got) if got.startswith("claude-") else got in have, (have, freefall.load_settings().get("model")))
 quiet(st.handle, "use fable"); check("a dearer one, asked for by name: switched, and its price said", "It costs more: $8 in and $40 out per million tokens." in said[-1], said)
+import screen; windows_, screen.list_windows = screen.list_windows, lambda *a, **k: [(4242, "Restore pages?")]
+settle(); said.clear(); quiet(st.handle, "go back to opus"); settle(); check("...and an open window whose name sounds a little like the model is not taken for it", freefall.load_settings().get("model") == "claude-opus-5-6" and "Restore" not in " ".join(said), said)
+screen.list_windows = windows_
 for words in ("switch to claude", "make a model of a phone stand", "change the model to blue", "use the model from yesterday", "what models do you have", "use the mouse", "open the haiku file", "write a haiku", "switch to chrome"):
     check(f"'{words}' is not about AI models", aimodels.wanted(words) is None or quiet(st._route_which_model, words, words) is freefall.NOT_MINE)
 

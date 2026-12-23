@@ -478,12 +478,15 @@ def about_me(s, m):
 
 
 def switch_to(s, m):
+    import aimodels
     import apps
     import freefall as _modes
     name = m.group("app").strip()
     whole = m.group(0).strip(" .!?")
     if any(rx.match(whole) for rx in (_modes.OUR_BASIC, _modes.OUR_AI, _modes.OUR_WAKEMODE, _modes.OUR_PTTMODE, _modes.OUR_BOTHMODE)):
         return False          # "switch to basic mode" is the mode, not a window that happens to say "basic mode" (2026-12-20)
+    if aimodels.wanted(whole):
+        return False                                        # "go back to opus" is the AI model, not a window that sounds a little like it ("Restore pages?", 2026-12-22)
     if re.search(r"\.[a-z]{2,4}\b|\b(?:website|web ?site|site|web ?page)\b", name, re.I):
         return False                                        # "go to claude.ai" is a website, not a window
     import freefall as _ff
