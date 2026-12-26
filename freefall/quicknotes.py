@@ -187,7 +187,8 @@ def todo_remove(q):
 
 
 # ---------------------------------------------------------------- a new note in Notepad
-NEW_NOTE = re.compile(_LEAD + r"(?:open|start|make|create|give me)(?: me)? (?:a )?new (?:note|notepad|text file|note in notepad)(?: in notepad)?(?:,| and| then)+ (?:write|type|say|put|dictate)[:,]?\s+(?P<text>.+)$", re.I)
+NEW_PAGE = re.compile(_LEAD + r"(?:open|start|make|create|give me)(?: me| up)? (?:a )?(?:new|blank|fresh|empty) (?:notepad|text ?edit|text file|(?:note|page|document|file|window) in (?:notepad|text ?edit))(?: (?:page|note|window|document|file))?$", re.I)      # "open a new notepad": an empty page, nothing written yet
+NEW_NOTE = re.compile(_LEAD + r"(?:open|start|make|create|give me)(?: me)? (?:a )?new (?:note|notepad|text file|note in notepad|text ?edit)(?: in (?:notepad|text ?edit))?(?:,| and| then)+ (?:write|type|say|put|dictate)[:,]?\s+(?P<text>.+)$", re.I)
 SAVE_AS = re.compile(_LEAD + r"save (?:it|this|that|the note|this note|the file)(?: as| and call it| called| named)\s+(?!(?:an? )?(?:visio|word|pdf|powerpoint|excel|picture|image|png|jpe?g|diagram|drawing|presentation|spreadsheet|slide)s?\b)(?P<name>.+)$", re.I)
 
 

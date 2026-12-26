@@ -53,7 +53,7 @@ def switch(dev, on):
     if not address:
         return False, -1
     try:
-        r = subprocess.run([sys.executable, "-c", _SWITCH, address, "on" if on else "off"], capture_output=True, timeout=30)
+        r = subprocess.run([sys.executable, *(["--bluetooth"] if getattr(sys, "frozen", False) else ["-c", _SWITCH]), address, "on" if on else "off"], capture_output=True, timeout=30)
     except subprocess.TimeoutExpired:
         return False, -2
     return r.returncode == 0, r.returncode

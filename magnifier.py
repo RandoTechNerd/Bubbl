@@ -73,7 +73,7 @@ class Magnifier(QWidget):
             
             self.update_window_size(); self.apply_capture_flags()
             self.tray_dummy = QWidget(); self.tray = QSystemTrayIcon(self.tray_dummy); self.update_tray(False)
-            self.menu = QMenu(self.tray_dummy); self.menu.addAction("Settings", self.show_settings); self.menu.addAction("Exit", self.emergency_exit); self.tray.setContextMenu(self.menu); self.tray.show()
+            self.menu = QMenu(self.tray_dummy); self.menu.addAction("Bubbl settings", lambda: self.panel.open("settings")); self.menu.addAction("OK Zoomer settings", self.show_settings); self._permissions_item(); self.menu.addSeparator(); self.menu.addAction("Exit", self.emergency_exit); self.tray.setContextMenu(self.menu); self.tray.show()
             self.timer = QTimer(); self.timer.setTimerType(Qt.TimerType.PreciseTimer)  # steady ticks = smoother follow
             self.timer.timeout.connect(self.tick); self.timer.start(self.tick_rate)
             self.settings_window = SettingsWindow(self); self.hide(); self.apply_remote()
@@ -145,6 +145,7 @@ class Magnifier(QWidget):
     def update_window_size(self):
         self.setMinimumSize(0, 0); self.setMaximumSize(16777215, 16777215)
         if self.spotlight_enabled: 
+            if sys.platform != "win32": self.setGeometry(QApplication.primaryScreen().virtualGeometry()); self.setWindowOpacity(1.0); return
             u32 = ctypes.windll.user32; self.setGeometry(u32.GetSystemMetrics(76), u32.GetSystemMetrics(77), u32.GetSystemMetrics(78), u32.GetSystemMetrics(79))
         else:
             w, h = int(self.radius * 2 + 100), int(self.radius * 2 + 100); w = int(self._lens_rw() * 2 + 100); self.setFixedSize(w, h)
@@ -211,6 +212,14 @@ class Magnifier(QWidget):
             elif not hide and self._cursor_hidden: restore_cursors(); self._cursor_hidden = False
         except: pass
 
+    def _permissions_item(self):
+        from mag import permissions
+        if permissions.P.permissions(): self.menu.addAction("Mac permissions", lambda: permissions.show_card(self))
+    def quit_bubbl(self):
+        """All of Bubbl, as Quit in the bubble's menu does: the listener sees the request, this lens goes now."""
+        import time
+        from mag.base import ff_save
+        ff_save({"quit_request": time.time()}); self.emergency_exit()
     def emergency_exit(self): self.live.destroy(); restore_cursors(); QApplication.instance().quit()
     def restart_app(self):
         self.live.destroy(); restore_cursors()
@@ -286,7 +295,8 @@ class Magnifier(QWidget):
         if cmd == "coin": return {"ok": bool(self.home.coin(str(msg.get("result", "heads")), str(msg.get("finish", "silver")), bool(msg.get("sound"))))}
         if cmd == "awake": self.home.awake(float(msg.get("left", 0)), float(msg.get("total", 300))); return {"ok": True}
         if cmd == "permissions":
-            from mag import permissions; return {"ok": bool(permissions.show_card())}
+            from mag import permissions
+            return {"ok": True, "open": permissions.is_open()} if msg.get("look") else {"ok": bool(permissions.show_card(self))}
         if cmd == "setup_end":
             from mag import ready; ready.show_card(self); return {"ok": True}
         if cmd == "level": self.home.level(msg.get("v", 0)); self.spot.level(msg.get("v", 0)); return {"ok": True}      # microphone level, many times a second

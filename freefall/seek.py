@@ -10,6 +10,7 @@ import time
 
 import hands
 import screen
+from platforms import P
 
 FIND_TEXT = re.compile(r"^(?:(?:ok|okay|please|now|can you|could you)[,]?\s+)*(?:find|scroll to|go to|jump to|show me|take me to|search (?:the page )?for)"
                        r"(?: the)? (?:text|words?|part|line|sentence|bit|spot|place)(?: that| which)? (?:says?|reads?|with|mentioning|about)[:,]?\s+(?P<q>.+)$", re.I)
@@ -87,6 +88,14 @@ def seek(hwnd, q, stopped=lambda: False, limit=45.0):
     """Scroll until the words q are in the middle of the window: big wheel steps while they are far or not on the page yet,
     smaller ones as they come close. (found, seconds, note)."""
     t0 = time.monotonic()
+    if P.name == "mac":
+        from platforms.mac import textbox
+        while not stopped() and time.monotonic() - t0 < min(limit, 20.0):
+            found, _ = textbox.show_text(hwnd, q)
+            if found:
+                return True, time.monotonic() - t0, ""
+            hands.over(hwnd, lambda: hands.wheel(-1440)); time.sleep(0.4)       # a page that loads more as you go (comments)
+        return False, time.monotonic() - t0, "Stopped." if stopped() else "I couldn't find that on this page."
     doc, tp, rect = _doc(hwnd)
     if doc is None:
         return False, 0.0, "I can't read this page."

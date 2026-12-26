@@ -5,7 +5,11 @@ It gets eyes (read_screen) and hands (click, type_text, press_keys, scroll) on t
 action still shows in the OK Zoomer bubble lens so the person can watch and take over.
 
 Safety carries over from Bubbl: password fields are never listed, moving the mouse cancels a
-click, and risky clicks (send, delete, buy, publish...) are refused because nobody is there to say yes.
+click, and risky clicks (delete, buy, publish...) are refused because nobody is there to say yes.
+
+Chat messages follow Bubbl's own rule (sending.py): the agent calls ready_to_send first. A message whose person and words are in
+what the person asked goes with no question; anything the agent worked out is read back to them, and goes only after their yes.
+Email is never sent from here.
 """
 import argparse
 import sys
@@ -14,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 
 import freefall
 import screen
+import sending
 import source
 import zoomer
 
@@ -22,6 +27,19 @@ _args = argparse.Namespace(window=None, dry_run=False, yes=False, quiet=True, no
                            model_given=True, brain_url=None, brain_model=None, brain_key_env=None)
 _steer = freefall.Steerer(_args)
 _last = []
+_steer.as_heard = "type"               # an agent's typing is what it was asked for; the check in execute() is for Bubbl's own models
+_steer.msg_request = "-"               # what the person asked, once ready_to_send has been told; until then no message is theirs
+_waiting = []                          # the list that was handed back to be read to the person
+_ASK_FIRST = ("refused: this would send a message, and it hasn't been cleared. Call ready_to_send with the person's request, word for word, "
+              "and every message with who gets it. ")
+
+
+def _nobody_here(what, plain=False):
+    """Steerer.confirm, with nobody listening: a message that was cleared may go, and nothing else that needs a yes."""
+    return sending.check(_steer) is True
+
+
+_steer.confirm = _nobody_here
 
 
 def _window(title):
@@ -52,8 +70,10 @@ def read_page(window: str = "", start: int = 0) -> str:
 
 @mcp.tool()
 def click(id: int) -> str:
-    """Click a control by the id from the latest read_screen. Risky controls (send, delete, buy...) are refused."""
-    return _steer.execute({"do": "click", "id": id, "risky": False}, _last)
+    """Click a control by the id from the latest read_screen. Risky controls (delete, buy...) are refused. Send in a chat works
+    for a message that ready_to_send cleared."""
+    out = _steer.execute({"do": "click", "id": id, "risky": False}, _last)
+    return _ASK_FIRST if out == "cancelled: not confirmed" and sending.look(_steer) else out
 
 
 @mcp.tool()
@@ -105,8 +125,38 @@ def type_text(text: str) -> str:
 
 @mcp.tool()
 def press_keys(combo: str) -> str:
-    """Press a key or shortcut such as enter, tab, ctrl+s."""
-    return _steer.execute({"do": "key", "combo": combo, "risky": False}, _last)
+    """Press a key or shortcut such as enter, tab, ctrl+s. A key that sends a chat message works only for one that
+    ready_to_send cleared."""
+    if sending.ENTER.match(combo.strip()) and "+" in combo and freefall.MAIL_WINDOWS.search(screen.window_title(screen.foreground_window()) or ""):
+        return "refused: that sends an email, which is the person's to send. Leave it ready for them and say so."
+    out = _steer.execute({"do": "key", "combo": combo, "risky": False}, _last)
+    return _ASK_FIRST if out == "cancelled: not confirmed" else out
+
+
+@mcp.tool()
+def ready_to_send(request: str, messages: list[dict], answer: str = "") -> str:
+    """Call this before sending any chat message to people. request: what the person asked you, word for word. messages: every
+    message as {"to": person or chat, "text": exactly what it will say}. If their request already gave who and what, you are told
+    to go ahead. If you worked any of it out, you get a list to read to the person: ask them, then call this again with the same
+    messages and answer set to exactly what they replied. Never write the answer yourself. Afterwards type each message in the
+    right chat and press enter, once each."""
+    global _waiting
+    items = sending.tidy(messages)
+    if not items or len(items) != len(messages):
+        return "failed: every message needs \"to\" (one person or chat) and \"text\" (exactly what it will say)"
+    _steer.msg_request = request.strip() or "-"
+    if sending.all_given(request, items):
+        _waiting = []; sending.allow(_steer, items)
+        return "go ahead: they said who and what themselves. Tell them you're sending it, then send each one exactly as given."
+    if answer.strip() and items == _waiting:
+        _waiting = []
+        if sending.is_yes(answer):
+            sending.allow(_steer, items)
+            return "go ahead: they said yes. Send each one exactly as you read it out, once."
+        return "stop: that isn't a clear yes. Send none of them."
+    _waiting = items
+    return ("not yet: you worked some of this out, so read it to the person first, all of it: " + sending.aloud(items)
+            + " Say yes to confirm. Then call ready_to_send again with the same messages and their answer.")
 
 
 @mcp.tool()

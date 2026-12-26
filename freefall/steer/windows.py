@@ -234,7 +234,9 @@ class WindowsMixin:
         fast = ff.load_settings().get("pace") == "fast"
         hands.press("win"); time.sleep(0.5 if fast else 0.7); hands.type_text(name); time.sleep(1.0 if fast else 1.3); hands.press("enter")
         hwnd = None
+        end = time.monotonic() + 12.0
         for n in range(120):                         # ten times a second: on with the job the moment the window is there
+            if time.monotonic() > end: break
             time.sleep(0.1)
             new = [h for h, _ in screen.list_windows() if h not in before]
             hwnd = screen.match_window(name) or (new[0] if new and n > 16 else None)
@@ -352,25 +354,27 @@ class WindowsMixin:
         m = f.DELETE.match(p)
         if m and not re.match(r"^(?:the )?(?:last|previous|next|this|that)? ?(?:word|sentence|line|paragraph|letter|character|everything|all)$", m.group("name"), re.I) \
                 and not re.match(r"^(?:the |my |that |this )?(?:sticky(?: note)?s?|post-?its?|clips?|notes?|to-?dos?|drafts?|e-?mails?|messages?|events?|tabs?|windows?|bookmarks?|marks?|circles?|arrows?|boxes?|labels?|captions?|diagrams?)\b", m.group("name"), re.I):
-            it = f.find(view, m.group("name")); print(f"\n> {command}   (delete to the Recycle Bin: {str(it.Name) if it else m.group('name')})")
+            it = f.find(view, m.group("name")); print(f"\n> {command}   (delete to the {P.bin}: {str(it.Name) if it else m.group('name')})")
             if self.args.dry_run:
                 return True
             if not it:
                 self.say(f"I can't find {m.group('name')} here.", "sad"); return True
             name = str(it.Name)
-            if not self.confirm(f"About to move {name} to the Recycle Bin"):
+            if not self.confirm(f"About to move {name} to the {P.bin}"):
                 self.say("Kept it.", "heard"); return True
             try:
                 from send2trash import send2trash
                 send2trash(str(it.Path)); ok = True
             except ImportError:
                 ok = self.recycle(str(it.Path))
-            self.acted = True; self.say(f"Moved {name} to the Recycle Bin." if ok else "Windows wouldn't move it.", "happy" if ok else "sad"); return True
+            self.acted = True; self.say(f"Moved {name} to the {P.bin}." if ok else f"{P.system} wouldn't move it.", "happy" if ok else "sad"); return True
         return False
 
     @staticmethod
     def recycle(path):
-        """To the Recycle Bin (never a permanent delete), through Windows' own file operation."""
+        """To the Recycle Bin (never a permanent delete), through Windows' own file operation (a Mac's Trash, through Finder's)."""
+        if P.name == "mac":
+            return P.trash(path)
         import ctypes
         from ctypes import wintypes
         class SHFILEOPSTRUCTW(ctypes.Structure):
@@ -419,19 +423,34 @@ class WindowsMixin:
             name = psutil.Process(pid.value).name()
         except Exception:
             name = ""
-        if pid.value in (0, os.getpid(), os.getppid()) or name.lower() in ("explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "python.exe", "pythonw.exe", "bubbl.exe", "svchost.exe", "applicationframehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe"):     # a Store app's frame hosts other apps' windows too
+        if pid.value in (0, os.getpid(), os.getppid()) or name.lower() in ("explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "python.exe", "pythonw.exe", "bubbl.exe", "svchost.exe", "applicationframehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
+                                                                              "finder", "dock", "windowserver", "loginwindow", "systemuiserver", "controlcenter", "bubbl", "python"):     # a Store app's frame hosts other apps' windows too
             self.say("I won't force that one to quit.", "sad"); return True
         if not self.confirm(f"About to force {title[:50] or name} to quit. Anything not saved in it will be lost"):
             self.say("Okay, I left it running.", "heard"); return True
-        r = subprocess.run(["taskkill", "/PID", str(pid.value), "/F"], capture_output=True, text=True)
+        if P.name == "win":
+            ok = subprocess.run(["taskkill", "/PID", str(pid.value), "/F"], capture_output=True, text=True).returncode == 0
+        else:
+            import signal
+            try: os.kill(pid.value, signal.SIGKILL); ok = True
+            except OSError: ok = False
         self.acted = True
-        self.say(f"Forced {name or 'it'} to quit." if r.returncode == 0 else "Windows wouldn't let me end it.", "happy" if r.returncode == 0 else "sad")
+        self.say(f"Forced {name or 'it'} to quit." if ok else "It wouldn't let me end it.", "happy" if ok else "sad")
         return True
 
     def open_in_own_notepad(self, path):
         """Open one of Bubbl's files in a Notepad window of its own. Windows 11 Notepad puts a file opened by name into a
         tab of a Notepad already open (which once put Notes.md beside someone's unsaved work, 2026-12-18), so: a new empty
         window first, the file opened inside it with Ctrl+O, and the empty tab closed. Only ever keys in that new window."""
+        if P.name == "mac":                                   # TextEdit gives every file a window of its own
+            if subprocess.run(["/usr/bin/open", "-a", "TextEdit", path], capture_output=True, timeout=20).returncode:
+                return False
+            for _ in range(30):
+                time.sleep(0.2)
+                h = next((h for h, t in screen.list_windows() if t.lower().startswith(os.path.basename(path).lower())), None)
+                if h:
+                    screen.activate(h); self.forced = h; return True
+            return False
         import ctypes
         from comtypes.gen import UIAutomationClient as UIA
         before = {h for h, t in screen.list_windows()}
@@ -694,7 +713,7 @@ class WindowsMixin:
         if name.lower().strip() in ("browser", "web browser", "internet", "the web"):
             # "open the browser": use one that is already open, otherwise start the default one
             for hwnd, title in screen.list_windows():
-                if title.endswith(("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera")):
+                if title.endswith(("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera", " - Safari")):
                     screen.activate(hwnd); self.forced = hwnd
                     self.say("Here's your browser.", "happy")
                     return True
@@ -722,8 +741,9 @@ class WindowsMixin:
     def open_installed(self, name, aid, fresh=False):
         """Bring up an installed app by its All apps entry: switch to it if a window of it is open (not a browser tab with the
         same name), otherwise start it straight from Windows' app list, no Start menu typing."""
+        called = "BREPcode" if "brepcode" in name.lower().replace(" ", "") else name     # installed as "BREPcode Alpha", its window says "BREPcode | ..."
         for hwnd, title in ([] if fresh else screen.list_windows()):
-            if ff.is_app_window(name, title) and not screen.is_browser(hwnd):
+            if ff.is_app_window(called, title) and not screen.is_browser(hwnd):
                 screen.activate(hwnd); self.forced = hwnd
                 self.say(f"Here's {name}.", "happy")
                 return True
@@ -734,7 +754,7 @@ class WindowsMixin:
         zoomer.bubble(f"Opening {name}", "working", ttl=30)
         try:
             if "brepcode" in name.lower().replace(" ", ""):
-                threading.Thread(target=brepcode.start, daemon=True).start()     # its own starter turns on the door Bubbl talks to it through
+                threading.Thread(target=brepcode.start, kwargs={"show": True}, daemon=True).start()     # its own starter turns on the door Bubbl talks to it through
             else:
                 os.startfile("shell:AppsFolder\\" + aid if "!" in aid or not os.path.exists(aid) else aid)
         except Exception:
@@ -743,7 +763,7 @@ class WindowsMixin:
             return True
         for n in range(48):
             time.sleep(0.25)
-            hit = next((h for h, t in screen.list_windows() if ff.is_app_window(name, t) and not screen.is_browser(h)), None)
+            hit = next((h for h, t in screen.list_windows() if ff.is_app_window(called, t) and not screen.is_browser(h)), None)
             new = [h for h, _ in screen.list_windows() if h not in before and not screen.is_browser(h)]
             hwnd = hit or (new[0] if new and n > 8 else None)
             if hwnd:

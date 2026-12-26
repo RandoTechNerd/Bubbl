@@ -213,6 +213,9 @@ class Decider:
 
 
 def _idle_seconds():
+    from platforms import P
+    if P.name != "win":
+        return P.idle_seconds()
     class LII(ctypes.Structure):
         _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
     lii = LII(); lii.cbSize = ctypes.sizeof(LII)

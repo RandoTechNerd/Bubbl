@@ -40,7 +40,7 @@ http.client.HTTPConnection.request = _net                         # HTTPS too: a
 _popen = subprocess.Popen
 def popen(cmd, *a, **k):
     s = " ".join(map(str, cmd)) if isinstance(cmd, (list, tuple)) else str(cmd)
-    if re.search(r"powershell|Get-|query|reg(?:\.exe)? query|tasklist|where", s, re.I) and not re.search(r"Set-|Start-Process|Stop-|Remove-", s):
+    if re.search(r"powershell|/bin/mdfind |/bin/ps |Get-|query|reg(?:\.exe)? query|tasklist|where", s, re.I) and not re.search(r"Set-|Start-Process|Stop-|Remove-", s):
         return _popen(cmd, *a, **k)                                         # reading the PC is fine
     return trap(f"run {s[:40]}")()
 subprocess.Popen = popen

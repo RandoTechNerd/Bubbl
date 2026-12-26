@@ -298,6 +298,10 @@ sending it to a printer):
   send button yourself, without calling confirm, and check it went. Never end by saying it is typed and left for the
   person to send. Only when they said "draft", "type" or "write" and nothing about asking or sending do you stop
   with the text in the box, and then say so.
+- A chat message to a person. When they said who it goes to and what it says ("message Miriam saying on my way"), type their
+  own words unchanged and send it, with no confirm. When you worked out who gets one or what it says ("message everybody the
+  status on this task"), first find out each person and write each message, then call confirm_messages once with all of them,
+  and only after a yes send each one exactly as read out.
 - Always call confirm first, with one line saying exactly what is about to happen, before anything that sends an
   email, pays or buys, posts in public, prints, deletes, or starts a machine. Go on only if the answer is yes. This
   holds even when they asked for it to be sent.
@@ -459,6 +463,11 @@ TOOLS = [
     {"name": "confirm", "description": "Ask the person a yes/no question before something that sends, prints, pays, deletes or starts a machine.",
      "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["question"], "properties": {"question": {"type": "string"}}}},
+    {"name": "confirm_messages", "description": "Before sending chat messages when you worked out who gets one or what it says: "
+     "reads back each person and the exact words, and asks once. Then send exactly those.", "strict": True,
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["messages"], "properties": {"messages": {"type": "array",
+                      "items": {"type": "object", "additionalProperties": False, "required": ["to", "text"],
+                                "properties": {"to": {"type": "string"}, "text": {"type": "string"}}}}}}},
     {"name": "finish", "description": "End the command. say is a short spoken status.", "strict": True,
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["say"],
                       "properties": {"say": {"type": "string"}}}},
@@ -716,6 +725,8 @@ def _tool_to_action(name, args):
         return {"do": "wait", "seconds": float(args.get("seconds", 1))}
     if name == "confirm":
         return {"do": "confirm", "question": str(args["question"])}
+    if name == "confirm_messages":
+        return {"do": "messages", "messages": args.get("messages") or []}
     if name == "switch_window":
         return {"do": "window", "title": str(args["title"])}
     if name == "scroll":
@@ -834,7 +845,7 @@ def _parse_plan(text, elements):
     ids = {e["id"] for e in elements}
     good = []
     for s in steps if isinstance(steps, list) else []:
-        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam", "city", "link"):
+        if not isinstance(s, dict) or s.get("do") not in ("click", "type", "key", "scroll", "say", "window", "open", "wait", "confirm", "messages", "drag", "read", "point", "diagram", "own", "brep", "shot", "find", "steps", "build", "webcam", "city", "link"):
             continue
         if s["do"] in ("click", "point") and s.get("id") not in ids:
             break
@@ -866,6 +877,7 @@ Step shapes:
   {{"do":"click","id":<int>,"risky":<bool>}}    {{"do":"type","text":"..."}}    {{"do":"key","combo":"ctrl+s","risky":<bool>}}
   {{"do":"scroll","notches":<int, negative is down>}}    {{"do":"open","name":"app name"}}    {{"do":"link","url":"https://..."}} (a full link, exactly as given)    {{"do":"window","title":"part of a title"}}
   {{"do":"wait","seconds":<up to 5>}}    {{"do":"confirm","question":"one line, yes or no"}}
+  {{"do":"messages","messages":[{{"to":"Miriam","text":"the exact words"}}]}}   confirm_messages: read back who gets what, and ask once
   {{"do":"point","id":<int>,"text":"fourteen words at most"}}   light a control up with your words beside it, touching nothing; several make numbered steps
   {{"do":"diagram","title":"...","nodes":[{{"id":"a","label":"four words at most","note":"optional"}}],"links":[["a","b","optional label"]]}}   only if asked for a diagram
   {{"do":"build","action":"open","title":"...","html":"<!DOCTYPE html>...","width":<int>,"height":<int>,"timer":<bool>,"seconds":<int>}}   build whatever was asked for as one HTML page (its CSS and JavaScript inside, no internet) in a window; to change one: "action" get, edit (with "edits":[{{"old":"...","new":"..."}}]), rewrite, size or close, and "id"
@@ -961,7 +973,7 @@ def _replace(base_url, key, model):
     aimodels.service_gone(base_url, model, use)
     if use:
         return use
-    raise aimodels.Gone(f"{model} isn't there any more." + (f" It has {', '.join(near)}. Say use the model, and its name." if near else " Pick another in my settings, under AI services."))
+    raise aimodels.Gone(f"{model} isn't there any more." + (f" It has {', '.join(near)}. Say use the model, and its name." if near else " Pick another in my settings, under AI and API keys."))
 
 
 def run_openai(command, observe, execute, base_url, model, key="", log=print, header=lambda: ""):

@@ -34,7 +34,7 @@ OUT = os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl")
 REF_DIR = os.path.join(tempfile.gettempdir(), "Bubbl pictures")     # references (screen, webcam): temporary, never kept with the pictures
 MAX_SIDE = 1600                                                     # references are shrunk to this, well inside Gemini's 20 MB request
 last = {"path": "", "prompt": "", "at": 0.0, "mime": "image/png"}
-NO_KEY = "Making pictures needs a Google Gemini key. Paste it in Settings, under AI services, Images key. You can get one free at aistudio.google.com."
+NO_KEY = "Making pictures needs a Google Gemini key. Paste it in Settings, under AI and API keys, Google Gemini API key. You can get one free at aistudio.google.com."
 
 MAKE = re.compile(r"^(?:(?:can you|could you|please|now)\s+)*(?:make|create|generate|draw|paint|render|design|imagine|show) (?:me |us )?(?:an? |some |the |another )?"
                   r"(?:picture|image|photo|illustration|drawing|painting|logo|icon|poster|wallpaper|sticker|cartoon|sketch|render|artwork|pic)s? "

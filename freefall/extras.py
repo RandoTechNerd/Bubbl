@@ -867,7 +867,7 @@ def visio_cmd(st, plain, command, model_ask=None, page_text=None):
     if has_visio:
         os.startfile(path); st.say(f"Opening it in Visio: {len(nodes)} boxes.", "happy")
     else:
-        os.startfile(diagram_folder()); st.say(f"Saved as a Visio file with a picture beside it, in Documents, Bubbl, Diagrams. Visio isn't on this PC, so I opened the folder.", "happy")
+        os.startfile(diagram_folder()); st.say(f"Saved as a Visio file with a picture beside it, in Documents, Bubbl, Diagrams. Visio isn't on this computer, so I opened the folder.", "happy")
     st.acted = True
     return True
 

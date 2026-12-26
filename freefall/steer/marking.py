@@ -102,6 +102,10 @@ class MarksMixin:
             if not self.args.dry_run: extras.annotate_clear()
             return done(st, "Cleared.", "cleared")
         m = M.ERASE_LAST.match(p)
+        if m and ms and re.match(r"(?:delete|remove|get rid of) (?:that|it)$", p, re.I) and not self.args.dry_run:
+            box = edits.Box.focused()
+            if box is not None and box.selected():
+                m = None                                       # words are selected: those are what "delete that" is about
         if m and ms:
             kind = (m.group("kind") or "").lower()
             want = {"text": ("text", "caption"), "label": ("text", "caption"), "check": ("check",)}.get(kind, (kind,)) if kind else None

@@ -82,6 +82,7 @@ from brainlink import (
 # Written by the bubble menu (double-click the bubble). Shared with OK Zoomer.
 SETTINGS_FILE = os.path.join(P.data_root(), "Bubbl", "settings.json")
 OUR_SETTINGS = re.compile(r"^(?:open |show |go to )?(?:the )?(?:free ?fall|bubbl|bubble) (?:settings|menu)$|^settings$", re.I)
+OUR_PERMISSIONS = re.compile(r"^(?:(?:open|show|check|fix|see)(?: me)? )?(?:the |my |your |(?:free ?fall|bubbl|bubble)(?:'?s)? )?(?:mac(?:'?s| ?os)? )?permissions(?: page| card)?$|^what permissions do you (?:need|have)$", re.I)
 OUR_FAQ = re.compile(r"^(?:open |show )?(?:the )?(?:(?:free ?fall|bubbl|bubble) )?(?:faq|faqs|f a q|help)$|^what can (?:you|i) (?:do|say)$", re.I)
 # "Bubbl auto improve: that took too long" / "...: you should have clicked Save, not Save As" (2026-12-20). Everything after it is
 # feedback on the request just before, which goes with it to the coding agent. Its own words, so "Bubbl fix the font" stays a request.
@@ -130,7 +131,7 @@ OUR_SIMPLE = re.compile(r"^(?:turn |switch )?(?:on |off )?(?:the )?simple (?:rep
                         r"|^(?:give me )?(?:full|longer|normal|detailed) (?:answers|replies)(?: again)?$|^(?:stop|turn off) (?:the )?simple (?:replies|answers|mode)$", re.I)
 OUR_OPEN_LOOKUP = re.compile(r"^(?:open|show me|go to|read) (?:that|it|the source|the page|the article|more|the link)(?: page| article)?$|^(?:tell me |show me )?more$", re.I)
 OUR_WINDOW = re.compile(r"^(minimi[sz]e|maximi[sz]e|restore|close) (?:the |my |this )?(.*?)(?: window| app)?$", re.I)
-OUR_SEARCH = re.compile(r"^(?:search|google|look up)(?: the web| online)?(?: for)? (?!(?:my |the |this |that )?(?:inbox|mail|e-?mail|mailbox|computer|pc|files|c drive|hard drive|laptop|page|document|doc|file|folder)\b)(.+)$", re.I)
+OUR_SEARCH = re.compile(r"^(?:search|google|look up)(?: the web| online| (?:on )?google)?(?: for)? (?!(?:my |the |this |that )?(?:inbox|mail|e-?mail|mailbox|computer|pc|files|c drive|hard drive|laptop|page|document|doc|file|folder)\b)(.+)$", re.I)
 # "minimize Claude and search for bubble tea": split where the next words start a new instruction
 AND_SPLIT = re.compile(r"\s*(?:,\s*)?\b(?:and then|and also|then|and)\s+(?=(?:click|press|hit|type|write|scroll|open|close|switch|go to|select|"
                        r"minimi[sz]e|maximi[sz]e|restore|search|google|look up|read|tell|ask|show|save|copy|paste)\b)", re.I)
@@ -386,7 +387,7 @@ WARM_MODULES = ("aboutme", "aisetups", "selfagent", "appdir", "appfind", "apps",
                 "anthropic", "zoneinfo", "urllib.parse", "urllib.request", "webbrowser", "difflib", "queue", "ssl", "struct", "winsound",
                 "psutil", "win32clipboard", "win32api", "win32gui", "pythoncom", "win32com.client", "PIL.Image", "PIL.ImageGrab",
                 "aimodels", "sounddevice", "traceback", "py_compile", "shutil")
-WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity", "helpkind", "links", "settingsfile")
+WARM_MODULES += ("schedule", "schedule_do", "schedule_words", "mycity", "helpkind", "links", "settingsfile", "sending")
 WARM_MODULES += ("creator", "creator_files", "creator_words", "obslink", "prompter", "prompter_text", "videonotes")
 
 
@@ -449,6 +450,16 @@ def microphones():
 def brightness(set_to=None, step=None):
     """Read, set or nudge the screen's brightness (0 to 100). Returns the level it ends at, or None if this screen cannot be
     dimmed from the PC. A laptop's own screen is asked through Windows; a separate monitor is asked directly (DDC/CI)."""
+    if P.name == "mac":
+        from platforms.mac import sysctl as _mac
+        level = _mac.brightness()
+        if level is None or (set_to is None and step is None):
+            return level
+        want = max(0, min(100, set_to if set_to is not None else level + step))
+        if os.environ.get("BUBBL_TEST_SYSTEM_OFF") == "1":
+            print(f"   (test: brightness {want} not set)"); return want
+        return want if _mac.set_brightness(want) else None
+
     def ps(script):
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1420,7 +1431,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         if clips.handle(self, plain, command, save_settings=save_settings):
             return
         # ---- which kind of output (rules in outputs.py): a made picture, marks on the screen, a window of its own, or a plain
-        # answer. Rules first; a decision model (Jev or Clef, Settings > AI services) only for the requests the rules can't call.
+        # answer. Rules first; a decision model (Jev or Clef, Settings > AI and API keys) only for the requests the rules can't call.
         mpb = OUR_PIC_TO_BREP.match(plain.strip(" .!?"))
         if mpb:
             pic = images.latest()
@@ -1433,6 +1444,7 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
         if m:
             return self.save_to_desktop(m.group("what") or "it", command)
         self._last_routed = plain
+        plain = re.sub(r"\b(sticky(?: note)?|post-?it(?: note)?) (?:up )?on (?:the|my) (?:screen|desktop) (?=(?:that says|which says|saying)\b)", r"\1 ", plain, flags=re.I)      # a note of its own, not a mark on something
         routed = outputs.decide(plain, model=not self.args.dry_run and jev.config() is not None)
         if routed["kind"] == "window":
             rest = routed["rest"]
@@ -1528,6 +1540,8 @@ class Steerer(SpeechMixin, SetupMixin, WindowsMixin, MailMixin, TabsMixin, Local
             zoomer.bubble("", "working", ttl=30, heard=plain[:240])      # it heard you and is on it: your words on the grey microphone line, the working dots, at once
         if not keep_app:
             self.forced = None      # each new command starts from whatever window is in front...
+        if OUR_PERMISSIONS.match(plain) and P.permissions():
+            print(f"\n> {command}   (permissions)"); zoomer.permissions(); return
         for pattern, act in ((OUR_SETTINGS, lambda: zoomer.panel("settings")), (OUR_FAQ, lambda: zoomer.panel("faq")), (OUR_CLOSE, self.close_menu),
                              (OUR_TESTPAD_OPEN, lambda: self.test_pad(True)), (OUR_TESTPAD_CLOSE, lambda: self.test_pad(False))):
             if pattern.match(plain):
@@ -1851,7 +1865,7 @@ def main():
     screen.VISION = bool(args.vision or saved.get("vision"))
     if os.environ.get("FREEFALL_LOG"):                 # for troubleshooting an installed copy: write the running commentary to this file
         sys.stdout = sys.stderr = open(os.environ["FREEFALL_LOG"], "a", encoding="utf-8", buffering=1)
-    if sys.stdout is None and getattr(sys, "frozen", False) and not args.dev:
+    if (sys.stdout is None or P.no_console()) and getattr(sys, "frozen", False) and not args.dev:
         # The installed app has no console. It keeps its running commentary (what it heard, what it did) in a file on this PC,
         # so a problem can be looked into afterwards. It never leaves the PC, and starts afresh once it passes a megabyte.
         try:
@@ -1885,7 +1899,8 @@ def main():
         schedule.start(s, lambda c: s.run(c), lambda: not typing[0])            # things set for later
         while True:
             zoomer.bubble("", "idle", ttl=600)
-            cmd = input("\nfreefall> ").strip()
+            try: cmd = input("\nfreefall> ").strip()
+            except EOFError: cmd = ""                               # the typing ended: the same as a blank line
             if not cmd:
                 zoomer.bubble_hide()
                 return
@@ -1919,7 +1934,7 @@ def main():
     listener.complete_late = lambda t: sounds_finished(t, late=True)
     listener.device = mic_index(saved.get("mic"))               # the microphone chosen by voice or in the Mic menu; None = the Windows default
     if saved.get("mic"):
-        print(f"Microphone: {saved['mic']}" + ("" if listener.device is not None else " (not plugged in: using the Windows default)"))
+        print(f"Microphone: {saved['mic']}" + ("" if listener.device is not None else " (not plugged in: using the system default)"))
     mic_now = [saved.get("mic") or None, 0.0]                    # the microphone in use, and the last "Test my mic" answered
     listener.gate = float(saved.get("gate", 0.012))             # learned by the setup chat; kept for reference (the start level follows the room now)
     listener.sensitivity = saved.get("mic_sensitivity", "normal")
@@ -2091,6 +2106,9 @@ def main():
     def brain_watch():
         # Say so when a model is really connected: at start, and again whenever a new key is pasted into the menu.
         first = load_settings()
+        if not first.get("setup_done"):
+            until = time.time() + 1200               # a new Mac: the switches first, then the talking (it cannot hear anyone before that)
+            while time.time() < until and zoomer.permissions_open(): time.sleep(1.0)
         if not first.get("welcomed"):
             save_settings({"welcomed": True})
             if not (first.get("claude_key") or first.get("brain_url") or os.environ.get("ANTHROPIC_API_KEY")):
@@ -2155,7 +2173,7 @@ def main():
         P.release_single(mutex)
         zoomer._send({"cmd": "restart"})            # the lens reloads too, in case its file changed
         time.sleep(1.5)
-        subprocess.Popen([sys.executable] + sys.argv, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+        subprocess.Popen([sys.executable] + sys.argv[1 if getattr(sys, "frozen", False) else 0:], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
         os._exit(0)
 
     def stall_watch(ident, job):
@@ -2286,7 +2304,7 @@ def main():
             print(f"   (listening: {listen_label(cfg_m)})")
         if (cfg_m.get("mic") or None) != mic_now[0]:                       # another microphone picked: switch now, no restart
             mic_now[0] = cfg_m.get("mic") or None; listener.device = mic_index(mic_now[0]); listener.reopen = True
-            print(f"   (microphone: {mic_now[0] or 'the Windows default'})")
+            print(f"   (microphone: {mic_now[0] or 'the system default'})")
         if isinstance(cfg_m.get("mic_test"), (int, float)) and cfg_m["mic_test"] > mic_now[1]:
             mic_now[1] = cfg_m["mic_test"]; s.mic_test_until = now + 10.0                   # "Test my mic": the next thing heard is shown, not acted on
         paused = bool(load_settings().get("paused"))      # triple-click on the bubble: a full stop until it is clicked again

@@ -17,5 +17,9 @@ try:
     check("anything that is not a reference reads as nothing", mac.unprotect_secret("00ff") == "" and mac.unprotect_secret("") == "")
     check("nothing to keep: nothing kept", mac.protect_secret("") == "")
 finally:
+    asked = []
+    secrets._known.clear(); secrets.S = type("Refusing", (), {"__getattr__": lambda s, n: (lambda q, _: (asked.append(1), (-128, None))[1]) if n == "SecItemCopyMatching" else getattr(__import__("Security"), n)})()
+    check("a refused key reads as nothing, and macOS is asked once, not at every request", mac.unprotect_secret(ref) == "" and mac.unprotect_secret(ref) == "" and len(asked) == 1)
+    secrets.S = __import__("Security"); secrets._known.clear()
     check("the test's item is deleted from the Keychain", secrets.forget(ref) and mac.unprotect_secret(ref) == "")
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}"); sys.exit(1 if fails else 0)

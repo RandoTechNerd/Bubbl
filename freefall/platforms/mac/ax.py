@@ -30,7 +30,7 @@ ROLES = {
 NAMELESS_OK = {"edit", "document", "combobox"}
 SCROLLERS = {"AXScrollArea", "AXWebArea", "AXList", "AXTable", "AXOutline", "AXBrowser"}   # what clips its children
 ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXEnabled", "AXPosition", "AXSize",
-         "AXChildren", "AXPlaceholderValue", "AXLabel", "AXHelp"]
+         "AXChildren", "AXFilename", "AXPlaceholderValue", "AXLabel", "AXHelp"]
 WINDOW_BUTTONS = {"AXCloseButton": "Close", "AXMinimizeButton": "Minimise", "AXZoomButton": "Zoom",
                   "AXFullScreenButton": "Full screen"}           # the coloured buttons at the top left say nothing themselves
 MASKS = set("•●*\u2022\u25cf") | {chr(c) for c in range(0xF700, 0xF8FF)}   # what a password box shows in place of letters
@@ -95,6 +95,8 @@ def _row_name(a, limit=140):
         c = _many(el)
         if not c:
             continue
+        if c.get("AXFilename"):
+            return _text(c["AXFilename"])[:limit]           # a file in Finder: its name, not its date and size too
         t = _words(c) if c.get("AXRole") == "AXStaticText" else _text(c.get("AXTitle"))
         if t:
             words.append(t)
@@ -137,6 +139,44 @@ def _wake(hwnd):
 
 
 def controls(hwnd, rich, seen, texts):
+    try: opened, bar = _menus(hwnd)
+    except Exception: opened, bar = [], []              # the window's own controls still count
+    key = lambda e: (e["role"], e["name"], e["rect"])
+    opened, bar = [e for e in opened if key(e) not in seen], [e for e in bar if key(e) not in seen]
+    seen.update(key(e) for e in opened + bar)           # an open menu is what the next words are about: it comes first
+    got = _window_controls(hwnd, rich, seen, texts)
+    have = {e["name"].lower() for e in got}             # a button in the window called Edit is meant before the menu of that name
+    return opened + got + [e for e in bar if e["name"].lower() not in have]
+
+
+def _menus(hwnd):
+    """(the items of the menu that is open, the names along the menu bar) of the program in front. A Mac's menus are at the top
+    of the screen, not in the window, and belong to whichever program is in front."""
+    if _w.foreground() != hwnd:
+        return [], []
+    app = AX.AXUIElementCreateApplication(_w.pid(hwnd)); AX.AXUIElementSetMessagingTimeout(app, 0.5)
+    opened, bar = [], []
+    def item(el, a):
+        r = _rect(a); name = str(a.get("AXTitle") or "").strip()
+        ok = name and r and r[2] - r[0] > 3 and r[3] - r[1] > 3 and a.get("AXEnabled") is not False
+        return {"role": "menuitem", "name": name[:80], "rect": r, "value": ""} if ok else None
+    def items(menu, deep=0):
+        for k in _w._attr(menu, "AXChildren") or []:
+            a = _many(k); e = item(k, a) if a else None
+            if e: opened.append(e)
+            if a and a.get("AXSelected") and deep < 3:                       # a submenu shown beside it
+                for sub in a.get("AXChildren") or []: items(sub, deep + 1)
+    for n, el in enumerate(_w._attr(_w._attr(app, "AXMenuBar"), "AXChildren") or []):
+        a = _many(el)
+        if n == 0 or not a: continue                                         # the Apple menu: shut down, log out
+        e = item(el, a)
+        if e: bar.append(e)
+        if _w._attr(el, "AXSelected"):
+            for menu in a.get("AXChildren") or []: items(menu)
+    return opened, bar
+
+
+def _window_controls(hwnd, rich, seen, texts):
     if _wake(hwnd):
         got = _controls(hwnd, rich, set(seen), texts)
         if len(got) > 8:
@@ -182,6 +222,8 @@ def _controls(hwnd, rich, seen, texts):
             role = "text"                               # plain words on the page: only when a model needs the whole picture
         elif ax_role == "AXCell" and parent_role == "AXRow":
             role = None                                 # the row is named after its cells; a cell on its own adds nothing
+        if a.get("AXFilename") and ax_role in ("AXImage", "AXGroup"):
+            role, a["AXTitle"] = "listitem", a["AXFilename"]     # Finder's icons
         if role is None or r is None:
             continue
         if role == "text":
@@ -257,6 +299,8 @@ def focused_text(limit=3000):
             err, s = AX.AXUIElementCopyParameterizedAttributeValue(el, "AXStringForRange", rng, None)
             if err == 0 and isinstance(s, str) and s.strip():
                 return s.strip()[:limit]
+        if a.get("AXRole") in ("AXWebArea", "AXWindow", "AXApplication", "AXScrollArea", "AXGroup"):
+            return ""                                        # the page or window itself: its title is not what is in a box
         return (_text(a.get("AXTitle")) or _text(a.get("AXDescription")))[:limit]
     except Exception:
         return ""

@@ -35,7 +35,7 @@ _IT = r"(?:it|that|this|that one|this one)"
 _WIN = r"(?:(?:the|my|that|this) (?:(?:\w+ ){0,2}(?:clock|timer|counter|tally|stopwatch|countdown)(?: window)?|window you (?:made|built)|(?:bubbl|bubble)(?:'s)? window|html(?: window| page)?|game|widget|app you (?:made|built)))"
 
 # Things an AI can build as a page. A build verb in front, and the thing itself as what is being made, not a word along the way.
-_THING = (r"(?:html(?: \w+){0,2}|web ?(?:page|app)s?|mini[- ]?(?:app|game)s?|(?:little |tiny |small )?(?:app|widget|gadget)s?|games?|clock|timer|count ?down|counter|stop ?watch|tally|score ?(?:board|keeper)|dashboard|calculator|converter|metronome|"
+_THING = (r"(?:html(?: \w+){0,2}|web ?(?:page|app)s?|(?<!new )page(?= (?:with|that|which|about|showing) )|mini[- ]?(?:app|game)s?|(?:little |tiny |small )?(?:app|widget|gadget)s?|games?|clock|timer|count ?down|counter|stop ?watch|tally|score ?(?:board|keeper)|dashboard|calculator|converter|metronome|"
           r"pomodoro(?: timer)?|dice(?: roller)?|coin flipper|spinner|(?:prize |spinning )?wheel|progress (?:bar|ring)|flash ?cards?|habit tracker|check ?list|quiz|color picker|white ?board|breathing (?:exercise|circle|bubble|guide)|lava lamp|"
           r"fire ?works?(?: show)?|snow ?globe|aquarium|fish tank|screen ?saver|solar system|star ?field|visuali[sz](?:er|ation)|piano|drum (?:pad|machine|kit)|sound ?board|loading (?:bar|screen)|name ?plate|sign|on air sign|banner|ticker|puzzle|maze|"
           r"tic[- ]tac[- ]toe|snake|pong|tetris|minesweeper|memory game|sudoku|hangman|animated \w+|interactive \w+(?: \w+)?)")

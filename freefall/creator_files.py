@@ -422,7 +422,7 @@ def write(where):
         path = remuxed(r["path"]) if r["path"] and os.path.isfile(r["path"]) else ""; info = probe(path) if path else None
         dur = V.place(r, r["to"]); title = os.path.splitext(os.path.basename(path))[0] if path else os.path.basename(where) + (f" part {n}" if many else "")
         c = Clip(path, items, talk, info, dur, title); extra = []
-        if r.get("loose"): extra.append("The recording looks paused or trimmed, so times after that point may be late. With OBS connected (Settings, Videos and streaming) pauses are followed exactly.")
+        if r.get("loose"): extra.append("The recording looks paused or trimmed, so times after that point may be late. With OBS connected (Settings, Recording) pauses are followed exactly.")
         if r["out"] == "stream": extra.append("Times count from when the stream started, as on the replay.")
         files = {"notes.csv": table(c, streams), "Markers for Resolve.edl": edl(c), "Notes as captions.srt": srt(c)}
         ch, ch2 = chapters(items, c.dur), chapters(items, sum(b - a for a, b in c.keep), c.keep)

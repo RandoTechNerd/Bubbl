@@ -118,6 +118,9 @@ def _refresh():
 
 
 def seq():
+    if P.name == "mac":
+        from AppKit import NSPasteboard
+        return int(NSPasteboard.generalPasteboard().changeCount())
     return int(_user32.GetClipboardSequenceNumber())
 
 
@@ -443,7 +446,7 @@ def handle(st, plain, command, save_settings=None):
         on = not (m.group("off") or m.group("off2") or m.group("off3") or (m.group("onoff") or "").lower() == "off")
         print(f"\n> {command}   (keep every copy: {'on' if on else 'off'})")
         if save_settings and not dry: save_settings({"clips_watch": on})
-        st.say("Okay. My clips works like your Windows clipboard: everything you copy lands there, and a clip you paste stays ready for Ctrl+V." if on
+        st.say(f"Okay. My clips works like your {'Mac' if P.name == 'mac' else 'Windows'} clipboard: everything you copy lands there, and a clip you paste stays ready for {'Cmd' if P.name == 'mac' else 'Ctrl'}+V." if on
                else "Okay. My clips is separate now: only what you clip goes in, and pasting a clip puts your clipboard back.", "happy")
         return True
     return False

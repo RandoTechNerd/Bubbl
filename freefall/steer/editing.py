@@ -28,15 +28,17 @@ class EditingMixin:
             if not self.args.dry_run:
                 screen.activate(last[1]); time.sleep(0.15); hands.press("ctrl+z"); self.acted = True
             self.last_edit = None; self.say("Undone.", "happy"); return True
-        if self.args.dry_run and not re.search(r"notepad|wordpad|\.txt|\.md|compose|new message|reply", title, re.I):
+        if self.args.dry_run and not re.search(r"notepad|textedit|wordpad|\.txt|\.md|compose|new message|reply", title, re.I):
             return False
         box = edits.Box.focused() if not self.args.dry_run else None
         if box is None and not self.args.dry_run:
-            if kind == "keys" or not re.search(r"notepad|wordpad|\.txt|\.md", title, re.I):
+            if kind == "keys" or not re.search(r"notepad|textedit|wordpad|\.txt|\.md", title, re.I):
                 return False                                   # no text box has the keyboard: the usual handling decides
             screen.activate(hwnd); time.sleep(0.2); box = edits.Box.focused()
             if box is None:
                 return False
+        if kind == "keys" and m[0] == ["delete"] and (self.args.dry_run or not box.selected()):
+            return False                                       # "delete that" with nothing selected: about something else
         print(f"\n> {command}   (edit: {kind} in {title[:40]!r})")
         if self.args.dry_run:
             return True

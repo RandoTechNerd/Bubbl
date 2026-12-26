@@ -8,6 +8,7 @@ import ctypes
 import os
 import re
 import subprocess
+from platforms import P
 import time
 
 import hands
@@ -70,6 +71,14 @@ def key(keys, times=1):
     return fn
 
 
+BIN = P.bin
+
+
+def show_file(path):
+    """The file picked out in its folder: File Explorer, or Finder."""
+    subprocess.Popen(["explorer", "/select,", path]) if P.name == "win" else P.reveal(path)
+
+
 def _browser_front(s):
     h = s.window()
     return bool(h and screen.is_browser(h))
@@ -80,7 +89,11 @@ def half(s, m):
     side = (m.group("side") or m.group("side2") or "left").strip().lower()
     print(f"   (the window in front: the {side} half of the screen)")
     if not s.args.dry_run:
-        hands.press("win+" + side); time.sleep(0.6); hands.press("escape"); s.acted = True     # Escape closes the "what goes on the other side" picker
+        if P.name == "mac":
+            h = s.window(); area = P.work_area(P.monitor_of(h)) if h else None
+            if not area: s.say("There's no window in front to move.", "sad"); return
+            l, t, r, b = area; mid = (l + r) // 2; P.move_window(h, *((l, t, mid - l, b - t) if side == "left" else (mid, t, r - mid, b - t))); s.acted = True
+        else: hands.press("win+" + side); time.sleep(0.6); hands.press("escape"); s.acted = True     # Escape closes the "what goes on the other side" picker
     s.say(f"On the {side} half.", "happy")
 
 
@@ -104,6 +117,13 @@ def press_many(s, m):
 
 def volume_to(s, m):
     n = max(0, min(100, int(_g(m, "pct", "pct2")))); print(f"   (volume to {n} percent)")
+    if P.name == "mac" and not s.args.dry_run:                 # set exactly: a Mac's volume key moves a sixteenth at a time
+        import sysctl
+        try:
+            sysctl.set_volume(n)
+        except OSError:
+            s.say("This speaker's volume can't be changed from the Mac. Use its own buttons.", "sad"); return
+        s.acted = True; s.say(f"Volume {n} percent.", "happy"); return
     if not s.args.dry_run:
         for _ in range(50):                                 # all the way down, then up to the number: each press is two percent
             hands.press("volumedown"); time.sleep(0.004)
@@ -123,7 +143,8 @@ def settings_page(s, m):
         print("   (Windows Security)")
         if not s.args.dry_run:
             os.startfile("windowsdefender://threat"); s.acted = True
-        s.say("Windows Security is open on virus protection. Say click quick scan to start one.", "happy"); return
+        s.say("Privacy and Security settings are open. A Mac checks for malware by itself: there is no scan to start." if P.name == "mac" else
+              "Windows Security is open on virus protection. Say click quick scan to start one.", "happy"); return
     found = next(((uri, label) for k, uri, label in SETTINGS if re.search(r"\b(?:" + k + r")\b", text, re.I)), None)
     if found is None:
         return False
@@ -131,10 +152,13 @@ def settings_page(s, m):
     print(f"   (settings: {uri})")
     if not s.args.dry_run:
         os.startfile(uri); s.acted = True; time.sleep(1.8)
-        h = screen.match_window("Settings")
+        h = screen.match_window("Settings") if P.name != "mac" else next((w for w in P.top_windows() if P.window_app(w) == "System Settings"), None)
         el = next((e for e in screen.read(h) if e["name"].lower().startswith(label.lower())), None) if h else None
         if el:                                              # the switch is lit up: turning it is one more word, and theirs to say
             zoomer.spot([{"rect": el["rect"], "text": label, "n": 0}], ttl=12)
+    if P.name == "mac" and "colors" in uri:                 # a Mac shows three pictures there: Light, Dark, Auto
+        label = "Appearance"; pick = "Dark" if (want in ("on", "enable")) == ("dark" in text.lower()) else "Light"
+        s.say(f"{label} settings are open." + (f" Say click {pick} for {pick.lower()} mode." if want else ""), "happy"); return
     s.say(f"{label} settings are open." + (f" Say click {label} to turn it {'on' if want in ('on', 'enable') else 'off'}." if want else ""), "happy")
 
 
@@ -145,7 +169,14 @@ def incognito(s, m):
     if _browser_front(s):
         hands.press("ctrl+shift+n")
     else:
-        for exe, flag in ((r"C:\Program Files\Google\Chrome\Application\chrome.exe", "--incognito"), (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--inprivate")):
+        if P.name == "mac":
+            import appfind
+            have = appfind.app_ids()
+            app, flag = next(((a, f) for a, f in (("Google Chrome", "--incognito"), ("Microsoft Edge", "--inprivate"), ("Brave Browser", "--incognito"), ("Firefox", "-private-window")) if a in have), (None, None))
+            if not app:
+                s.say("I can open a private window in Chrome, Edge, Brave or Firefox. In Safari, open Safari first, then ask again.", "sad"); return
+            subprocess.run(["/usr/bin/open", "-na", app, "--args", flag], timeout=15)
+        for exe, flag in () if P.name == "mac" else ((r"C:\Program Files\Google\Chrome\Application\chrome.exe", "--incognito"), (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--inprivate")):
             if os.path.exists(exe):
                 subprocess.Popen([exe, flag]); break
     s.acted = True; s.say("A private window is open.", "happy")
@@ -177,7 +208,7 @@ def pointer(s, m):
 
 def pointer_to(s, m):
     v = (m.group("v") or "").lower().replace("upper", "top").replace("lower", "bottom"); h = (m.group("h") or "").lower()
-    u = ctypes.windll.user32; W, H = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    W, H = P.monitor_rect(P.monitor_at(0, 0))[2:] if P.name == "mac" else (ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1))
     x = 40 if h == "left" else W - 40 if h == "right" else W // 2; y = 40 if v == "top" else H - 60 if v == "bottom" else H // 2
     print(f"   (pointer to {v or 'middle'} {h or 'middle'})")
     if not s.args.dry_run:
@@ -204,7 +235,7 @@ def open_menu(s, m):
     if el is None and h:
         # A window read by its picture (no accessibility tree): the word itself, in the menu bar's strip at the top.
         top = screen._window_rect(h)[1]
-        el = next((e for e in els if e["name"].strip().lower() == want and e["rect"][1] - top < 140 * ctypes.windll.user32.GetDpiForWindow(h) / 96), None)
+        el = next((e for e in els if e["name"].strip().lower() == want and e["rect"][1] - top < 140 * (ctypes.windll.user32.GetDpiForWindow(h) / 96 if P.name == "win" else 1)), None)
     if el is None:
         print(f"   (no {want.capitalize()} menu in {screen.window_title(h)[:40] if h else 'the window in front'})")
         s.say(f"I can't see a {want.capitalize()} menu in this window.", "sad"); return True
@@ -255,6 +286,8 @@ def new_item(s, m):
 
 def rename(s, m):
     name = m.group("name").strip(_QUOTES); print(f"   (rename to {name!r})")
+    if P.name == "mac" and not s.args.dry_run:                # in a Finder window it has been done by now (steer/windows.py explorer_job)
+        s.say("Bring up the folder it's in, click the file, then say that again.", "heard"); return
     if not s.args.dry_run:
         hands.press("f2"); time.sleep(0.3); hands.type_text(name); time.sleep(0.1); hands.press("enter"); s.acted = True
     s.say(f"Renamed to {name}.", "happy")
@@ -263,9 +296,13 @@ def rename(s, m):
 def search_pc(s, m):
     import urllib.parse
     q = _g(m, "q", "q2").strip(_QUOTES); where = "C:\\" if re.search(r"\bc drive\b|whole (?:computer|pc)|hard drive", m.group(0), re.I) else os.path.expanduser("~")
-    print(f"   (search this PC for {q!r})")
+    print(f"   (search this {P.computer} for {q!r})")
     if not s.args.dry_run:
-        os.startfile(f"search-ms:query={urllib.parse.quote(q)}&crumb=location:{urllib.parse.quote(where)}"); s.acted = True
+        if P.name == "mac":                                    # Spotlight, with the words typed in
+            hands.press("win+space"); time.sleep(0.5); hands.type_text(q)
+        else:
+            os.startfile(f"search-ms:query={urllib.parse.quote(q)}&crumb=location:{urllib.parse.quote(where)}")
+        s.acted = True
     s.say(f"Searching your files for {q}.", "happy")
 
 
@@ -317,8 +354,9 @@ def open_recording(s, m):
 
 def recent_shot(s, m):
     home = os.path.expanduser("~")
-    spots = [os.path.join(home, "Pictures", "Screenshots"), os.path.join(home, "OneDrive", "Pictures", "Screenshots"), os.path.join(home, "Pictures", "Bubbl"), os.path.join(home, "Videos", "Captures")]
-    files = [os.path.join(d, f) for d in spots if os.path.isdir(d) for f in os.listdir(d) if f.lower().endswith((".png", ".jpg", ".jpeg"))]
+    import extras
+    spots = [extras.shot_dir()] + ([os.path.join(home, "Desktop")] if P.name == "mac" else []) + [os.path.join(home, "Pictures", "Screenshots"), os.path.join(home, "OneDrive", "Pictures", "Screenshots"), os.path.join(home, "Pictures", "Bubbl"), os.path.join(home, "Videos", "Captures")]
+    files = [os.path.join(d, f) for d in spots if os.path.isdir(d) for f in os.listdir(d) if f.lower().endswith((".png", ".jpg", ".jpeg")) and (os.path.basename(d) != "Desktop" or f.startswith("Screenshot"))]
     if not files:
         s.say("I can't find any screenshots.", "sad"); return
     newest = max(files, key=os.path.getmtime); print(f"   (newest screenshot: {newest})")
@@ -331,7 +369,7 @@ def battery(s, m):
     import psutil
     b = psutil.sensors_battery()
     if b is None:
-        s.say("This PC has no battery I can read.", "heard"); return
+        s.say(f"This {P.computer} has no battery I can read.", "heard"); return
     if b.power_plugged:
         s.say(f"Battery is at {round(b.percent)} percent, plugged in.", "heard")
     elif b.secsleft in (None, -1, -2) or b.secsleft > 86400:
@@ -395,7 +433,7 @@ def timer(s, m):
         def ring():
             time.sleep(secs)
             for _ in range(3):
-                ctypes.windll.user32.MessageBeep(0x40); time.sleep(0.5)
+                (ctypes.windll.user32.MessageBeep(0x40) if P.name == "win" else P.beep(880, 180)); time.sleep(0.5)
             s.say(f"Time's up: your {label} timer is done.", "happy")
         threading.Thread(target=ring, daemon=True).start()
     s.say(f"Timer set for {label}.", "happy")
@@ -404,9 +442,16 @@ def timer(s, m):
 def recycle(s, m):
     if s.args.dry_run:
         print("   (would ask first: empty the Recycle Bin)"); return
-    if not s.confirm("About to empty the Recycle Bin. That cannot be undone"):
+    if not s.confirm(f"About to empty the {BIN}. That cannot be undone"):
         s.say("Okay, I left it.", "heard"); return
-    ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x0001 | 0x0002 | 0x0004); s.acted = True; s.say("The Recycle Bin is empty.", "happy")
+    if P.name == "win":
+        ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x0001 | 0x0002 | 0x0004)
+    else:
+        try:
+            P.empty_trash()
+        except (OSError, subprocess.SubprocessError):
+            s.say("The Mac didn't let me empty the Trash. It may be empty already, or it needs you to allow Bubbl to control Finder.", "sad"); return
+    s.acted = True; s.say(f"The {BIN} is empty.", "happy")
 
 
 def power(s, m):
@@ -416,7 +461,13 @@ def power(s, m):
     if not s.confirm(f"About to {what} this computer" + ("" if what == "sleep" else ". Unsaved work could be lost")):
         s.say("Okay, I left it.", "heard"); return
     if what == "sleep":
-        s.say("Going to sleep.", "heard"); subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
+        s.say("Going to sleep.", "heard")
+        subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"]) if P.name == "win" else P.power("sleep")
+    elif P.name == "mac":
+        try:
+            P.power(what); s.say(f"{'Restarting' if what == 'restart' else 'Shutting down'}. Apps with unsaved work will ask first.", "heard")
+        except (OSError, subprocess.SubprocessError):
+            s.say(f"The Mac didn't let me {what}. Use the Apple menu.", "sad"); return
     else:
         s.say(f"{'Restarting' if what == 'restart' else 'Shutting down'} in ten seconds. Say cancel the {what} to call it off.", "heard")
         subprocess.Popen(["shutdown", "/r" if what == "restart" else "/s", "/t", "10"]); s.pending_shutdown = True
@@ -473,7 +524,7 @@ def about_me(s, m):
             import zoomer; zoomer.panel("faq")
         except Exception:
             pass
-    s.say("I steer your PC by voice. Open apps and sites, click, scroll, type what you say, run slides, zoom in, draw shapes, and keep your status green. "
+    s.say(f"I steer your {P.computer} by voice. Open apps and sites, click, scroll, type what you say, run slides, zoom in, draw shapes, and keep your status green. "
           "Most of it needs no AI. The FAQ has the full list.", "happy")
 
 
@@ -505,7 +556,12 @@ def explore(target, words):
     def go(s, m):
         print(f"   (File Explorer: {target})")
         if not s.args.dry_run:
-            subprocess.Popen(["explorer", target]); s.acted = True
+            if P.name == "win": subprocess.Popen(["explorer", target])
+            else:
+                try: P.open_place(target)
+                except OSError:
+                    s.say("The Mac has no view for that. Try: find, and the file's name.", "sad"); return
+            s.acted = True
         s.say(words, "happy")
     return go
 
@@ -526,10 +582,10 @@ def newest_download(s, m):
         path = max(files, key=os.path.getmtime)
     except (OSError, ValueError):
         s.say("Your Downloads folder is empty.", "heard"); return
-    runs = path.lower().endswith((".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".lnk", ".appx", ".msix"))
+    runs = path.lower().endswith((".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".lnk", ".appx", ".msix", ".dmg", ".pkg", ".app", ".command", ".sh"))
     print(f"   (newest download: {path}{' - shown, not run' if runs else ''})")
     if not s.args.dry_run:
-        if runs or os.path.isdir(path): subprocess.Popen(["explorer", "/select,", path])
+        if runs or os.path.isdir(path): show_file(path)
         else: os.startfile(path)
         s.acted = True
     s.say(f"Here is {os.path.basename(path)}." + (" It's a program, so I've only shown it. Say open it to run it." if runs else ""), "happy")
@@ -546,7 +602,7 @@ def find_named(s, m):
         s.say(f"I couldn't find anything called {name}.", "sad"); return
     print(f"   (found: {path})")
     if not s.args.dry_run:
-        subprocess.Popen(["explorer", "/select,", path]); s.acted = True
+        show_file(path); s.acted = True
     s.say(f"Here it is, in {os.path.basename(os.path.dirname(path))}.", "happy")
 
 
@@ -602,7 +658,7 @@ def ip_address(s, m):
         k = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); k.connect(("10.255.255.255", 1)); ip = k.getsockname()[0]; k.close()     # no packet is sent
     except OSError:
         ip = socket.gethostbyname(socket.gethostname())
-    s.say(f"This PC's address on your network is {ip}.", "heard")
+    s.say(f"This {P.computer}'s address on your network is {ip}.", "heard")
 
 
 def memory(s, m):
@@ -642,7 +698,7 @@ def cpu_hogs(s, m):
     import psutil
     zoomer.bubble("Checking what is busy", "working", ttl=10)
     try:
-        a = _proc_times(); t0 = time.perf_counter(); time.sleep(0.5); b = _proc_times(); wall = time.perf_counter() - t0
+        a = _proc_times() if P.name == "win" else None; t0 = time.perf_counter(); time.sleep(0.5); b = _proc_times(); wall = time.perf_counter() - t0
     except Exception:
         a = b = None
     if a and b:
@@ -653,6 +709,15 @@ def cpu_hogs(s, m):
         top = [(n, v) for n, v in sorted(use.items(), key=lambda kv: -kv[1]) if n.lower() not in ("system idle process", "idle")][:3]
         s.say("Using the most processor right now: " + ", ".join(f"{n.removesuffix('.exe')} {v:.0f} percent" for n, v in top) + ".", "heard")
         return
+    if P.name == "mac":                                          # one question to the system: psutil may not ask about other people's processes
+        import subprocess
+        use = {}
+        for line in subprocess.run(["/bin/ps", "-Aceo", "pcpu=,comm="], capture_output=True, text=True, timeout=10).stdout.splitlines():
+            v, _, n = line.strip().partition(" ")
+            try: use[n.strip()] = use.get(n.strip(), 0.0) + float(v) / psutil.cpu_count()
+            except ValueError: pass
+        top = sorted(((n, v) for n, v in use.items() if n and n != "ps"), key=lambda kv: -kv[1])[:3]
+        s.say("Using the most processor right now: " + ", ".join(f"{n} {v:.0f} percent" for n, v in top) + ".", "heard"); return
     procs = list(psutil.process_iter(["name"]))
     for p in procs:
         try: p.cpu_percent(None)
@@ -737,7 +802,7 @@ RULES = [(re.compile(p, re.I), f) for p, f in [
     # ---- what is this PC doing
     (r"^what(?:'s| is) (?:my|this pc'?s|this computer'?s|the) (?:ip|i p)(?: address)?\??$|^(?:show|tell) me my ip(?: address)?$", ip_address),
     (r"^how much (?:memory|ram)(?: is| do i have)?(?: free| left| available| in use)?\??$|^(?:check|show) (?:my )?(?:memory|ram)(?: use| usage)?$", memory),
-    (r"^what(?:'s| is) (?:using|eating|hogging) (?:all )?(?:my |the )?(?:cpu|processor)\??$|^what(?:'s| is) (?:slowing|bogging) (?:down )?(?:my |this )?(?:pc|computer)(?: down)?\??$", cpu_hogs),
+    (r"^what(?:'s| is) (?:using|eating|hogging|taking) (?:up )?(?:all |most |the most )?(?:of )?(?:my |the )?(?:cpu|processor)\??$|^what(?:'s| is) (?:slowing|bogging) (?:down )?(?:my |this )?(?:pc|mac|computer)(?: down)?\??$", cpu_hogs),
     # ---- windows and desktop
     (r"^(?:make|turn)(?: this| the| that| my)?(?: window)? (?:bigger|full ?size|as big as it goes|fill the screen)$|^(?:fill|take up) the (?:whole )?screen$", again("maximize this window")),
     (r"^(?:make|turn)(?: this| the| that| my)?(?: window)? smaller$|^(?:un-?maximi[sz]e|shrink)(?: this| the| that)?(?: window)?$", again("restore this window")),

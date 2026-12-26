@@ -7,6 +7,8 @@ Bubbl sends Windows-style batches (base.py). Here they become what a Mac person 
   Alt+Tab is Cmd+Tab and Alt+F4 is Cmd+W; the Windows key is Cmd; Alt otherwise is Option.
 - So a modifier on its own sends nothing: it goes down with the first key that needs it, and up when Bubbl lets go.
 - Characters (flag 4) are typed as Unicode, whatever the keyboard layout.
+- A few Windows shortcuts mean something else here, or something harmful (Ctrl+H would be Cmd+H: hide the app). CHORDS
+  gives those the Mac keys that do the same job; Alt+Left (back) depends on the app in front, so it is asked first.
 - Volume and play/pause are the media keys' own system events.
 - Events come from a private event source, so they are told apart from the person's own keys (the Ctrl-tap watch
   ignores them, as Windows' LLKHF_INJECTED does).
@@ -34,8 +36,73 @@ _FLAG_OF = {0x38: K.SHIFT, 0x3B: K.CONTROL, 0x3A: K.OPTION, 0x37: K.COMMAND}
 VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_BACK, VK_DELETE, VK_TAB, VK_F4 = 0x25, 0x27, 0x26, 0x28, 0x24, 0x23, 0x08, 0x2E, 0x09, 0x73
 
 
+_K = K.VK_TO_MAC
+_BRACKET_L, _BRACKET_R = _K[0xDB], _K[0xDD]
+# (what Bubbl holds, Windows key) -> (Mac key code, Mac modifiers): Windows shortcuts whose Mac twin is another key
+CHORDS = {
+    (("win",), ord("L")): (_K[ord("Q")], K.CONTROL | K.COMMAND),             # lock the screen
+    (("win",), ord("D")): (0x67, K.CONTROL_FN),                              # show the desktop: Fn+F11
+    (("win",), ord("M")): (0x67, K.CONTROL_FN),
+    (("win",), VK_TAB): (_K[VK_UP], K.CONTROL),                              # every window at once: Mission Control
+    (("win", "ctrl"), VK_LEFT): (_K[VK_LEFT], K.CONTROL),                    # the desktop to the left, to the right
+    (("win", "ctrl"), VK_RIGHT): (_K[VK_RIGHT], K.CONTROL),
+    (("win", "shift"), ord("S")): (_K[ord("4")], K.SHIFT | K.COMMAND),       # snip part of the screen
+    (("win", "shift"), ord("R")): (_K[ord("5")], K.SHIFT | K.COMMAND),       # record part of the screen
+    (("win",), 0xBE): (_K[0x20], K.CONTROL | K.COMMAND),                     # emoji
+    (("ctrl", "shift"), 0x1B): (_K[0x1B], K.OPTION | K.COMMAND),             # Task Manager: Force Quit
+    ((), 0x74): (_K[ord("R")], K.COMMAND),                                   # F5: reload
+    ((), 0x7A): (_K[ord("F")], K.CONTROL | K.COMMAND),                       # F11: full screen
+    (("ctrl",), ord("Y")): (_K[ord("Z")], K.SHIFT | K.COMMAND),              # redo
+}
+# In a browser: Ctrl+H would hide the whole app, Ctrl+J is not the downloads, and Alt+Left moves the cursor by a word
+BROWSER_CHORDS = {
+    (("ctrl",), ord("H")): (_K[ord("Y")], K.COMMAND),                        # history
+    (("ctrl",), ord("J")): (_K[ord("L")], K.OPTION | K.COMMAND),             # downloads
+    (("ctrl",), ord("U")): (_K[ord("U")], K.OPTION | K.COMMAND),             # the page's source
+    (("alt",), VK_LEFT): (_BRACKET_L, K.COMMAND),                            # back
+    (("alt",), VK_RIGHT): (_BRACKET_R, K.COMMAND),                           # forward
+    ((), 0x7B): (_K[ord("I")], K.OPTION | K.COMMAND),                        # F12: developer tools
+}
+FINDER_CHORDS = {
+    (("alt",), VK_LEFT): (_BRACKET_L, K.COMMAND), (("alt",), VK_RIGHT): (_BRACKET_R, K.COMMAND),
+    (("alt",), VK_UP): (_K[VK_UP], K.COMMAND),                               # up a folder
+    ((), 0x71): (_K[0x0D], 0),                                               # F2, rename: Return
+    ((), VK_DELETE): (_K[VK_BACK], K.COMMAND),                               # Delete: to the Trash
+}
+OTHER_CHORDS = {(("ctrl",), ord("H")): (_K[ord("F")], K.OPTION | K.COMMAND)}  # find and replace (Ctrl+H would hide the app)
+
+
+def _front_kind():
+    """"browser", "finder" or "": what the app in front is, for the shortcuts that depend on it."""
+    try:
+        from AppKit import NSRunningApplication
+        from platforms.mac import windows as _w           # asked live: NSWorkspace can name the app that was in front before
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(_w.frontmost_pid() or -1); b = str(app.bundleIdentifier() or "") if app is not None else ""
+    except Exception:
+        return ""
+    if b == "com.apple.finder":
+        return "finder"
+    return "browser" if b.startswith(("com.apple.Safari", "com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac", "org.mozilla", "com.vivaldi",
+                                      "com.operasoftware", "company.thebrowser", "org.chromium")) else ""
+
+
+def chord(vk, held, front=None):
+    """The Mac's own shortcut for this Windows one, where it is a different key, or None."""
+    want = frozenset(held)
+    def look(table):
+        return next((v for (mods, k), v in table.items() if k == vk and frozenset(mods) == want), None)
+    if any(k == vk and frozenset(mods) == want for t in (BROWSER_CHORDS, FINDER_CHORDS, OTHER_CHORDS) for mods, k in t):
+        kind = _front_kind() if front is None else front
+        got = look({"browser": BROWSER_CHORDS, "finder": FINDER_CHORDS}.get(kind, OTHER_CHORDS))
+        if got: return got
+    return look(CHORDS)
+
+
 def translate(vk, held):
     """(Mac key code, Mac modifier flags) for a key pressed while Bubbl holds these modifier groups. None: no such key."""
+    own = chord(vk, held)
+    if own:
+        return own
     code = K.VK_TO_MAC.get(vk)
     if code is None:
         return None

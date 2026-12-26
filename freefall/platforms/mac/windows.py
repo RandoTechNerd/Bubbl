@@ -21,6 +21,7 @@ import ApplicationServices as AX
 from AppKit import NSRunningApplication, NSScreen, NSWorkspace
 
 _LIST_OPTS = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
+FLOATING = (3, 8)       # a window kept above the others (Bubbl's Test Pad, a floating player) is still a window, when it has a title
 _before_fill = {}       # handle -> the frame a window had before Bubbl filled its screen
 
 
@@ -29,7 +30,8 @@ def _infos(all_windows=False):
     opts = Q.kCGWindowListOptionAll if all_windows else _LIST_OPTS
     out = []
     for w in Q.CGWindowListCopyWindowInfo(opts, Q.kCGNullWindowID) or []:
-        if w.get("kCGWindowLayer", 0) != 0:                  # menus, the Dock, the menu bar, overlays
+        layer = w.get("kCGWindowLayer", 0)
+        if layer != 0 and not (layer in FLOATING and w.get("kCGWindowName")):     # menus, the Dock, the menu bar, overlays
             continue
         b = w.get("kCGWindowBounds") or {}
         if b.get("Width", 0) < 40 or b.get("Height", 0) < 40:
@@ -59,12 +61,32 @@ def top(minimised=False):
     shown = [int(w["kCGWindowNumber"]) for w in _infos()]
     if not minimised:
         return shown
-    extra = []
+    extra, asked = [], {}
     for w in _infos(all_windows=True):
         h = int(w["kCGWindowNumber"])
-        if h not in shown and not w.get("kCGWindowIsOnscreen") and _is_minimised_ax(h, w):
+        if h in shown or w.get("kCGWindowIsOnscreen"):
+            continue
+        p = int(w.get("kCGWindowOwnerPID", 0))
+        if p not in asked:
+            asked[p] = _minimised_of(p)
+        if h in asked[p] if _get_window is not None else _is_minimised_ax(h, w):
             extra.append(h)
     return shown + extra
+
+
+_SLOW = {}                  # {pid: until}: a program that did not answer Accessibility in time is not asked again for a while
+
+
+def _minimised_of(p):
+    """The minimised windows of one program, asked for once and not waited for long: most programs with hidden windows have
+    none minimised, and one that is busy would hold up every "open ..." (2026-12-23: over a minute)."""
+    if _get_window is None or _SLOW.get(p, 0) > time.monotonic():
+        return set()
+    app = AX.AXUIElementCreateApplication(p); AX.AXUIElementSetMessagingTimeout(app, 0.4)
+    err, wins = AX.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+    if err == AX.kAXErrorCannotComplete:
+        _SLOW[p] = time.monotonic() + 20.0
+    return {_window_id(el) for el in (wins or []) if _attr(el, "AXMinimized")} if err == 0 else set()
 
 
 def pid(hwnd):
@@ -77,8 +99,20 @@ def rect(hwnd):
     return _rect_of(info) if info else (0, 0, 0, 0)
 
 
+# How each browser ends its window titles on Windows ("Inbox - Google Chrome"). A Mac leaves the app's name out, and Bubbl
+# knows a browser, and a page from a program, by that ending: so it is put back. TextEdit is a Mac's Notepad: the same.
+BROWSER_ENDING = {"Google Chrome": "Google Chrome", "Google Chrome Beta": "Google Chrome", "Microsoft Edge": "Microsoft Edge", "Firefox": "Mozilla Firefox",
+                  "Brave Browser": "Brave", "Opera": "Opera", "Vivaldi": "Vivaldi", "Safari": "Safari", "TextEdit": "TextEdit"}
+
+
 def title(hwnd):
     info = _info(hwnd)
+    name = _title(hwnd, info)
+    end = BROWSER_ENDING.get(str((info or {}).get("kCGWindowOwnerName") or ""))
+    return f"{name} - {end}" if end and name and not name.endswith(end) else name
+
+
+def _title(hwnd, info):
     if not info:
         return ""
     name = info.get("kCGWindowName")
@@ -108,19 +142,35 @@ def exists(hwnd):
     return bool(info) and (bool(info.get("kCGWindowIsOnscreen")) or minimised(hwnd))
 
 
+SEE_THROUGH = {"Bubbl Annotations", "Bubbl Carrier", "Bubbl Eye Target", "Bubbl Gaze"}       # drawn over everything, and clicks go through them
+
+
 def at(x, y):
     for w in _infos():
+        if w.get("kCGWindowName") in SEE_THROUGH:
+            continue
         l, t, r, b = _rect_of(w)
         if l <= x < r and t <= y < b:
             return int(w["kCGWindowNumber"])
     return 0
 
 
-def foreground():
+def frontmost_pid():
+    """The process of the app in front. Accessibility is asked first: NSWorkspace's answer is only brought up to
+    date by a run loop, so in a script or a thread it can name the app that was in front before."""
+    a = _attr(AX.AXUIElementCreateSystemWide(), "AXFocusedApplication")
+    if a is not None:
+        err, p = AX.AXUIElementGetPid(a, None)
+        if err == 0 and p:
+            return int(p)
     app = NSWorkspace.sharedWorkspace().frontmostApplication()
-    if app is None:
+    return int(app.processIdentifier()) if app is not None else 0
+
+
+def foreground():
+    p = frontmost_pid()
+    if not p:
         return 0
-    p = int(app.processIdentifier())
     focused = _attr(AX.AXUIElementCreateApplication(p), "AXFocusedWindow")
     if focused is not None:
         h = _window_id(focused)
@@ -244,15 +294,20 @@ def activate(hwnd):
     if el is not None and _attr(el, "AXMinimized"):
         _set(el, "AXMinimized", False); time.sleep(0.25)
     app = _app(hwnd)
-    if app is not None:
-        app.activateWithOptions_(1 << 1)                       # NSApplicationActivateIgnoringOtherApps
-    if el is not None:
-        AX.AXUIElementPerformAction(el, "AXRaise")
-        _set(el, "AXMain", True); _set(el, "AXFocused", True)
-    for _ in range(10):                                        # activation is asynchronous
-        if foreground() == int(hwnd):
-            return True
-        time.sleep(0.05)
+    for go in range(2):
+        if app is not None:
+            app.activateWithOptions_(1 << 1)                   # NSApplicationActivateIgnoringOtherApps
+        if el is not None:
+            AX.AXUIElementPerformAction(el, "AXRaise")
+            _set(el, "AXMain", True); _set(el, "AXFocused", True)
+        # Since macOS 14 an app in the background may ask to bring another forward and be ignored; Accessibility is not.
+        p = pid(hwnd)
+        if p and (go or frontmost_pid() != p):
+            _set(AX.AXUIElementCreateApplication(p), "AXFrontmost", True)
+        for _ in range(10):                                    # activation is asynchronous
+            if foreground() == int(hwnd):
+                return True
+            time.sleep(0.05)
     return foreground() == int(hwnd)
 
 

@@ -42,6 +42,18 @@ class WinPlatform(Platform):
     # the personal folders are often moved (to OneDrive, for one): Windows knows where
     _CSIDL = {"documents": 5, "desktop": 0, "music": 13, "videos": 14, "pictures": 39}
 
+    def reveal(self, path):
+        import subprocess
+        subprocess.Popen(["explorer", "/select,", path])
+
+    def open_place(self, target):
+        import subprocess
+        subprocess.Popen(["explorer", target])
+
+    def keep_awake(self, on):
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000002 | 0x00000001 if on else 0))
+
     def home_folder(self, kind):
         import ctypes, os
         code = self._CSIDL.get(kind)

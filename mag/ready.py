@@ -3,7 +3,7 @@ what it sends, and where to find more. Four lines and three links."""
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices, QCursor, QGuiApplication
-from mag.base import PANEL_QSS, READY_LINES, SITE_URL, CONTACT_URL, BUBBL_VERSION
+from mag.base import PANEL_QSS, READY_LINES, SITE_URL, CONTACT_URL, BUBBL_LABEL
 
 
 def fill(layout, owner, on_any=None):
@@ -21,11 +21,11 @@ def fill(layout, owner, on_any=None):
 class ReadyCard(QWidget):
     def __init__(self, owner):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
-        self.setWindowTitle(f"Bubbl {BUBBL_VERSION} is set up"); self.setObjectName("readycard"); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setWindowTitle(f"Bubbl {BUBBL_LABEL} is set up"); self.setObjectName("readycard"); self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(PANEL_QSS + "QWidget#readycard { background:#0F1724; }")
         v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 18); v.setSpacing(7)
         top = QHBoxLayout(); t = QLabel("All set"); t.setObjectName("title"); top.addWidget(t)
-        ver = QLabel(f"Bubbl {BUBBL_VERSION}"); ver.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-top:8px;"); top.addWidget(ver); top.addStretch()
+        ver = QLabel(f"Bubbl {BUBBL_LABEL}"); ver.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-top:8px;"); top.addWidget(ver); top.addStretch()
         x = QPushButton("Close"); x.clicked.connect(self.hide); top.addWidget(x); v.addLayout(top)
         fill(v, owner)
         self.resize(520, 250)

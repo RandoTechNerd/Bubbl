@@ -2,6 +2,7 @@
 import ctypes
 from ctypes import wintypes
 import os
+import sys
 import time
 import json
 import math
@@ -13,7 +14,7 @@ try: from PyQt6.QtGui import QAccessible, QAccessibleEvent
 except ImportError: QAccessible = QAccessibleEvent = None   # some PyQt6 builds leave these out; setAccessibleName still tells screen readers itself
 from mag.base import (
     INK, INK_TEXT, QUICK_QSS, VK_ALT, VK_CONTROL, ff_dir, ff_load, ff_save, force_foreground, is_key_pressed,
-    log_msg)
+    P, log_msg)
 from mag.paint import (
     clip_icon, film_conical, film_linear, paint_oil, pane_glint, shadow_text, squircle_path, wrap_words)
 
@@ -378,6 +379,12 @@ class TimerBoard:
 CLIP_SIZES = {"small": 0.88, "normal": 1.0, "large": 1.22}     # clips_size in the settings file: how big the clip shelf's words and cards are
 
 
+def mac_front():
+    """The window in front on a Mac, when it isn't one of the lens's own."""
+    try: h = P.foreground_window(); return h if h and P.window_pid(h) != os.getpid() else 0
+    except Exception: return 0
+
+
 class _HotkeyFilter(QAbstractNativeEventFilter):
     """Hears a hotkey registered with Windows for this thread (WM_HOTKEY) and calls fn for it."""
     def __init__(self, hid, fn):
@@ -587,6 +594,7 @@ class ClipShelf(QWidget):
         if QGuiApplication.platformName() == "windows":
             fg = ctypes.windll.user32.GetForegroundWindow()
             if fg and fg != int(self.winId()): self._target = fg
+        elif sys.platform == "darwin": self._target = mac_front() or self._target
         if self.isVisible(): self.hide()
         self.kb = True; self.filter = ""; self.sel = 0; self.scroll = 0; self._confirm = None
         self._set_focusable(True); self.show_shelf(); self._activate(); self._announce()
@@ -598,6 +606,7 @@ class ClipShelf(QWidget):
     def _leave_keyboard(self, give_back=True):
         self.kb = False; self.filter = ""; self._confirm = None; self.hide(); self._set_focusable(False); self._apply_filter()
         if give_back and self._target and QGuiApplication.platformName() == "windows": ctypes.windll.user32.SetForegroundWindow(self._target)
+        elif give_back and self._target and sys.platform == "darwin": P.activate(self._target)
 
     def changeEvent(self, e):
         if e.type() == QEvent.Type.ActivationChange and self.kb and not self.isActiveWindow() and not self._busy:
@@ -840,6 +849,7 @@ class ClipShelf(QWidget):
     def mousePressEvent(self, e):
         if not self.kb and QGuiApplication.platformName() == "windows":
             self._target = ctypes.windll.user32.GetForegroundWindow()        # the app you were in: the shelf never takes the keyboard from it
+        elif not self.kb and sys.platform == "darwin": self._target = mac_front() or self._target
         pos = self._pos(e)
         if e.button() == Qt.MouseButton.LeftButton:
             if self._close_rect().contains(pos): self.close_shelf(); return
@@ -942,8 +952,15 @@ class ClipShelf(QWidget):
             for fmt, val in self.PRIVATE: keep.setData(fmt, val)          # already in your history from when you copied it
         self.copy(c, private=not real)
         hwnd = getattr(self, "_target", 0)
-        if hwnd and hwnd != int(self.winId()): ctypes.windll.user32.SetForegroundWindow(hwnd)
+        if sys.platform == "win32" and hwnd and hwnd != int(self.winId()): ctypes.windll.user32.SetForegroundWindow(hwnd)
+        elif sys.platform == "darwin" and hwnd: P.activate(hwnd)
         def keys():
+            if sys.platform == "darwin":                                   # Cmd+V, only into the app the person was in
+                if hwnd and P.foreground_window() == hwnd:
+                    import hands
+                    hands.press("ctrl+v")
+                else: self._say("Copied")
+                return
             k = ctypes.windll.user32.keybd_event
             k(0x11, 0, 0, 0); k(0x56, 0, 0, 0); k(0x56, 0, 2, 0); k(0x11, 0, 2, 0)
         QTimer.singleShot(90, keys)
@@ -952,7 +969,7 @@ class ClipShelf(QWidget):
 
     def _menu(self, n, at):
         c = self.items[self.view[n]]; m = QMenu(self); m.setStyleSheet(QUICK_QSS)
-        a_paste = m.addAction("Paste it where I was"); a_copy = m.addAction("Copy to the Windows clipboard")
+        a_paste = m.addAction("Paste it where I was"); a_copy = m.addAction("Copy to the clipboard" if sys.platform == "darwin" else "Copy to the Windows clipboard")
         a_pin = m.addAction("Unpin" if c.get("pin") else "Pin (never scrolls off)")
         a_open = (m.addAction("Open the picture") if c.get("kind") == "image" else m.addAction("Show the files") if c.get("kind") == "files" else None)
         m.addSeparator(); a_del = m.addAction("Delete")

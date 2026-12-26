@@ -21,6 +21,7 @@ from platforms import P
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -94,7 +95,10 @@ def source_root():
     if ok(s):
         return s
     up = os.path.dirname(os.path.dirname(HERE))                    # the folder Bubbl's repository sits in
-    found = [d for pat in ("BrepScript", "BrepScript-wt/*", "BREPcode", "brepcode") for d in glob.glob(os.path.join(up, pat)) if ok(d)]
+    ups = [up]
+    if getattr(sys, "frozen", False):                              # the installed app has no repository beside it: the usual places for one
+        ups = [os.path.expanduser(p) for p in ("~", "~/code", "~/Code", "~/Developer", "~/Projects", "~/src", "~/GitHub")]
+    found = [d for up in ups for pat in ("BrepScript", "BrepScript-wt/*", "BREPcode", "brepcode") for d in glob.glob(os.path.join(up, pat)) if ok(d)]
     return max(found, key=lambda d: os.path.getmtime(os.path.join(d, "src", "catalog", "index.js"))) if found else None
 
 
@@ -126,7 +130,7 @@ def _fenced(root):
         except Exception: v = [0, 0]
         _fence["flags"] = "--permission" if v >= [23, 5] or (v[0] == 22 and v >= [22, 13]) else "--experimental-permission" if v[0] in (20, 21, 22) else ""
     if not _fence["flags"]: return []
-    may = {os.path.realpath(root), root, HERE, os.path.realpath(HERE), CACHE, os.path.realpath(CACHE)} | {os.path.realpath(os.path.join(root, "node_modules", d)) for d in ("three", "manifold-3d", "brep-io-kernel")}
+    may = {os.path.realpath(root), root, HERE, os.path.realpath(HERE), os.path.dirname(os.path.realpath(BUILD)), CACHE, os.path.realpath(CACHE)} | {os.path.realpath(os.path.join(root, "node_modules", d)) for d in ("three", "manifold-3d", "brep-io-kernel")}
     return [_fence["flags"], *[f"--allow-fs-read={d}" for d in sorted(may)], f"--allow-fs-write={CACHE}", f"--allow-fs-write={os.path.realpath(CACHE)}"]
 
 
@@ -387,6 +391,9 @@ def handle(st, plain, command, zoomer, app_first=False, write=None):
                 if not os.path.exists(last.get("stl", "")): last = None
         except (OSError, ValueError):
             last = None
+    if last is None and OUR_OPEN_FULL.match(p):                    # longer ago: the newest one kept on the shelf
+        m = next(iter(brepshelf.everything()), None)
+        if m and time.time() - m["used"] < 86400: last = as_built(m)
     if OUR_LINKED_LIST.match(p):
         print(f"\n> {command}   (BREPcode linked models)")
         st.say("I can show: " + ", ".join(l["title"] for l in LINKED[:8]) + ", or any of the 234 catalogue designs. Say: show me the jet engine.", "heard")
@@ -406,7 +413,7 @@ def handle(st, plain, command, zoomer, app_first=False, write=None):
         if not st.args.dry_run:
             import webbrowser, brepcode
             code = open(last["code"], encoding="utf-8").read() if os.path.exists(last.get("code", "")) else ""
-            if brepcode.alive() and code:
+            if code and (brepcode.alive() or brepcode.start()):
                 brepcode.call("set_code", code=code, name=last["title"]); brepcode.call("fit", timeout=10)
             elif last["kind"] == "link":
                 webbrowser.open(f"https://brepcode.com/m/{last['id']}")
@@ -592,6 +599,9 @@ def quick(st, plain, command, zoomer, write=None):
     info = zoomer.ping() if not st.args.dry_run else None; info = info if isinstance(info, dict) else {}; up = info.get("model") if info.get("showing") == "model" else None
     if not up:
         return False
+    if not st.args.dry_run and not re.search(r"\bbubble\b", p, re.I):          # BREPcode itself is in front, with a model of its own: that is the one meant
+        import screen, brepcode
+        if screen.window_title(screen.foreground_window() or 0).lower().startswith("brepcode") and brepcode.alive(): return False
     m = shelf.load(up.get("id"))
     if turn:
         print(f"\n> {command}   (the model: {', '.join(f'{k} {v}' for k, v in turn.items())})"); zoomer._send({"cmd": "model", "turn": True, **turn}); zoomer.bubble("", "happy", ttl=10); st.acted = True; return True

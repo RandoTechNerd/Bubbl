@@ -4,6 +4,7 @@ import re
 import time
 import hands
 import screen
+from platforms import P
 import source
 import zoomer
 import textmove
@@ -77,7 +78,7 @@ class LocalMixin:
         kind, em = textedit.wants(p)
         if kind and hwnd and not screen.is_browser(hwnd):
             text = textmove.uia_text(hwnd)
-            editor = bool(re.search(r"notepad|word|wordpad|\.txt|\.md|\.rtf|document", title, re.I))
+            editor = bool(re.search(r"notepad|textedit|word|wordpad|\.txt|\.md|\.rtf|document", title, re.I))
             if editor and not (kind == "replace" and not re.search(r"\b" + re.escape(em.group("old").strip()) + r"s?\b", text, re.I) and re.match(r"^(?:change|switch)\b", p, re.I)):
                 print(f"\n> {command}   ({kind} in {title[:40]!r})")
                 if self.args.dry_run:
@@ -121,13 +122,13 @@ class LocalMixin:
             if what in ("notepad", "note", "text file") or inside == "notepad":
                 problem = textmove.into_app(self, "notepad", text, new=True) if paste and text.strip() else None
                 if not paste:
-                    np_ = next((h for h, t in screen.list_windows() if t.endswith("- Notepad")), None)
+                    np_ = next((h for h, t in screen.list_windows() if t.endswith(("- Notepad", "- TextEdit"))), None)
                     if np_ and (what == "tab" or inside == "notepad"):
                         screen.activate(np_); time.sleep(0.3); hands.press("ctrl+n")          # Windows 11 Notepad: Ctrl+N is a new tab
                     else:
-                        os.startfile("notepad.exe")
-                    self.acted = True; self.say("A new Notepad is ready." + (" Say paste it, to put the clipboard in." if (hands._clip_text() or "").strip() else ""), "happy"); return True
-                self.acted = True; self.say(problem or f"Pasted into a new Notepad, {len(text.split())} words.", "sad" if problem else "happy"); return True
+                        os.startfile("notepad.exe") if P.name == "win" else P.new_note()
+                    self.acted = True; self.say(f"A new {P.notepad} is ready." + (" Say paste it, to put the clipboard in." if (hands._clip_text() or "").strip() else ""), "happy"); return True
+                self.acted = True; self.say(problem or f"Pasted into a new {P.notepad}, {len(text.split())} words.", "sad" if problem else "happy"); return True
             if what in ("tab", "browser tab", "chrome tab", "window"):
                 target = hwnd if (hwnd and screen.is_browser(hwnd)) else screen.browser_window()
                 if target:
@@ -179,7 +180,7 @@ class LocalMixin:
             self.execute({"do": "key", "combo": "ctrl+backspace", "times": 1}, []); return True
         if (self.args.dry_run and title.endswith("File Explorer") or hwnd and ff.explorer_at(hwnd)[0] is not None) and self.explorer_job(p, command, hwnd, title):
             return True
-        editor = bool(re.search(r"notepad|word|wordpad|visual studio|code|sublime|\.txt|\.md|\.py|document", title, re.I)) and not browser
+        editor = bool(re.search(r"notepad|textedit|word|wordpad|visual studio|code|sublime|\.txt|\.md|\.py|document", title, re.I)) and not browser
         if self.system_words(p, command, hwnd, title):
             return True
         hit = k.spoken_keys(p)
@@ -296,7 +297,7 @@ class LocalMixin:
                 say("Okay, I left it as it is.", "heard"); return True
             out = sysctl.set_radio(kind, on); now = sysctl.radios().get(kind, "")
             ok = now.lower() == ("on" if on else "off"); self.acted = True
-            say(f"{name} is {'on' if on else 'off'}." if ok else f"Windows didn't let me switch {name}. Its switch is in Settings, Network.", "happy" if ok else "sad"); return True
+            say(f"{name} is {'on' if on else 'off'}." if ok else f"{P.system} didn't let me switch {name}. Its switch is in Settings, Network.", "happy" if ok else "sad"); return True
         if youtube.is_youtube(title):
             for rx, combo in k.YT_KEYS:
                 if rx.match(p):
@@ -333,7 +334,7 @@ class LocalMixin:
                 hands.press(k.CALL_APPS[app]["mic"]); self.acted = True
                 say("Toggled your mic in the call.", "happy"); return True
             sysctl.set_mic_mute(mute); self.acted = True
-            say("Your mic is muted for every app, so I can't hear you either. Unmute it from the taskbar's sound icon, or tell me in the Bubbl bubble's text box."
+            say("Your mic is muted for every app, so I can't hear you either. Unmute it in the sound settings, or tell me in the Bubbl bubble's text box."
                 if mute else "Your mic is on.", "heard" if mute else "happy"); return True
         m = k.CALL.match(p)
         if m:
@@ -381,35 +382,41 @@ class LocalMixin:
     def quick_notes(self, p, command, hwnd, title):
         """Quick notes and a to-do list (quicknotes.py), and "open a new note and write ...". Rules only. Deleting a note asks first."""
         q = quicknotes
+        if P.name != "win" and q.NEW_PAGE.match(p):            # (on Windows, starting Notepad again is a new page already)
+            print(f"\n> {command}   (a new page in {P.notepad})")
+            if self.args.dry_run:
+                return True
+            new = P.new_note()
+            if not new:
+                self.say(f"{P.notepad} didn't open.", "sad"); return True
+            screen.activate(new); self.forced = new; self.acted = True; self.say("Here's an empty page.", "happy"); return True
         m = q.NEW_NOTE.match(p)
         if m:
             text = mailfields.body_text(m.group("text"), ff.spoken_marks)
             print(f"\n> {command}   (new Notepad note: {text[:50]!r})")
             if self.args.dry_run:
                 return True
-            before = {h for h, t in screen.list_windows()}
-            os.startfile("notepad.exe")
-            new = None
-            for _ in range(30):
-                time.sleep(0.25)
-                new = next((h for h, t in screen.list_windows() if h not in before and t.endswith("Notepad")), None)
-                if new: break
+            new = P.new_note()
             if not new:
-                self.say("Notepad didn't open.", "sad"); return True
+                self.say(f"{P.notepad} didn't open.", "sad"); return True
             screen.activate(new); self.forced = new; time.sleep(0.5)
             box = edits.Box.focused()
             if box is None or box.text().strip():
-                self.say("Notepad opened, but not on an empty page, so I didn't write anything.", "sad"); return True
+                self.say(f"{P.notepad} opened, but not on an empty page, so I didn't write anything.", "sad"); return True
             hands.paste_text(text); time.sleep(0.3)
             ok = " ".join(text.split()) in " ".join((edits.Box.focused() or box).text().split())
             self.acted = True; self.say("Written. Change it by voice, or say save it as, and a name." if ok else "I couldn't write it in.", "happy" if ok else "sad")
             return True
         m = q.SAVE_AS.match(p)
-        if m and re.search(r"notepad", title, re.I):
+        if m and re.search(r"notepad|textedit", title, re.I):
             path = os.path.join(q.folder(), q.safe_name(m.group("name")))
             print(f"\n> {command}   (save the note as {path})")
             if self.args.dry_run:
                 return True
+            if P.name == "mac":                               # a Mac's save sheet is part of the window: the name goes in, saving is theirs to say
+                screen.activate(hwnd); time.sleep(0.2); hands.press("ctrl+s"); time.sleep(0.9); hands.press("ctrl+a")
+                hands.paste_text(os.path.splitext(os.path.basename(path))[0]); self.acted = True
+                self.say("The save window is open with that name in it. Check the folder, then say press enter.", "happy"); return True
             if os.path.exists(path):
                 self.say(f"There's already a file called {os.path.basename(path)} there, so I didn't save over it. Say another name.", "sad"); return True
             if not self.confirm(f"About to save this note as {path}"):

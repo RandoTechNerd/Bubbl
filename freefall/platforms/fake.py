@@ -255,6 +255,14 @@ class FakePlatform(Platform):
             on_tick()
 
     # ------------------------------------------------------------------ sounds
+    def reveal(self, path): self.did.append(("reveal", path)) if hasattr(self, "did") else None
+    def open_place(self, target): self.reveal(target)
+    def trash(self, path): return False                       # a test never throws a real file away
+    def empty_trash(self): pass
+    def new_note(self): return 0
+    def keep_awake(self, on): pass
+    def power(self, what): pass
+
     def beep(self, freq, ms):
         self.sounds.append((freq, ms))
 

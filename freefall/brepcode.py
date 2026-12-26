@@ -2,7 +2,7 @@
 and takes a small fixed set of requests: read the code, replace or edit it, turn a parameter, point the camera, frame the
 model, ask its catalogue. Bubbl uses that instead of clicking around the editor, so a change is one clean step that
 the person can undo with Ctrl+Z. Nothing here leaves the PC."""
-import json, os, re, urllib.request
+import json, os, re, sys, urllib.request
 
 PORT = int(os.environ.get("BREPCODE_AGENT_PORT", "5757"))
 ACTIONS = ("get_state", "set_code", "edit_code", "set_param", "set_view", "fit", "build", "catalog_find")
@@ -26,11 +26,43 @@ def alive():
     return "error" not in call("ping", timeout=0.6)
 
 
-def start(wait=25.0):
-    """Open the BREPcode app with its door for assistants on, if it is installed here and not already answering. True when it answers."""
+def mac_app():
+    """The BREPcode app on a Mac: the copy that is running, else the newest in the Applications folders, else None."""
+    try:
+        from AppKit import NSWorkspace
+        for a in NSWorkspace.sharedWorkspace().runningApplications():
+            if re.match(r"brepcode", str(a.localizedName() or ""), re.I) and a.bundleURL() is not None and "Helper" not in str(a.localizedName()):
+                return str(a.bundleURL().path())
+    except Exception:
+        pass
+    found = []
+    for root in ("/Applications", os.path.expanduser("~/Applications")):
+        try:
+            found += [os.path.join(root, f) for f in os.listdir(root) if re.match(r"brepcode.*\.app$", f, re.I)]
+        except OSError:
+            pass
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def start(wait=25.0, show=False):
+    """Open the BREPcode app with its door for assistants on, if it is installed here and not already answering. True when it answers.
+    show: the person asked to see it, so on a Mac a copy that is already answering is brought to the front too."""
     import subprocess, time
-    if alive():
+    if alive() and not (show and sys.platform == "darwin"):
         return True
+    if sys.platform == "darwin":
+        app = mac_app()
+        if not app:
+            return False
+        # -a brings a running copy forward, and gives it a window again when its last one was closed; --agent opens the
+        # door when it was not running yet
+        subprocess.run(["/usr/bin/open", "-a", app, "--args", "--agent"], timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + wait
+        while time.time() < end:
+            time.sleep(0.4)
+            if alive():
+                return True
+        return False
     for exe in (os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "brepscript", "BREPcode.exe"), os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "BREPcode", "BREPcode.exe"),
                 os.path.join(os.environ.get("ProgramFiles", ""), "BREPcode", "BREPcode.exe")):
         if os.path.exists(exe):
@@ -55,6 +87,9 @@ def simple_shape(words):
     m = re.search(r"\b(" + SHAPES + r")\b", t)
     if not m or re.search(r"\b(?:for|holder|stand|with a|hook|clip|organi[sz]er|mount|case|bracket)\b", t):
         return None                                           # "a box for my Raspberry Pi" is a design, not a plain solid
+    if re.search(r"\b(?:in|into|inside|on|onto|from|under|beside|next to) (?:the |my |that |this )(?:[\w-]+ ){0,3}?(?:" + SHAPES + r")\b"
+                 r"|\b(?:name|text|search|check|message|comment|address|email|input|dialog|subject|reply|chat|drop ?down|combo|list|password|first|last|blog|instagram|facebook) (?:box|block|post)\b", t):
+        return None                                           # "put my name in the name box", "the search box", "my last post": something on screen
     word = m.group(1); nums = [float(v) for v in re.findall(_NUM, t)]
     if word in ("octahedron", "pyramid", "tetrahedron"):
         s = nums[0] if nums else 30.0                         # shown as a turning solid; building one is left to the catalogue or a model

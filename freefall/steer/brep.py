@@ -23,13 +23,10 @@ class BrepMixin:
         if brepcode.alive():
             out = brepcode.call("fit", timeout=10)
             print("   (BREPcode: model framed)" if "error" not in out else f"   (BREPcode: could not frame the model: {out['error'][:60]})")
-        r = ctypes.wintypes.RECT() if hasattr(ctypes, "wintypes") else None
         try:
-            from ctypes import wintypes as _wt
-            r = _wt.RECT(); ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(r))
-            w, h = r.right - r.left, r.bottom - r.top
+            l, t, right, bottom = screen._window_rect(hwnd); w, h = right - l, bottom - t
             if w > 600 and h > 400:
-                zoomer.bubble("", "listening", ttl=20, at=(r.right - max(60, int(w * 0.03)), r.bottom - max(120, int(h * 0.11))))
+                zoomer.bubble("", "listening", ttl=20, at=(right - max(60, int(w * 0.03)), bottom - max(120, int(h * 0.11))))
                 self.parked = True
         except Exception:
             pass

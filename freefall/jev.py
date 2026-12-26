@@ -11,7 +11,7 @@ price. Bubbl uses it for the quick calls that used to wait seconds for a big mod
 Bubbl acts on its pick only when it is confident (0.75 by default, setting "jev_sure"); otherwise the request goes on to
 the main model as before. So JEV mode can only make things faster, never stop anything working.
 
-Four ways in (settings "jev_provider", chosen in Settings > AI services > Decision model):
+Four ways in (settings "jev_provider", chosen in Settings > Advanced > Decision model):
   typesafe               POST https://api.typesafe.ai/v1/systemone, model jev-latest, a TypeSafe key (console.typesafe.ai)
   cloudflare-jev         Jev on Workers AI: POST .../accounts/<id>/ai/run with {"model": "typesafe/jev", "input": {...}}
   cloudflare-clef        Workers AI @cf/cloudflare/clef ({"model": "clef", state, questions}), $0.24 per M input tokens

@@ -115,6 +115,8 @@ class WatchMixin:
             return
         out = os.path.join(os.path.expanduser("~"), "Pictures", "Bubbl", "maps", f"{mapper._safe(app)}_{time.strftime('%Y-%m-%d_%H%M')}")
         zoomer.bubble(f"Mapping {app}", "working", ttl=600)
+        if screen.foreground_window() != hwnd:                     # the pictures are of the screen: only ever of this app
+            screen.activate(hwnd); time.sleep(0.5)
 
         def halt():
             if self.stopped() or self.user_busy():             # "stop", or you took the mouse: finish up with what it has
@@ -167,7 +169,7 @@ class WatchMixin:
             self.say("Eye scrolling on.", "happy"); return True
         cfg = ff.load_settings()
         if not cfg.get("eye_ok"):
-            if not self.confirm("eye scrolling: it uses your camera while it is on. Frames are looked at on this PC and dropped, never saved or sent"):
+            if not self.confirm(f"eye scrolling: it uses your camera while it is on. Frames are looked at on this {P.computer} and dropped, never saved or sent"):
                 self.say("Okay, the camera stays off.", "heard"); return True
             ff.save_settings({"eye_ok": True})
         ff.save_settings({"eye_scroll": True})
@@ -231,13 +233,15 @@ class WatchMixin:
         hwnd = screen.foreground_window()
         if not hwnd:
             return
-        import ctypes.wintypes
-        r = screen._window_rect(hwnd); pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+        r = screen._window_rect(hwnd); px, py = P.cursor_pos()
         notches = -_eyes.NOTCHES * turn if turn > 0 else 2
-        if r and r[0] <= pt.x <= r[2] and r[1] <= pt.y <= r[3]:
+        if r and r[0] <= px <= r[2] and r[1] <= py <= r[3]:
             hands.scroll(notches)
+        elif P.name != "win":                                       # no wheel for a window the pointer isn't on: its own page keys
+            hands.press("pagedown" if turn > 0 else "pageup")
         else:                                                       # the pointer is elsewhere: the wheel goes to the window being read anyway
             cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+            import ctypes
             ctypes.windll.user32.PostMessageW(hwnd, 0x020A, ctypes.c_size_t((notches * 120 & 0xFFFF) << 16), ctypes.c_ssize_t((cy & 0xFFFF) << 16 | (cx & 0xFFFF)))
         print(f"   (eyes: page {'down' if turn > 0 else 'up'})")
 
@@ -246,7 +250,7 @@ class WatchMixin:
         the screen saver see someone here. The bubble rides along on the pointer. Moving the mouse yourself always wins."""
         if ff.OUR_JIGGLE_OFF.match(plain) and getattr(self, "jiggle", None):
             self.jiggle["on"] = False; self.jiggle = None
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)                 # the screen may sleep again
+            P.keep_awake(False)                 # the screen may sleep again
             print(f"\n> {command}   (mouse jiggler off)"); self.say("Mouse jiggler off.", "happy")
             return True
         if ff.OUR_JIGGLE_OFF.match(plain):
@@ -261,7 +265,7 @@ class WatchMixin:
         if getattr(self, "jiggle", None):
             self.jiggle["on"] = False
         state = self.jiggle = {"on": True, "now": True, "until": time.monotonic() + minutes * 60 if minutes else None}
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)   # and keep the screen awake while it is on
+        P.keep_awake(True)   # and keep the screen awake while it is on
         span = "" if not minutes else (f" for {minutes / 60:g} hour{'s' if minutes != 60 else ''}" if minutes >= 60 and minutes % 30 == 0 else f" for {minutes:g} minutes")
         self.say(f"Digital mouse jiggler on{span}. Say stop jiggling to end it.", "happy")
         import threading, math
@@ -284,7 +288,7 @@ class WatchMixin:
                 if state.get("until") and time.monotonic() > state["until"]:
                     state["on"] = False
                     if getattr(self, "jiggle", None) is state: self.jiggle = None
-                    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)          # the time asked for is up: the screen may sleep again
+                    P.keep_awake(False)          # the time asked for is up: the screen may sleep again
                     print("   (mouse jiggler: time is up, off)"); zoomer.bubble("Mouse jiggler off: the time you asked for is up.", "happy", ttl=20)
                     break
                 busy = self.listener is not None and self.listener.busy.is_set()

@@ -20,6 +20,7 @@ import clips
 import hands
 import screen
 import zoomer
+from platforms import P
 
 ORD = {"first": 1, "1st": 1, "one": 1, "second": 2, "2nd": 2, "two": 2, "third": 3, "3rd": 3, "three": 3, "fourth": 4, "4th": 4, "four": 4,
        "fifth": 5, "5th": 5, "five": 5, "sixth": 6, "6th": 6, "six": 6, "seventh": 7, "7th": 7, "seven": 7, "eighth": 8, "8th": 8, "eight": 8,
@@ -312,6 +313,10 @@ def _copy_keys(hwnd, keys, cut=False):
 def uia_text(hwnd):
     """The words of the window's main document or edit box, line breaks and all, read through Windows' accessibility
     layer: no keys pressed, nothing selected. '' when the app does not offer it."""
+    if P.name == "mac":
+        import edits
+        box = edits.window_box(hwnd)
+        return box.text().replace("\r\n", "\n").replace("\r", "\n") if box else ""
     try:
         import ctypes
         from comtypes.gen import UIAutomationClient as UIA
@@ -375,7 +380,7 @@ def _is_word(hwnd):
 
 
 def _is_notepad(hwnd):
-    return screen._class(hwnd) == "Notepad" or screen.window_title(hwnd).rstrip().endswith("Notepad")
+    return screen._class(hwnd) == "Notepad" or screen.window_title(hwnd).rstrip().endswith(("Notepad", "- TextEdit"))
 
 
 def cut_paragraph(st, hwnd, text_all, blocks, idx):
@@ -477,6 +482,11 @@ def into_gmail(st, text):
 
 def into_app(st, name, text, new=False):
     """Switch to (or start) the app and paste where its cursor is. Documents get the words at the end; a new one when asked."""
+    if new and P.name == "mac" and re.fullmatch(r"notepad|textedit", name.strip(), re.I):
+        h = P.new_note()
+        if not h: return "TextEdit didn't open. The words are in your clips: say paste the last clip, when you're there."
+        st.forced = h
+        return None if hands.paste_text(text) else "The clipboard was busy. The words are in your clips: say paste the last clip."
     out = st.open_app(name)
     if str(out).startswith("failed"):
         return f"I couldn't open {name}. The words are in your clips: say paste the last clip, when you're there."
@@ -533,7 +543,7 @@ def handle(st, plain, command):
         return True
     ask = st.model_ask() if req["verb"] == "summary" else None
     if req["verb"] == "summary" and ask is None:
-        st.say("Summaries need an AI model. Connect one in Settings, under Connect a model.", "sad"); return True
+        st.say("Summaries need an AI model. Connect one in Settings, under AI and API keys.", "sad"); return True
     if req["verb"] != "paste" and (not src or (target == "gmail" and re.search(r"\bgmail\b", src_title, re.I))):
         st.say("Click into the window with the words first, then say it again.", "sad"); return True
 

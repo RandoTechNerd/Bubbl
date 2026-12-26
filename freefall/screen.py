@@ -87,7 +87,9 @@ def find_window(title_part):
 
 
 OURS = ("Bubbl Bubble", "Bubbl Menu", "OKZoomerLive", "OK Zoomer Live Settings", "Bubbl Settings", "About Bubbl", "Program Manager", "Windows Input Experience", "Search", "Start",
-        "ScreenRecorderWindow", "TargetScreenIndicatorWindow", "Click to Do", "Snipping Tool Overlay", "Bubbl Answer", "Bubbl Clips")    # overlays, never the target
+        "ScreenRecorderWindow", "TargetScreenIndicatorWindow", "Click to Do", "Snipping Tool Overlay", "Bubbl Answer", "Bubbl Clips",
+        "Bubbl Spotlight", "Bubbl Carrier", "Bubbl Annotations", "Bubbl Sticky Note", "Bubbl Timer", "Bubbl Stop Dictation", "Bubbl Link", "Bubbl Eye Target",
+        "Bubbl Gaze", "Bubbl Close Answer", "Bubbl Choices", "Bubbl Skip Setup", "Bubbl microphone", "Bubbl needs your OK")    # overlays, never the target
 
 
 def list_windows():
@@ -107,7 +109,7 @@ def twins(hwnds):
     return list(hwnds) + [h for h in _top_windows(minimised=True) if h not in hwnds and (_pid(h), window_title(h)) in same]
 
 
-BROWSERS = ("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera", "Vivaldi")
+BROWSERS = ("Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Brave", "Opera", "Vivaldi") + ((" - Safari",) if P.name == "mac" else ())
 
 
 def is_browser(hwnd):
@@ -204,6 +206,7 @@ def window_score(want):
         if t == want: s = 1.0
         elif app and app == want: s = 0.95
         elif want in words: s = 0.9 - 0.001 * len(words)      # a whole word of the title; shorter titles win ties
+        elif app and want in app.split(): s = 0.85            # "code" for Visual Studio Code, "davinci" for DaVinci Resolve
         elif t.startswith(want) or t.endswith(want): s = 0.8
         elif len(want) >= 4 and want in t: s = 0.7
         elif len(want.split()[0]) >= 4 and want.split()[0] in words: s = 0.6     # "claude code" still finds the window titled "Claude"

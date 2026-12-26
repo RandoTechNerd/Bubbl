@@ -12,7 +12,7 @@ import re
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QButtonGroup, QRadioButton
 from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtGui import QPainter, QColor, QPen, QFont
-from mag.base import ff_load, ff_save, PANEL_QSS, recent_audio_dir
+from mag.base import P, ff_load, ff_save, PANEL_QSS, recent_audio_dir
 
 RATE, FRAME = 16000, 480
 # The same rule as the listener (freefall/voice.py start_level): the room's noise floor times a margin, never below a
@@ -195,7 +195,7 @@ class MicPanel(QWidget):
 
     def refresh(self):
         cfg = ff_load(); now = cfg.get("mic") or ""
-        self.combo.clear(); self.combo.addItem("Windows default", "")
+        self.combo.clear(); self.combo.addItem(f"{P.os_label} default", "")
         for n in input_devices(): self.combo.addItem(n, n)
         i = self.combo.findData(now); self.combo.setCurrentIndex(max(0, i))
         self.s_awake.blockSignals(True); self.s_awake.setValue(awake_minutes(cfg)); self.s_awake.blockSignals(False); self._awake_label(self.s_awake.value())
@@ -240,7 +240,7 @@ def add_to_menu(m, qss, pick):
     wa = QWidgetAction(sub); wa.setDefaultWidget(box); sub.addAction(wa); sub._meter = meter
     now = cfg.get("mic") or ""
     for name in [""] + input_devices():
-        a = sub.addAction(name or "Windows default"); a.setCheckable(True); a.setChecked(name == now)
+        a = sub.addAction(name or f"{P.os_label} default"); a.setCheckable(True); a.setChecked(name == now)
         a.triggered.connect(lambda _, n=name: pick({"mic": n or None}))
     sub.addSeparator()
     sens = cfg.get("mic_sensitivity", "normal")

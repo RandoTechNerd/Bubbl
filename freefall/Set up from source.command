@@ -16,4 +16,4 @@ echo "Installing what Bubbl needs. The first time takes a few minutes..."
 if command -v uv >/dev/null 2>&1; then uv pip install --python .venv/bin/python -q -r requirements.txt || fail
 else .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt || fail; fi
 command -v claude >/dev/null 2>&1 || echo "Note: no coding agent found. To let Bubbl improve itself, install Claude Code from https://claude.com/claude-code and sign in."
-exec ./"Start Bubbl (dev).command"
+exec ./"Start Bubbl.command"

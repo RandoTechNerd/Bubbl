@@ -159,6 +159,13 @@ class Compose:
 
     @classmethod
     def find(cls, hwnd):
+        from platforms import P
+        if P.name == "mac":
+            from platforms.mac.mailbox import MacCompose
+            try:
+                return MacCompose.find(hwnd, FIELD_NAMES)
+            except Exception:
+                return None
         try:
             import ctypes, screen
             from comtypes.gen import UIAutomationClient as UIA
@@ -374,6 +381,8 @@ def find_file(what, roots):
 
 def suggestion_for(c, which, addr):
     """Is there a suggestion right under the field that shows exactly this address? (Then Enter picks the same one.)"""
+    if hasattr(c, "suggests"):                         # a Mac (platforms/mac/mailbox.py)
+        return c.suggests(which, addr)
     try:
         from comtypes.gen import UIAutomationClient as UIA
         f = c.field(which); r = f.CurrentBoundingRectangle

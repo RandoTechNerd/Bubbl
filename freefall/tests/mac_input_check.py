@@ -54,8 +54,20 @@ got = send(*combo(0x12, 0x73))
 check("Alt+F4 is Cmd+W", (True, 0x0D, CMD) in got, got)
 got = send(*combo(0x12, 0x09))
 check("Alt+Tab is Cmd+Tab", (True, TAB, CMD) in got, got)
+got = send(*combo(0x5B, ord("K")))
+check("the Windows key is Cmd", (True, 0x28, CMD) in got, got)
+FN = K.CONTROL_FN
+for name, vks, front, want in (
+        ("Win+L locks the screen (Ctrl+Cmd+Q)", (0x5B, ord("L")), "", (0x0C, CTRL | CMD)), ("F5 is Cmd+R", (0x74,), "", (0x0F, CMD)),
+        ("Ctrl+Y, redo, is Cmd+Shift+Z", (0x11, ord("Y")), "", (0x06, SHIFT | CMD)),
+        ("Ctrl+H in a browser is Cmd+Y, the history", (0x11, ord("H")), "browser", (0x10, CMD)), ("Ctrl+J in a browser is the downloads", (0x11, ord("J")), "browser", (0x25, OPT | CMD)),
+        ("Alt+Left in a browser is Cmd+[, back", (0x12, 0x25), "browser", (0x21, CMD)), ("Alt+Left elsewhere is a word back", (0x12, 0x25), "", (LEFT, OPT)),
+        ("Alt+Up in Finder is Cmd+Up", (0x12, 0x26), "finder", (0x7E, CMD)), ("Ctrl+H elsewhere never hides the app", (0x11, ord("H")), "", (0x03, OPT | CMD)),
+        ("Delete in Finder is Cmd+Delete, the Trash", (0x2E,), "finder", (BACK, CMD)), ("Delete elsewhere is a plain forward delete", (0x2E,), "", (0x75, 0))):
+    inputs._front_kind = lambda f=front: f
+    got = send(*combo(*vks)); check(name, (True, *want) in got, got)
 got = send(*combo(0x5B, ord("D")))
-check("the Windows key is Cmd", (True, 0x02, CMD) in got, got)
+check("Win+D shows the desktop (F11)", any(d is True and c == 0x67 for d, c, *_ in got if c is not None), got)
 got = send(("key", 0x10, 0, 0), ("key", ord("A"), 0, 0), ("key", ord("A"), 0, 2), ("key", 0x10, 0, 2))
 check("Shift, A: a capital A (Shift down with A, up after)", got == [(FLAGS, SHIFT), (True, 0x00, SHIFT), (False, 0x00, SHIFT), (FLAGS, 0)], got)
 got = send(("key", 0x11, 0, 0), ("key", 0x11, 0, 2))

@@ -46,7 +46,7 @@ SETUPS = {
     "local":    {"name": "a local model", "said": r"(?:my |the |a |an )?(?:local|offline|on[- ]device)(?: ai)?(?: models?| llms?| one)?|(?:o ?llama|olama)|(?:l ?m|lm|elm) studio",
                  "exe": "", "page": "https://ollama.com", "signin": "start Ollama or LM Studio and load a model"},
     "api":      {"name": "your AI key", "said": r"(?:my |the |your |an? )?(?:own )?(?:(?:ai|claude|anthropic|open ?ai|gemini|open ?router) )?(?:api(?: key)?|a p i(?: key)?|key)|the ai (?:you|that you) (?:already )?(?:have|use)|your own ai",
-                 "exe": "", "page": "", "signin": "paste a key in my settings, under AI services"},
+                 "exe": "", "page": "", "signin": "paste a key in my settings, under AI and API keys"},
     "hand":     {"name": "another tool, by hand", "said": r"(?:another|a different|some other|my own) (?:tool|app|agent|harness|one|editor)|(?:something|anything) else|by hand|cursor|windsurf|copilot|cline|zed|aider|antigravity|the claude (?:desktop )?app",
                  "exe": "", "page": "", "signin": ""},
     "custom":   {"name": "your own command", "said": r"my (?:own )?(?:custom )?command|the command in (?:my )?settings", "exe": "", "page": "", "signin": ""},

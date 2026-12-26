@@ -2,8 +2,8 @@
 macOS's `open`. Bubbl calls os.startfile in about twenty places (open the screenshot folder, the saved diagram, Notepad
 to type into...), so the Mac gives it one rather than each place learning about Macs.
 
-Windows names with a Mac match are mapped (Notepad is TextEdit). Windows-only addresses (shell:, ms-settings:,
-search-ms:, windowsdefender:) raise OSError, as they would on a Windows that could not open them, and each caller
+Windows names with a Mac match are mapped (Notepad is TextEdit), and so are the settings pages and the Recycle Bin.
+Other Windows-only addresses (shell:, search-ms:) raise OSError, as they would on a Windows that could not open them, and each caller
 already says it could not.
 """
 import os
@@ -17,6 +17,20 @@ ALIASES = {                     # a Windows program name -> the Mac app that doe
     "control": "System Settings", "taskmgr": "Activity Monitor", "taskmgr.exe": "Activity Monitor",
     "snippingtool": "Screenshot", "snippingtool.exe": "Screenshot",
 }
+_PANE = "x-apple.systempreferences:"
+SETTINGS = {                    # a Windows settings page -> the System Settings page that does that job
+    "ms-settings:bluetooth": "com.apple.BluetoothSettings", "ms-settings:network-wifi": "com.apple.wifi-settings-extension",
+    "ms-settings:nightlight": "com.apple.Displays-Settings.extension", "ms-settings:display": "com.apple.Displays-Settings.extension",
+    "ms-settings:notifications": "com.apple.Notifications-Settings.extension", "ms-settings:colors": "com.apple.Appearance-Settings.extension",
+    "ms-settings:sound": "com.apple.Sound-Settings.extension", "ms-settings:windowsupdate": "com.apple.Software-Update-Settings.extension",
+    "ms-settings:network-vpn": "com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension", "ms-settings:batterysaver": "com.apple.Battery-Settings.extension",
+    "ms-settings:storagesense": "com.apple.settings.Storage", "ms-settings:printers": "com.apple.Print-Scan-Settings.extension",
+    "ms-settings:network-airplanemode": "com.apple.wifi-settings-extension", "ms-settings:network-mobilehotspot": "com.apple.Sharing-Settings.extension",
+    "ms-settings:defaultapps": "com.apple.Desktop-Settings.extension", "ms-settings:easeofaccess": "com.apple.Accessibility-Settings.extension",
+    "ms-settings:dateandtime": "com.apple.Date-Time-Settings.extension", "ms-settings:personalization-background": "com.apple.Wallpaper-Settings.extension",
+    "windowsdefender://threat": "com.apple.settings.PrivacySecurity.extension",
+}
+FOLDERS = {"shell:recyclebinfolder": "~/.Trash", "shell:downloads": "~/Downloads"}
 WINDOWS_ONLY = re.compile(r"^(?:shell|ms-[\w-]+|search-ms|windowsdefender|microsoft-edge):", re.I)
 
 
@@ -25,6 +39,12 @@ def startfile(target, operation=None, *args, **kwargs):
     alias = ALIASES.get(t.lower())
     if alias:
         cmd = ["open", "-a", alias]
+    elif t.lower() in SETTINGS:
+        cmd = ["open", _PANE + SETTINGS[t.lower()]]
+    elif t.lower() in FOLDERS:
+        cmd = ["open", os.path.expanduser(FOLDERS[t.lower()])]
+    elif t.lower().startswith("ms-settings:"):
+        cmd = ["open", "-a", "System Settings"]                # a page this Mac has no match for: Settings itself
     elif WINDOWS_ONLY.match(t):
         raise FileNotFoundError(f"{t!r} is a Windows address")
     elif os.path.exists(t) or re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I):

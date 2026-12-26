@@ -156,7 +156,7 @@ class ImproveMixin:
             return f"{name[:1].upper() + name[1:]} isn't signed in." + (f" To fix it, {how}." if how else "") if which != "api" else f"I can't use your AI key: {got['note']}."
         if got.get("note") and which == "api":
             return got["note"] + "."
-        return {"api": "I don't have an AI key. You can paste one in my settings, under AI services.", "local": "I can't find a model running on this computer. Start Ollama or LM Studio first.",
+        return {"api": "I don't have an AI key. You can paste one in my settings, under AI and API keys.", "local": "I can't find a model running on this computer. Start Ollama or LM Studio first.",
                 "custom": "There is no command of your own in my settings."}.get(which, f"I can't find {name} on this computer.")
 
     def ask_setup(self, opts, seen, lead="I can improve myself with"):

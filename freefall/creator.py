@@ -1,7 +1,7 @@
 """Bubbl as a video assistant: it takes notes while someone records or streams, and hands them to the video editor.
 
 Said on camera, with no "Hey Bubbl": "cut that", "take that again", "that's a highlight", "new chapter, unboxing", "note: zoom in
-here", or magic words the person taught ("when I say banana split, save a highlight"). By keyboard: Settings, Videos and
+here", or magic words the person taught ("when I say banana split, save a highlight"). By keyboard: Settings, Recording, Videos and
 streaming. A line said twice is marked by itself. When the recording ends the notes go next to the video, in files editors open.
 
 The pieces: videonotes.py keeps the notes, creator_words.py understands the words, creator_files.py writes the editors' files,
@@ -475,7 +475,16 @@ def to_vidhelm(d, cut=False):
 
 def _do_setup(st, p, m, live):
     has = obslink.installed(); save({"creator_ready": True, **({"creator_obs": True} if has and load().get("creator_obs") is None else {})}); zoomer.panel("settings", "videos")
-    st.say("You're set up for videos. " + ("I'll start notes when OBS records or goes live. The rest is in Settings, Videos and streaming." if has else "Say start video notes when you film. Your keys and magic words are in Settings, Videos and streaming."), "happy")
+    st.say("You're set up for videos. " + ("I'll start notes when OBS records or goes live. The rest is in Settings, Recording." if has else "Say start video notes when you film. Your keys and magic words are in Settings, Recording."), "happy")
+
+
+def _do_obs(st, p, m, live):
+    """"Connect to OBS", "is OBS connected?": the link makes itself once it is wanted; this says how it stands."""
+    if not obslink.installed():
+        st.say("I can't find OBS on this computer. Once it's installed and has been opened once, say connect to OBS.", "heard"); return
+    save({"creator_ready": True, "creator_obs": True}); tick(); end = time.monotonic() + 3.0
+    while time.monotonic() < end and WATCH[0] and WATCH[0].words == "Not connected yet.": time.sleep(0.1)
+    st.say(WATCH[0].words if WATCH[0] else "Connecting to OBS now.", "happy" if WATCH[0] and WATCH[0].linked else "heard")
 
 
 def _do_how(st, p, m, live):

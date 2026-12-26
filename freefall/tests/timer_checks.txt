@@ -8,3 +8,7 @@ how much time is left => There's no timer running
 cancel all timers => There's no timer running
 make the timer bigger => (timer size
 stop => !timer
+what timers do i have => There's no timer running
+which timers are running => There's no timer running
+show my reminders => There's no timer running
+do i have any alarms set => There's no timer running

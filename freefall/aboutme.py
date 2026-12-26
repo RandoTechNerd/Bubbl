@@ -20,10 +20,11 @@ import time
 import aisetups
 import freefall as ff
 import selfedit
+from platforms import P
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAC = sys.platform == "darwin"
-PC = "Mac" if MAC else "PC"
+PC = P.computer
 WAIT = 45.0             # seconds an AI gets to answer before Bubbl uses its own words
 
 
@@ -32,7 +33,7 @@ def version():
     """(number, how it runs): "0.4.2", "the installed app" or "the source code"."""
     try:
         sys.path.insert(0, os.path.dirname(HERE)) if os.path.dirname(HERE) not in sys.path else None
-        from mag.base import BUBBL_VERSION as v
+        from mag.base import BUBBL_LABEL as v
     except Exception:
         v = ""
     return v, "the installed app" if getattr(sys, "frozen", False) else "the source code"
@@ -64,7 +65,7 @@ def ai_words(cfg, args=None):
         import brain
         bad = " Its key didn't work the last time I checked, so say: test the connection." if cfg.get("key_ok") is False else ""
         return f"I'm using Claude, {(args and getattr(args, 'model', None)) or cfg.get('model') or brain.DEFAULT_MODEL}.{bad}"
-    return "I have no AI connected, so I only do what works without one. You can add one in Settings, under AI services."
+    return "I have no AI connected, so I only do what works without one. You can add one in Settings, under AI and API keys."
 
 
 def listen_words(cfg):
@@ -117,14 +118,25 @@ def _camera():
 
 def _pictures():
     import images
-    return ("yes", "") if images.ready() else ("needs", "a Google Gemini key, in Settings under AI services")
+    return ("yes", "") if images.ready() else ("needs", "a Google Gemini key, in Settings under AI and API keys")
 
 
 def _module(name, then=lambda: ("yes", "")):
     return lambda: then() if has(name) else ("no", "")
 
 
+def _match_on():
+    """The picture-to-Blender match is held back while picmatch.ON is False: never listed, offered or described."""
+    try:
+        import picmatch
+        return bool(getattr(picmatch, "ON", True))
+    except Exception:
+        return False
+
+
 def _blender():
+    if not _match_on():
+        return "no", ""
     if _brep()[0] != "yes":
         return "needs", f"a BREPcode folder and Node on this {PC}"
     try:
@@ -138,8 +150,9 @@ def _blender():
 
 
 # (what it is called in an answer, the words people use for it, a check of this copy, what to say to use it)
+_MATCH = "turning a picture into a Blender model"
 PARTS = [
-    ("turning a picture into a Blender model", r"blender|(?:picture|photo|image|screenshot)s? (?:in)?to (?:a )?(?:3 ?d|blender|brep ?code)[\w ]*", _module("picmatch", _blender), "make that picture in Blender"),
+    (_MATCH, r"blender|(?:picture|photo|image|screenshot)s? (?:in)?to (?:a )?(?:3 ?d|blender|brep ?code)[\w ]*", _module("picmatch", _blender), "make that picture in Blender"),
     ("3D models", r"3 ?d (?:models?|objects?|shapes?|things|prints?)|three d models?|brep ?code(?: models?)?|cad(?: models?)?|3 ?d", _brep, "make me a phone stand"),
     ("changing a model's look, with metals and holograms", r"holograms?|holographic|shine|materials?|(?:turn|rotate|spin)(?:ing)? (?:3 ?d )?models?", _module("brepshelf", lambda: ("yes", "") if _brep()[0] == "yes" else ("needs", f"a BREPcode folder and Node on this {PC}")), "add a hexagon hologram"),
     ("hats and name tags on your webcam", r"(?:goofy |funny )?hats?(?: on [\w ]+)?|name ?tags?(?: on [\w ]+)?|webcam (?:hats?|tags?|fun|effects?)|face (?:filters?|effects?)", _module("webcam", _camera), "put a wizard hat on me"),
@@ -172,6 +185,15 @@ def part(plain):
     if not into and (not m or _ONE_OF_THEM.match(p)):
         return None
     what = "blender" if into else m.group("what").strip()
+    if not _match_on():
+        if re.search(r"\bblender\b", p, re.I):
+            asked = into or re.search(r"\binto\b|\bmodels?\b", what, re.I)          # Blender itself is an app like any other: not a question about a part
+            if not asked:
+                return None
+            import picmatch
+            return _MATCH, "partly", "No, " + picmatch.off_words(), ""
+        if into or re.match(r"^(?:picture|photo|image|drawing|screenshot)s? (?:in)?to\b", what, re.I):
+            state, need = _brep(); return "3D models from a picture", state, need, "use that picture to make a model in BREPcode"
     for name, rx, check, say in PARTS:
         if rx and rx.match(what):              # (pictures and videos have rules of their own that answer "can you")
             try:
@@ -199,6 +221,8 @@ def parts_list():
     """{"yes": [names], "needs": ["name (needs x)"], "no": [names]} for every part above."""
     out = {"yes": [], "needs": [], "no": []}
     for name, _, check, _ in PARTS:
+        if name == _MATCH and not _match_on():
+            continue
         try:
             state, need = check()
         except Exception:
@@ -305,6 +329,7 @@ TOPICS = [
                 rf"|^(?:what|which) (?:changes|improvements) have you made(?: to yourself)?{_TAIL}|^how have you (?:changed|improved){_TAIL}"),
     ("why", r"^why(?:'d| did| would) you (?:just )?(?:do|say|open|click|type|close|press|pick|choose|go)(?: (?:that|this|it|there|to that|on that|that one|that for))?(?: just now)?$|^what did you just do$|^what was that (?:for|about)$|^what just happened$|^why that one$"
             r"|^explain (?:what you just did|yourself|why you did (?:that|it))$|^(?:tell me )?why you did (?:that|it)$|^what made you do (?:that|it)$"),
+    ("keepsend", rf"^what (?:data |information )?do(?:es)? {_ME} (?:keep|store|save|record) (?:and|or) (?:what do(?:es)? {_ME} )?send{_TAIL}|^what do(?:es)? {_ME} send (?:and|or) (?:what do(?:es)? {_ME} )?(?:keep|store|save|record){_TAIL}"),
     ("keep", rf"^(?:do|does|are|is) {_ME} (?:keep|keeping|stor(?:e|ing)|sav(?:e|ing)|record(?:ing)?|log(?:ging)?)(?: (?:any|all|of|the))* (?:my )?(?:voice|audio|sound|recordings?|data|information|requests?|what i say|what you hear|conversations?|screen ?shots?|pictures of my screen)(?: i say)?{_TAIL}"
              rf"|^what (?:data |information )?do(?:es)? {_ME} (?:keep|store|save|record|log)(?: (?:about|on|of) me)?{_TAIL}|^how long do(?:es)? {_ME} (?:keep|store|save) (?:my |the )?(?:voice|audio|recordings?|sound|data|things|it|that|everything)$"
              rf"|^where do(?:es)? {_ME} (?:keep|store|save) (?:my |the )?(?:data|voice|audio|settings|files|notes|things|everything)$"),
@@ -363,6 +388,8 @@ def local(steer, name, cfg):
         return changed_words()
     if name == "why":
         return why_words(steer)
+    if name == "keepsend":
+        return local(steer, "keep", cfg) + " " + local(steer, "sends", cfg)
     if name == "keep":
         return keep_words(cfg, args)
     if name == "sends":
@@ -375,7 +402,7 @@ def local(steer, name, cfg):
                 "Look-ups and the weather send only the question." + city)
     if name == "key":
         have = [n for n, on in (("Claude", cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY")), (cfg.get("brain_name") or "your other AI service", cfg.get("brain_key")), ("Gemini", cfg.get("image_key"))) if on]
-        return "I never read a key out." + (f" I have one saved for {' and '.join(have)}. It's kept locked on this {PC}, and you can change it in Settings, under AI services." if have else " I don't have one saved.")
+        return "I never read a key out." + (f" I have one saved for {' and '.join(have)}. It's kept locked on this {PC}, and you can change it in Settings, under AI and API keys." if have else " I don't have one saved.")
     if name == "parts":
         got = parts_list(); out = f"This copy has {', '.join(got['yes'][:6])}." if got["yes"] else ""
         if got["needs"]: out += f" It needs something first for {'; '.join(got['needs'][:3])}."
@@ -432,6 +459,8 @@ def guide():
                 flush(); head = s.lstrip("# ").strip(); continue
             if s.startswith("|"):
                 flush(); cells = [c.strip() for c in s.strip("|").split("|")]
+                if cells[0].startswith("`picmatch") and not _match_on():
+                    continue
                 if len(cells) >= 2 and not re.match(r"^:?-+:?$", cells[0]) and cells[0].lower() not in ("say", "say or do", "part", "file"):
                     out.append({"file": name, "head": head, "text": " | ".join(cells), "row": cells})
                 continue
@@ -716,5 +745,5 @@ def live(name):
         state, need = _pictures()
         return None if state == "yes" else f"I can, but I need {need} first. Then say make me a picture of a red fox."
     if name == "faq-keep":
-        return keep_words(cfg) + " Clear the recordings any time in Settings, under Microphone."
+        return keep_words(cfg) + " Clear the recordings any time in Settings, under Permissions."
     return None

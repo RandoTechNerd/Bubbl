@@ -25,6 +25,8 @@ def hide(widget, on=True):
             u = ctypes.WinDLL("user32"); u.SetWindowDisplayAffinity.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
             return bool(u.SetWindowDisplayAffinity(int(widget.winId()), 0x11 if on else 0))
         if sys.platform == "darwin":
+            from PyQt6.QtGui import QGuiApplication
+            if QGuiApplication.platformName() != "cocoa": return False       # no real window (a test, off screen): its number is not a view, and asking it crashes
             import objc
             view = objc.objc_object(c_void_p=int(widget.winId())); view.window().setSharingType_(0 if on else 1)          # none, or read-only (the usual)
             return True

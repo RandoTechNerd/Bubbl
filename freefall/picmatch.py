@@ -39,6 +39,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Bubbl", "Matches")
+ON = False                                       # the match is held back for now. True brings it all back: the requests, and its line in "what can you do"
 ROUNDS = 3                                       # quick test renders before the full one: a fixed number, so a run always ends
 TEXTURES = 2                                     # Gemini pictures at most, for materials, in one run
 LIMITS = {"look": 120, "code": 200, "texture": 150, "start": 60, "build": 60, "sizes": 75, "draft": 240, "final": 900, "all": 2700}      # seconds
@@ -47,7 +48,7 @@ SIDE = 1100                                      # the long side of the finished
 NO_BLENDER = "Blender isn't on this computer, or I can't find it. It's free at blender.org. Install it, then ask me again."
 NO_SOURCE = "This needs the BREPcode source folder on this computer, to build the model without opening the app. Put it beside Bubbl's own folder, or set brepcode_src in Bubbl's settings file."
 NO_NODE = "This needs Node to build the BREPcode model. It's free at nodejs.org. Install it, then ask me again."
-NO_EYES = "This needs an AI that can look at pictures. Connect Claude, or another model that sees pictures, in Settings under AI services."
+NO_EYES = "This needs an AI that can look at pictures. Connect Claude, or another model that sees pictures, in Settings under AI and API keys."
 NO_PICTURE = "There's no picture yet. Say: show me a picture of a red espresso cup. Or: make what's on my screen in Blender."
 
 
@@ -199,7 +200,7 @@ def fence(exe, root, folder):
         _flag[exe] = "--permission" if v >= [23, 5] or (v[:1] == [22] and v >= [22, 13]) else "--experimental-permission" if v[:1] in ([20], [21], [22]) else ""
     if not _flag[exe]:
         return []
-    real = os.path.realpath; read = {root, real(root), HERE, real(HERE)} | {real(os.path.join(root, "node_modules", d)) for d in ("three", "manifold-3d", "brep-io-kernel")}
+    real = os.path.realpath; read = {root, real(root), HERE, real(HERE), os.path.dirname(real(os.path.join(HERE, "brepparts.mjs")))} | {real(os.path.join(root, "node_modules", d)) for d in ("three", "manifold-3d", "brep-io-kernel")}
     return [_flag[exe], *[f"--allow-fs-read={d}" for d in sorted(read)], *[f"--allow-fs-write={d}" for d in sorted({folder, real(folder)})]]
 
 
@@ -1058,11 +1059,23 @@ def gemini_maker(save=None):
 busy = {"on": False, "stop": None}
 
 
+_JUST_IT = re.compile(_PRE + r"(?:put|do|bring|take|copy) (?:me )?(?:it|that|this) (?:in|into|to|with|using|as)(?: the)? blender$", re.I)      # "put it in Blender" is a paste, like into any other app
+
+
+def off_words():
+    import brepbubble
+    return "I can't make Blender models." + (" I can make a BREPcode one. Say: use that picture to make a model in BREPcode." if brepbubble.available() else "")
+
+
 def handle(st, plain, command, zoomer):
     """True when it was one of these. The long part runs on a thread of its own, so Bubbl goes on listening."""
     p = plain.strip(" .!?"); kind = wanted(p)
     if not kind:
         return False
+    if not ON:                                                # said plainly, so no AI goes off and tries it; everything else is an ordinary request again
+        if kind not in ("match", "both") or _JUST_IT.match(p):
+            return False
+        print(f"\n> {command}   (Blender match: {kind}) (switched off)"); st.say(off_words(), "heard"); return True
     if kind == "stop":
         if not busy["on"]:
             return False
@@ -1130,7 +1143,7 @@ def _begin(st, p, kind, zoomer):
     elif src == "picture":
         pic = images.latest()
     if src == "make" and not images.ready():
-        zoomer.panel("settings"); st.say("Making pictures needs a Google Gemini key. I opened Settings: paste it under AI services, Images key.", "heard"); return True
+        zoomer.panel("settings", "pictures"); st.say("Making pictures needs a Google Gemini key. I opened Settings: paste it under AI and API keys, Google Gemini API key.", "heard"); return True
     if src != "make" and not (pic and os.path.exists(pic)):
         st.say({"shot": "I can't find a screenshot. Take one, or copy one, then ask again.", "copied": "Copy a picture first, then ask again."}.get(src, NO_PICTURE), "heard"); return True
     used = {}; ask = eyes(st, used)

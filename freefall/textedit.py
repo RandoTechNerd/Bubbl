@@ -25,8 +25,9 @@ REWORK_ONE = re.compile(_LEAD + r"(?:make|rewrite|change) (?:the )?(?P<ord>" + _
 REWORK = re.compile(_LEAD + r"(?:make (?:it|this|that|the (?:paragraph|text|note|email|whole thing)) (?P<how>shorter|longer|simpler|clearer|friendlier|funnier|more \w+(?: \w+)?|less \w+|sound \w+(?: \w+)?)"
                     r"|(?P<fix>fix|correct|check|clean up|tidy up|proofread) (?:the |my )?(?:grammar|spelling|punctuation|typos|writing|text|wording)(?: and (?:the )?(?:grammar|spelling|punctuation))?"
                     r"|rewrite (?:it|this|that|the (?:paragraph|text|note|whole thing))(?: (?:so (?:that )?|to be |as |to sound |in a )(?P<how2>.+))?)$", re.I)
-ADD = re.compile(_LEAD + r"(?:add|append|put|write|tack on) (?:a |an |another |one more )?(?P<what>sentence|line|paragraph|bit|note)(?: at the end| to the end)? (?:about|saying|that says|on|explaining|asking)(?P<topic>\b.+)$"
-                 r"|" + _LEAD + r"(?:add|append|put) [\"']?(?P<literal>.+?)[\"']? (?:at|to) the end$", re.I)
+ADD = re.compile(_LEAD + r"(?:add|append|put|write|tack on) (?:a |an |another |one more )?(?P<what>sentence|line|paragraph|bit|note)(?: at the end| to the end)? (?:about|on|explaining|asking)(?P<topic>\b.+)$"
+                 r"|" + _LEAD + r"(?:add|append|put) [\"']?(?P<literal>.+?)[\"']? (?:at|to) the end$"
+                 r"|" + _LEAD + r"(?:add|append|put|write|tack on) (?:a |an |another |one more )?(?:new )?(?P<unit>sentence|line|paragraph|bit|note)(?: at the end| to the end)? (?:saying|that says|that reads)[:,]? [\"']?(?P<words>.+?)[\"']?$", re.I)
 
 
 def wants(plain):
@@ -135,17 +136,17 @@ def apply(text, kind, m, ask=None):
         new_part = _sentence(m.group("new")) if unit != "line" else m.group("new").strip()
         return text[:sp[0]] + new_part + text[sp[1]:], f"Changed the {m.group('ord')} {unit}."
     if kind in ("rework_one", "rework", "add"):
-        if ask is None:
+        if ask is None and not (kind == "add" and (m.group("literal") or m.group("words"))):
             return None, "That kind of change needs the AI. Connect one in Settings."
         if kind == "add":
-            if m.group("literal"):
-                part = _sentence(m.group("literal"))
+            if m.group("literal") or m.group("words"):                 # their own words, put in as they are
+                part = _sentence(m.group("literal") or m.group("words"))
             else:
                 part = (ask(f"Write one {m.group('what') or 'sentence'} about {m.group('topic').strip()} that fits at the end of this text. Reply with only "
                             f"that {m.group('what') or 'sentence'}.\n\nText:\n{text}") or "").strip().strip('"')
             if not part:
                 return None, "The AI didn't send any words back."
-            sep = "\n\n" if (m.group("what") or "").lower() == "paragraph" else " "
+            unit = (m.group("what") or m.group("unit") or "").lower(); sep = "\n\n" if unit == "paragraph" else "\n" if unit in ("line", "note") else " "
             return text.rstrip() + sep + part + "\n", f"Added: “{' '.join(part.split()[:6])}...”"
         if kind == "rework_one":
             unit = m.group("unit").lower(); sp = _nth(_spans(text, unit), m.group("ord"))

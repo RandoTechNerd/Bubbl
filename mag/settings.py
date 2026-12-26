@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication
 from mag.base import (
-    APP_NAME, APP_DIR, BUBBL_VERSION, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, OKZ_REPO, REMOTE_PORT,
+    APP_NAME, APP_DIR, BUBBL_LABEL, CAP_LIVE, CAP_PRESENTATION, CAP_STEALTH, OKZ_REPO, REMOTE_PORT,
     SHAPE_CIRCLE, SHAPE_RECTANGLE, SHAPE_SQUARE, STYLE_CROSSHAIR, STYLE_HIDDEN, STYLE_LASER, STYLE_NORMAL,
     VERSION, VK_ALT, VK_MBUTTON, VK_SHIFT, PANEL_QSS, P, ff_load, ff_save)
 from mag import modelpick
@@ -44,7 +44,7 @@ class SettingsWindow(QWidget):
         # --- Header (logo + title) ---
         header = QHBoxLayout(); logo = QLabel(); logo.setPixmap(get_bubbl_icon().pixmap(48, 48)); header.addWidget(logo)
         vbox = QVBoxLayout(); vbox.setSpacing(0)
-        t = QLabel(f"Bubbl <span style='color:#8D9BB0; font-size:10pt; font-weight:400;'>{BUBBL_VERSION}</span>"); t.setObjectName("title"); vbox.addWidget(t)
+        t = QLabel(f"Bubbl <span style='color:#8D9BB0; font-size:10pt; font-weight:400;'>{BUBBL_LABEL}</span>"); t.setObjectName("title"); vbox.addWidget(t)
         sub = QLabel("Lens settings  ·  lens by OK Zoomer"); sub.setObjectName("note"); vbox.addWidget(sub)
         header.addLayout(vbox); header.addStretch()
         b_about = QPushButton("About"); b_about.setToolTip("What Bubbl is built on"); b_about.clicked.connect(self.show_about)
@@ -146,7 +146,7 @@ class SettingsWindow(QWidget):
     def show_about(self):
         box = QMessageBox(self); box.setWindowTitle("About Bubbl"); box.setIconPixmap(get_bubbl_icon().pixmap(64, 64))
         box.setTextFormat(Qt.TextFormat.RichText)
-        box.setText(f"<b>Bubbl {BUBBL_VERSION}</b><br>A voice steerer for {P.os_label} by RandoTechNerd.")
+        box.setText(f"<b>Bubbl {BUBBL_LABEL}</b><br>A voice steerer for {P.os_label} by RandoTechNerd.")
         box.setInformativeText(
             "Bubbl's lens is built on <b>OK Zoomer</b>, the open-source screen magnifier and pointer "
             f"(OK Zoomer {VERSION}). Its lens tools come along as a bonus: shapes, zoom, pointer styles, "

@@ -1,11 +1,12 @@
 """The Bubbl menu (BubblePanel): welcome, FAQ, settings pages and AI keys, as one panel beside the bubble."""
 import os
+import sys
 import time
 import re
 import math
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QPushButton, QCheckBox, QRadioButton, QButtonGroup,
-    QScrollArea, QStackedWidget, QLineEdit, QComboBox, QFileDialog)
+    QApplication, QScrollArea, QStackedWidget, QLineEdit, QComboBox, QFileDialog)
 from PyQt6.QtCore import Qt, QTimer, QEvent, QPoint, QPointF, QUrl, QObject
 from PyQt6.QtGui import QPainter, QBrush, QPen, QColor, QPainterPath, QCursor, QGuiApplication, QDesktopServices
 from mag.base import PANEL_QSS
@@ -40,23 +41,23 @@ A model running on your own PC (Ollama, LM Studio) needs no key at all, just its
 
 FAQ_HTML = """
 <p><b style='color:#7DD3FC'>How do I talk to it?</b><br>Say <b>Hey Bubbl</b>, then what you want: <i>click Save</i>, <i>type hello</i>, <i>press control S</i>, <i>scroll down</i>, or a whole sentence like <i>save this and open the settings</i>.</p>
-<p><b style='color:#7DD3FC'>What does Bubbl keep and send?</b><br>It listens for <b>Hey Bubbl</b>, then stays awake for a few minutes (Settings, Microphone).
+<p><b style='color:#7DD3FC'>What does Bubbl keep and send?</b><br>It listens for <b>Hey Bubbl</b>, then stays awake for a few minutes (Settings, Voice).
 Room audio stays on this computer for 1 hour, then it's deleted. In AI mode, only what you say to Bubbl goes to your AI provider. Basic mode sends nothing to AI.
-<b>Clear recent audio now</b> is in Settings, Microphone.</p>
+<b>Clear recent audio now</b> is in Settings, Permissions.</p>
 <p><b style='color:#7DD3FC'>How do I stop it?</b><br>Say <b>stop</b>, or just move the mouse. It lets go and floats back to its bubble.</p>
 <p><b style='color:#7DD3FC'>Will it do something drastic on its own?</b><br>No. Send, delete, buy, publish and the like wait for you to say <b>yes</b>.</p>
 <p><b style='color:#7DD3FC'>What do the colours mean?</b><br>Clear: resting. Lavender: it heard you. Amber: working. Green hop: done. Red shake: that didn't work. Blue: you took over.</p>
-<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this computer, and the sound is deleted after an hour. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings.</p>
+<p><b style='color:#7DD3FC'>Is it listening to everything?</b><br>Speech is recognised on this computer, and the sound is deleted after an hour. Only the names of the buttons on screen go to the AI, and only for commands it can't match itself. Prefer a key? Choose push to talk in Settings, Voice.</p>
 <p><b style='color:#7DD3FC'>Can I move the bubble?</b><br>Drag it anywhere. Right-click it for quick settings and this menu.</p>
 <p><b style='color:#7DD3FC'>How do I make it stop listening?</b><br><b>Double-click the bubble</b>, or say <b>mute</b>. It shows a crossed-out microphone and hears nothing but <i>Hey Bubbl, unmute</i>. Double-click again to bring it back.</p>
-<p><b style='color:#7DD3FC'>Is there a keyboard shortcut?</b><br>Tap <b>Ctrl twice</b> to pause or unpause, <b>three times</b> to mute or unmute. Only quick taps of the key on its own count, so Ctrl+C and the like still just work. Pick another key, or turn it off, in Settings, Pause and mute keys.</p>
-<p><b style='color:#7DD3FC'>How do I switch to AI mode?</b><br>Right-click the bubble: the first line switches between AI and basic mode. Or say <b>AI mode</b> or <b>basic mode</b>. AI mode needs a key, in Settings, AI services.</p>
+<p><b style='color:#7DD3FC'>Is there a keyboard shortcut?</b><br>Tap <b>Ctrl twice</b> to pause or unpause, <b>three times</b> to mute or unmute. Only quick taps of the key on its own count, so Ctrl+C and the like still just work. Pick another key, or turn it off, in Settings, Voice.</p>
+<p><b style='color:#7DD3FC'>How do I switch to AI mode?</b><br>Right-click the bubble: the first line switches between AI and basic mode. Or say <b>AI mode</b> or <b>basic mode</b>. AI mode needs a key, in Settings, AI and API keys.</p>
 <p><b style='color:#7DD3FC'>Do I have to say Hey Bubbl?</b><br>No: hold Ctrl while you talk and skip it. That's the normal way it listens (Hey Bubbl, or hold Ctrl). Right-click the bubble, Listening, to choose wake phrase only or push to talk only, or say <b>both mode</b>, <b>switch to wake phrase</b> or <b>push to talk mode</b>. Tapping Ctrl still pauses and mutes. The key is in Settings.</p>
 <p><b style='color:#7DD3FC'>Can it do sums?</b><br>Yes, with no AI: <i>what's 3 plus 3</i>, <i>15 percent of 80</i>, then <i>and then times 2</i>. On screen: <i>add up the numbers in this line</i>, <i>average these</i>, <i>add them and divide by the number of items</i>. Or <i>open the calculator and do 45 times 12</i>. Say <b>type it</b> to put the answer at the cursor.</p>
 <p><b style='color:#7DD3FC'>Can I tell it what it did wrong?</b><br>Say <b>Bubbl auto improve</b>, then what went wrong: <i>that took too long</i>, <i>you should have clicked Save</i>. What it just did goes with your words. With the source and an AI it can use (Claude Code, Codex, OpenCode, Gemini CLI, a local model or your AI key) it works on it, and asks before keeping the change; otherwise it saves your feedback.</p>
 <p><b style='color:#7DD3FC'>Can I ask it about itself?</b><br>Yes: <i>how are you set up</i>, <i>which AI are you using</i>, <i>what do you keep</i>, <i>what have you changed about yourself</i>, <i>why did you do that</i>. It answers from this copy of Bubbl, with no AI needed for those.</p>
 <p><b style='color:#7DD3FC'>How do I send a chat message by voice?</b><br>While dictating into a chat box, say <b>send message</b> at the end (or <b>end of message</b>, <b>prompt now</b>, <b>Bubbl enter</b>). Never in mail: there it asks for a yes.</p>
-<p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> on, it sinks into the tray icon when idle and pops out when you call it.</p>
+<p><b style='color:#7DD3FC'>Where did it go?</b><br>With <i>Rest in the taskbar</i> (on a Mac, the menu bar) on, it sinks into its icon there when idle and pops out when you call it.</p>
 <p><b style='color:#7DD3FC'>What can it do?</b><br>Say <b>what can you do</b>, or <a href='bubbl:help' style='color:#7DD3FC'>open the What I can do window</a>: every group, things to say, and the shortcut keys. <b>Try it</b> there gives a short tour.</p>
 <p><b style='color:#7DD3FC'>How can I support Bubbl?</b><br>It's free. You can <a href='https://buymeacoffee.com/randotechnerd' style='color:#7DD3FC'>buy RandoTechNerd a coffee</a>, and <a href='https://github.com/RandoTechNerd/Bubbl' style='color:#7DD3FC'>star the project on GitHub</a>, where ideas and fixes are welcome too.</p>
 <p><b style='color:#7DD3FC'>Easter egg</b><br>Ask Bubbl who the best YouTuber is. For a real answer, say <i>no really</i>, or ask who the most popular, most subscribed or highest paid YouTuber is.</p>
@@ -75,8 +76,9 @@ class WheelGuard(QObject):
 
 
 class BubblePanel(QWidget):
-    """Bubbl's menu: a big bubble wrapped around Settings and the FAQ."""
-    W, H = 620, 800
+    """Bubbl's menu: a big bubble wrapped around Settings (its pages are the tabs down the side) and the FAQ."""
+    W, H = 760, 800
+    TABS = (("general", "General"), ("voice", "Voice"), ("ai", "AI and API keys"), ("recording", "Recording"), ("permissions", "Permissions"), ("advanced", "Advanced"))
 
     def __init__(self, owner):
         super().__init__()
@@ -86,30 +88,41 @@ class BubblePanel(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground); self.setFixedSize(self.W, self.H)
         self.setStyleSheet(PANEL_QSS); lay = QVBoxLayout(self); lay.setContentsMargins(78, 66, 78, 70); lay.setSpacing(8)
         top = QHBoxLayout(); title = QLabel("Bubbl"); title.setObjectName("title"); top.addWidget(title)
-        from mag.base import BUBBL_VERSION
-        ver = QLabel(BUBBL_VERSION); ver.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-top:9px;"); top.addWidget(ver); top.addStretch()
+        from mag.base import BUBBL_LABEL
+        ver = QLabel(BUBBL_LABEL); ver.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-top:9px;"); top.addWidget(ver); top.addStretch()
         self.b_set = QPushButton("Settings"); self.b_faq = QPushButton("FAQ"); b_close = QPushButton("Close")
         for b, page in ((self.b_set, 0), (self.b_faq, 1)): b.setCheckable(True); b.clicked.connect(lambda _, n=page: self._page(n)); top.addWidget(b)
         b_close.clicked.connect(self.hide); top.addWidget(b_close); lay.addLayout(top)
         self.stack = QStackedWidget(); lay.addWidget(self.stack, 1)
-        # Settings page
-        sp = QWidget(); sl = QVBoxLayout(sp); sl.setContentsMargins(0, 4, 0, 0); sl.setSpacing(3)
-        def head(t): l = QLabel(t); l.setObjectName("head"); sl.addWidget(l)
+        # Settings: one scrolling page for each tab. `sl` is the page being filled now.
+        self._tabs = {}; self.tab_pages = QStackedWidget(); self.g_tabs = QButtonGroup(self); self.g_tabs.setExclusive(True); side = QVBoxLayout(); side.setContentsMargins(0, 8, 0, 0); side.setSpacing(4)
+        for key, name in self.TABS:
+            pg = QWidget(); pl = QVBoxLayout(pg); pl.setContentsMargins(0, 4, 0, 0); pl.setSpacing(3); pg.setAutoFillBackground(False)
+            sa = QScrollArea(); sa.setWidgetResizable(True); sa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            sa.setWidget(pg); sa.viewport().setAutoFillBackground(False); self.tab_pages.addWidget(sa)
+            b = QPushButton(name); b.setObjectName("sidetab"); b.setCheckable(True); b.setCursor(Qt.CursorShape.PointingHandCursor); b.setAccessibleName(f"{name} settings"); b.clicked.connect(lambda _, k=key: self.show_tab(k))
+            self.g_tabs.addButton(b); side.addWidget(b); self._tabs[key] = (b, sa, pl)
+        side.addStretch(); sl = self._tabs["general"][2]
+        def head(t): l = QLabel(t); l.setObjectName("head"); l.setWordWrap(True); sl.addWidget(l)
         head("Its name")
         self.e_name = QLineEdit(); self.e_name.setPlaceholderText("Bubbl"); self.e_name.setMaxLength(24)
         self.e_name.editingFinished.connect(lambda: ff_save({"name": " ".join(w[:1].upper() + w[1:] for w in self.e_name.text().split()) if self.e_name.text().strip() else ""}))
         sl.addWidget(self.e_name)
         nl = QLabel("Call it anything: Gerald, Jarvis... You say Hey and the name. After a change it asks you to say it three times, to learn how you say it. Hey Bubbl always works too.")
         nl.setWordWrap(True); nl.setStyleSheet("color:#9aa6b8; font-size:9pt;"); sl.addWidget(nl)
+        sl = self._tabs["voice"][2]
         head("How it listens"); self.g_mode = QButtonGroup(self)
         for label, key in (("Hey Bubbl, or hold Ctrl and talk", 2), ("Wake phrase only: Hey Bubbl", 0), ("Push to talk only: hold Ctrl", 1)):
             rb = QRadioButton(label); self.g_mode.addButton(rb, key); rb.clicked.connect(self._save); sl.addWidget(rb)
-        head("Where it rests"); self.c_rest = QCheckBox("Rest in the taskbar until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
+        sl = self._tabs["general"][2]
+        head("Where it rests"); self.c_rest = QCheckBox("Rest in the " + ("menu bar" if sys.platform == "darwin" else "taskbar") + " until called"); self.c_rest.clicked.connect(self._save); sl.addWidget(self.c_rest)
         b_home = QPushButton("Reset bubble position"); b_home.clicked.connect(lambda: self.owner.home.reset_home()); sl.addWidget(b_home)
+        sl = self._tabs["permissions"][2]
         if P.permissions():                       # a Mac: what it has to allow (Windows asks for none of it)
             head("Permissions")
             b_perm = QPushButton("Check what macOS allows"); sl.addWidget(b_perm)
-            b_perm.clicked.connect(lambda: __import__("mag.permissions", fromlist=["show_card"]).show_card())
+            b_perm.clicked.connect(lambda: __import__("mag.permissions", fromlist=["show_card"]).show_card(self.owner))
+        sl = self._tabs["general"][2]
         head("Bubble size")
         self.s_size = QSlider(Qt.Orientation.Horizontal); self.s_size.setRange(60, 200); self.s_size.setSingleStep(5); self.s_size.setPageStep(20)
         self.s_size.setStyleSheet("QSlider{min-height:26px;} QSlider::groove:horizontal{height:6px;background:#263244;border-radius:3px;}"
@@ -129,6 +142,8 @@ class BubblePanel(QWidget):
         self.l_presence = QLabel(""); self.l_presence.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_presence.setWordWrap(True); sl.addWidget(self.l_presence)
         def presence_moved(v): self.l_presence.setText(FF_PRESENCE[max(0, min(4, int(v)))]); ff_save({"presence": int(v)})
         self.s_presence.valueChanged.connect(presence_moved)
+        self.c_dark = QCheckBox("Dark bubble (black glass instead of clear)"); self.c_dark.clicked.connect(self._save); sl.addWidget(self.c_dark)
+        sl = self._tabs["ai"][2]
         head("Speed or accuracy")
         self.s_speed = QSlider(Qt.Orientation.Horizontal); self.s_speed.setRange(0, len(FF_SPEED) - 1); self.s_speed.setPageStep(1); self.s_speed.setTickInterval(1)
         self.s_speed.setStyleSheet(self.s_presence.styleSheet()); sl.addWidget(self.s_speed)
@@ -140,6 +155,8 @@ class BubblePanel(QWidget):
             v = max(0, min(len(FF_SPEED) - 1, int(v))); label, changes = FF_SPEED[v]; self.l_speed.setText(label); changes = modelpick.for_speed(changes, ff_load()); ff_save({"speed_accuracy": v, **changes})
             self.g_model.load(ff_load())
         self.s_speed.valueChanged.connect(speed_moved)
+        sl = self._tabs["general"][2]
+        head("How it answers")
         self.c_simple = QCheckBox("Simple replies"); self.c_simple.clicked.connect(lambda c: ff_save({"simple": bool(c)})); sl.addWidget(self.c_simple)
         s_hint = QLabel("Short, plain answers: one sentence, no extra detail."); s_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); s_hint.setWordWrap(True); sl.addWidget(s_hint)
         un_h = QLabel("When it isn't clear what kind of help you want"); un_h.setStyleSheet("color:#E6EDF7; padding-top:4px;"); un_h.setWordWrap(True); sl.addWidget(un_h)
@@ -149,7 +166,9 @@ class BubblePanel(QWidget):
         un_n = QLabel("Clear requests are always just done, and risky clicks still ask. Or say: default to steering."); un_n.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); un_n.setWordWrap(True); sl.addWidget(un_n)
         self.c_city = QCheckBox("Find my city by itself, for the weather"); self.c_city.clicked.connect(lambda c: ff_save({"guess_city": bool(c), **({} if c else {"city_guess": None})})); sl.addWidget(self.c_city)
         c_hint = QLabel("From your internet address, once, and only if you haven't told it. Say: my city is Seattle."); c_hint.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); c_hint.setWordWrap(True); sl.addWidget(c_hint)
+        sl = self._tabs["voice"][2]
         head("Voice for spoken replies")
+        self.c_speak = QCheckBox("Speak replies out loud"); self.c_speak.clicked.connect(self._save); sl.addWidget(self.c_speak)
         self.c_voice = QComboBox()
         for label, vid in FF_VOICES: self.c_voice.addItem(label, vid)
         vrow = QHBoxLayout(); vrow.addWidget(self.c_voice, 1); b_hear = QPushButton("Hear it"); vrow.addWidget(b_hear); sl.addLayout(vrow)
@@ -159,12 +178,14 @@ class BubblePanel(QWidget):
             self.l_voice.setText(f"Built into {P.os_label}." if vid == "windows" else f"A natural voice that runs on this computer, fetched once when you press Hear it (about 115 MB, needs the kokoro-onnx add-on). Until then a {P.os_label} voice tuned to match speaks.")
         self.c_voice.currentIndexChanged.connect(voice_picked)
         b_hear.clicked.connect(lambda: ff_save({"voice": self.c_voice.currentData() or "windows", "voice_test": time.time()}))
+        sl = self._tabs["general"][2]
         head("Bubble clicks (right-click is always the menu)")
         self.c_clicks = {}
         for key, name in (("click_double", "Double-click"), ("click_triple", "Triple-click"), ("click_middle", "Middle-click")):
             row = QHBoxLayout(); lab = QLabel(name); lab.setFixedWidth(110); row.addWidget(lab); cb = QComboBox()
             for label, act in FF_CLICKS: cb.addItem(label, act)
             cb.currentIndexChanged.connect(lambda _, k=key, c=cb: ff_save({k: c.currentData()})); row.addWidget(cb, 1); sl.addLayout(row); self.c_clicks[key] = cb
+        sl = self._tabs["voice"][2]
         head("Pause and mute keys")
         tk = QLabel("Tap the key twice to pause or unpause, three times to mute or unmute. Bubbl only watches the key: it still reaches your app, and Ctrl+C, a held key or Ctrl+click never count.")
         tk.setStyleSheet("color:#8D9BB0; font-size:9pt;"); tk.setWordWrap(True); sl.addWidget(tk)
@@ -183,6 +204,7 @@ class BubblePanel(QWidget):
             ff_save({"ptt_key": self.cb_ptt.currentData() or "either"}); self._keys_load(ff_load())
         self.cb_taps.currentIndexChanged.connect(taps_changed); self.cb_ptt.currentIndexChanged.connect(ptt_changed)
         b_press.clicked.connect(lambda: self._press_a_key("ctrl_taps")); b_press2.clicked.connect(lambda: self._press_a_key("ptt_key"))
+        sl = self._tabs["recording"][2]
         head("Screenshots and sticky notes")
         self.e_shots = QLineEdit(); self.e_shots.setPlaceholderText("Screenshot folder"); self.e_shots.editingFinished.connect(lambda: ff_save({"shot_dir": self.e_shots.text().strip()}))
         srow = QHBoxLayout(); srow.addWidget(self.e_shots, 1); b_pick = QPushButton("Choose"); b_open = QPushButton("Open"); srow.addWidget(b_pick); srow.addWidget(b_open); sl.addLayout(srow)
@@ -193,6 +215,7 @@ class BubblePanel(QWidget):
         b_open.clicked.connect(lambda: (os.makedirs(self.e_shots.text(), exist_ok=True), os.startfile(self.e_shots.text())) if self.e_shots.text() else None)
         self.c_keepshots = QCheckBox("Keep every screenshot in that folder (off: only the clipboard)"); self.c_keepshots.clicked.connect(lambda c: ff_save({"keep_shots": bool(c)})); sl.addWidget(self.c_keepshots)
         b_notes = QPushButton("Show my sticky notes"); b_notes.clicked.connect(lambda: (ff_save({"bubble_request": ["notes", time.time()]}), self.hide())); sl.addWidget(b_notes)
+        sl = self._tabs["general"][2]
         head("My clips (Bubbl's own clipboard)")
         self.c_clipwatch = QCheckBox(f"Work like my {P.os_label} clipboard"); self.c_clipwatch.clicked.connect(lambda c: ff_save({"clips_watch": bool(c)})); sl.addWidget(self.c_clipwatch)
         cw_hint = QLabel("Everything you copy shows up here, and a clip you click stays on the clipboard, so Ctrl+V pastes it again.")
@@ -200,28 +223,32 @@ class BubblePanel(QWidget):
         crow = QHBoxLayout(); b_clips = QPushButton("Show my clips"); b_cdir = QPushButton("Open the clips folder")
         b_clips.clicked.connect(lambda: (self.owner.shelf.show_shelf(), self.hide())); b_cdir.clicked.connect(lambda: (os.makedirs(clips_dir(), exist_ok=True), os.startfile(clips_dir())))
         crow.addWidget(b_clips); crow.addWidget(b_cdir); sl.addLayout(crow)
+        sl = self._tabs["recording"][2]
         from mag.creator_panel import TUTORIAL, CreatorPanel
         self.g_creator = CreatorPanel(self.owner); sl.addWidget(self.g_creator)            # Videos and streaming, its keyboard commands and magic words
+        sl = self._tabs["ai"][2]
         head("Which AI handles harder commands"); self.g_model = modelpick.ModelPick(self._save); sl.addWidget(self.g_model)
         self.c_ai = QCheckBox("Use AI for harder requests (off = basic mode: free, local only)"); self.c_ai.clicked.connect(self._save); sl.addWidget(self.c_ai)
-        self.c_dark = QCheckBox("Dark bubble (black glass instead of clear)"); self.c_dark.clicked.connect(self._save); sl.addWidget(self.c_dark)
-        self.c_speak = QCheckBox("Speak replies out loud"); self.c_speak.clicked.connect(self._save); sl.addWidget(self.c_speak)
         self.c_spend = QCheckBox("Let AI work without asking about cost"); self.c_spend.clicked.connect(lambda c: ff_save({"ai_spend": "free" if c else "ask"})); sl.addWidget(self.c_spend)
         self.c_cost = QCheckBox("Show token use and cost after AI requests"); self.c_cost.clicked.connect(lambda c: ff_save({"show_cost": bool(c)})); sl.addWidget(self.c_cost)
         sp_h = QLabel("With it on, videos and other paid work just go ahead, and a small tag under the bubble shows what each request used and roughly what it cost. Off: Bubbl says the price of a video and waits for your yes.")
         sp_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); sp_h.setWordWrap(True); sl.addWidget(sp_h)
+        sl = self._tabs["voice"][2]
         head("Microphone")
         mrow0 = QHBoxLayout(); b_mic = QPushButton("Microphone, level and test"); b_mic.clicked.connect(lambda: __import__("mag.mic", fromlist=["show_panel"]).show_panel()); mrow0.addWidget(b_mic); mrow0.addStretch(); sl.addLayout(mrow0)
         mic_h = QLabel("Pick the microphone, watch the level move as you talk (listening starts at the white line), set how sensitive it is, and test it with \"Hey Bubbl\".")
         mic_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); mic_h.setWordWrap(True); sl.addWidget(mic_h)
+        sl = self._tabs["permissions"][2]
         head("Privacy")
         from mag import ready as _ready
         _ready.fill(sl, self.owner)
         b_clear = QPushButton("Clear recent audio now"); b_clear.clicked.connect(lambda: (__import__("mag.mic", fromlist=["clear_recent"]).clear_recent(), b_clear.setText("Cleared")))
         crow2 = QHBoxLayout(); crow2.addWidget(b_clear); crow2.addStretch(); sl.addLayout(crow2)
+        sl = self._tabs["voice"][2]
         self.c_phones = QCheckBox("Headphone mode: talk me through everything"); self.c_phones.clicked.connect(lambda c: ff_save({"headphones": bool(c)})); sl.addWidget(self.c_phones)
         ph = QLabel("For when you can't look at the screen. Bubbl still does the work, but says each step out loud, says where you land, and reads results. Or say: headphone mode on.")
         ph.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); ph.setWordWrap(True); sl.addWidget(ph)
+        sl = self._tabs["advanced"][2]
         # Marks on the screen (circles, arrows, words, diagrams): how long they stay
         self.l_marks = QLabel("Marks on the screen"); self.l_marks.setObjectName("head"); sl.addWidget(self.l_marks)
         mrow = QHBoxLayout(); ml = QLabel("Clear marks after"); ml.setWordWrap(True); mrow.addWidget(ml, 1)
@@ -232,6 +259,7 @@ class BubblePanel(QWidget):
         mrow.addWidget(self.c_marks_ttl); sl.addLayout(mrow)
         mh = QLabel("Circles, arrows, words and diagrams Bubbl draws over the screen. Clicks always go through them. Say clear the screen to take them off."); mh.setWordWrap(True)
         mh.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); sl.addWidget(mh)
+        sl = self._tabs["permissions"][2]
         # Know me: things that help the AI understand you. Every one is off until you switch it on.
         self.l_knowme = QLabel("Know me"); self.l_knowme.setObjectName("head"); sl.addWidget(self.l_knowme)
         km = QLabel("Optional. Each one is off until you switch it on. Bubbl only reads (never changes) these, they stay on this computer, and they are only sent along with AI-mode requests. Never passwords, cookies or autofill.")
@@ -247,6 +275,7 @@ class BubblePanel(QWidget):
                     "Made something better? Please share it back and <a href='https://github.com/RandoTechNerd/Bubbl' style='color:#7DD3FC'>star the project on GitHub</a>.")
         mn.setTextFormat(Qt.TextFormat.RichText); mn.setOpenExternalLinks(True); mn.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); mn.setWordWrap(True); sl.addWidget(mn)
         self.l_memnote = mn
+        sl = self._tabs["ai"][2]
         # Every key in one place: each job can use its own service. Only the main AI is needed; the others are optional.
         head("AI services")
         intro = QLabel("Each job can use its own service. The main AI is all you need; the others are optional and take over the jobs they are best at.")
@@ -261,13 +290,15 @@ class BubblePanel(QWidget):
         for e in (self.e_key, self.e_url, self.e_model): e.editingFinished.connect(self._save); sl.addWidget(e)
         self._key_watch = QTimer(self); self._key_watch.setInterval(1000); self._key_watch.timeout.connect(lambda: self.isVisible() and self._conn_note(ff_load())); self._key_watch.start()
         self.l_conn = QLabel(""); self.l_conn.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_conn.setWordWrap(True); sl.addWidget(self.l_conn)
+        sl = self._tabs["advanced"][2]
         # Which AI changes Bubbl's own code. The same choice by voice: "use Codex to improve yourself". Bubbl checks it when it is used.
-        sub("Improving itself (the source version)")
+        head("Improving itself (the source version)")
         imp_h = QLabel("When you say <i>improve yourself</i>, this is the AI that makes the change. Bubbl still tests it and asks for your yes. Or say: use Codex to improve yourself.")
         imp_h.setTextFormat(Qt.TextFormat.RichText); imp_h.setStyleSheet("color:#8D9BB0; font-size:9pt; padding-bottom:3px;"); imp_h.setWordWrap(True); sl.addWidget(imp_h)
         self.c_improve = QComboBox()
         for label, which in FF_IMPROVE: self.c_improve.addItem(label, which)
         self.c_improve.currentIndexChanged.connect(lambda i: ff_save({"improve_with": self.c_improve.itemData(i) or ""})); sl.addWidget(self.c_improve)
+        sl = self._tabs["ai"][2]
         # The optional services. Each key is saved, encrypted, the moment it is pasted, and never shown again.
         self._opt = {}
         def opt_key(name, title, hint, placeholder, toggle=None):
@@ -286,12 +317,14 @@ class BubblePanel(QWidget):
         self.e_cf = QLineEdit(); self.e_cf.setPlaceholderText("32 characters, from your Cloudflare dashboard"); sl.addWidget(self.e_cf)
         self.l_cf = QLabel(""); self.l_cf.setStyleSheet("color:#FFB86B; font-size:9pt;"); self.l_cf.setWordWrap(True); self.l_cf.setVisible(False); sl.addWidget(self.l_cf)
         self.e_cf.editingFinished.connect(self._save_cf); self.e_cf.textChanged.connect(lambda _: self._cf_note())
+        sl = self._tabs["advanced"][2]
         # Which decision model makes the quick calls (which control, was that for me, which kind of output). Jev and Clef can be compared.
-        sub("Decision model (quick calls, and which kind of output a request wants)")
+        head("Decision model (quick calls, and which kind of output a request wants)")
         self.c_dec = QComboBox(); self._dec_ids = ["", "cloudflare-jev", "cloudflare-clef", "cloudflare-clef-flash", "typesafe"]
         for label in ("Automatic (from the key)", "Jev on Cloudflare (typesafe/jev)", "Clef (@cf/cloudflare/clef)", "Clef flash (@cf/cloudflare/clef-flash)", "Jev direct from TypeSafe"):
             self.c_dec.addItem(label)
         self.c_dec.currentIndexChanged.connect(lambda i: ff_save({"jev_provider": self._dec_ids[i], "jev": True} if i else {"jev_provider": ""})); sl.addWidget(self.c_dec)
+        sl = self._tabs["ai"][2]
         cft = QLabel("Cloudflare API token with Workers AI permission (used for Jev on Cloudflare and for Clef). Stored encrypted for your " + ("Mac account (in the Keychain)" if P.name == "mac" else "Windows account") + " only.")
         cft.setStyleSheet("color:#8D9BB0; font-size:9pt;"); cft.setWordWrap(True); sl.addWidget(cft)
         self.l_cftok = QLabel(""); self.l_cftok.setStyleSheet("color:#FF9A3C; font-size:11pt; font-weight:600;"); self.l_cftok.setVisible(False); sl.addWidget(self.l_cftok)
@@ -305,12 +338,15 @@ class BubblePanel(QWidget):
         for label, fn in (("Save", self._cftok_save), ("Clear", self._cftok_clear)):
             b = QPushButton(label); b.clicked.connect(fn); crow3.addWidget(b)
         crow3.addStretch(1); sl.addLayout(crow3)
+        self.l_cftmsg = QLabel(""); self.l_cftmsg.setWordWrap(True); self.l_cftmsg.setStyleSheet("color:#8D9BB0; font-size:9pt;"); self.l_cftmsg.setVisible(False); sl.addWidget(self.l_cftmsg)
+        sl = self._tabs["advanced"][2]
         cmp_h = QLabel("Compare: the same request goes to every decision model that is set up. Each one shows its pick, how sure it is, and how long it took.")
         cmp_h.setStyleSheet("color:#8D9BB0; font-size:9pt;"); cmp_h.setWordWrap(True); sl.addWidget(cmp_h)
         self.e_cmp = QLineEdit(); self.e_cmp.setText("draw an arrow on that button"); self.e_cmp.setPlaceholderText("A request to route, e.g. make me a picture of a fox"); sl.addWidget(self.e_cmp)
         self.b_cmp = QPushButton("Compare Jev and Clef"); self.b_cmp.clicked.connect(self._compare); sl.addWidget(self.b_cmp)
         self.l_cmp = QLabel(""); self.l_cmp.setWordWrap(True); self.l_cmp.setTextFormat(Qt.TextFormat.RichText); self.l_cmp.setStyleSheet("font-size:9.5pt;"); sl.addWidget(self.l_cmp)
         self._cmp_job = None; self._cmp_poll = QTimer(self); self._cmp_poll.timeout.connect(self._compare_check)
+        sl = self._tabs["ai"][2]
         # Pictures: its own row, so the key can be shown while pasting, saved, tested and cleared by hand.
         sub("Google Gemini API key, for pictures (optional)")
         ih = QLabel("Paste a Gemini API key (it starts AIza or AQ.; free at aistudio.google.com). It is stored encrypted for your " + ("Mac account (in the Keychain)" if P.name == "mac" else "Windows account") + " only. Then say: make me a picture of a red fox, or press Make a picture.")
@@ -335,11 +371,16 @@ class BubblePanel(QWidget):
         sl.addLayout(vrow); self._vid_job = None; self._vid_poll = QTimer(self); self._vid_poll.timeout.connect(self._vid_check)
         self._opt["image"] = (self.e_img, img_mark, None, "Paste your Google Gemini API key")
         self._img_job = None; self._img_poll = QTimer(self); self._img_poll.timeout.connect(self._img_check)
+        sl = self._tabs["voice"][2]
         note = QLabel("Listening choice applies next time Bubbl starts."); note.setStyleSheet("color:#8D9BB0; font-size:9pt;"); note.setWordWrap(True); sl.addWidget(note)
-        sl.addStretch(); tune = QPushButton("Voice setup: one minute, tunes it to your voice and room"); tune.clicked.connect(lambda: (ff_save({"setup_request": time.time()}), self.hide())); sl.addWidget(tune)
+        tune = QPushButton("Voice setup: one minute, tunes it to your voice and room"); tune.clicked.connect(lambda: (ff_save({"setup_request": time.time()}), self.hide())); sl.addWidget(tune)
+        sl = self._tabs["advanced"][2]
+        head("The lens (OK Zoomer)")
         lens = QPushButton("Lens settings (shape, size, hotkeys)"); lens.clicked.connect(lambda: (self.hide(), self.owner.show_settings())); sl.addWidget(lens)
-        ss = QScrollArea(); ss.setWidgetResizable(True); ss.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); ss.setWidget(sp); ss.viewport().setAutoFillBackground(False); sp.setAutoFillBackground(False)
-        self.stack.addWidget(ss)                                          # the settings scroll: there are more of them than fit
+        for _, _, pl in self._tabs.values(): pl.addStretch()
+        for cb in self.tab_pages.findChildren(QComboBox): cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(12)      # a long choice never makes the page wider than its tab
+        sp = QWidget(); sp.setAutoFillBackground(False); sh = QHBoxLayout(sp); sh.setContentsMargins(0, 0, 0, 0); sh.setSpacing(18); left = QWidget(); left.setLayout(side); left.setFixedWidth(150); sh.addWidget(left); sh.addWidget(self.tab_pages, 1)
+        self.stack.addWidget(sp); self.show_tab("general")
         # FAQ page
         faq = QLabel(FAQ_HTML); faq.setWordWrap(True); faq.setTextFormat(Qt.TextFormat.RichText); faq.setAlignment(Qt.AlignmentFlag.AlignTop)
         faq.setOpenExternalLinks(False); faq.linkActivated.connect(lambda href: (self.hide(), self.owner.help.open_popup()) if href == "bubbl:help" else QDesktopServices.openUrl(QUrl(href)))
@@ -351,7 +392,7 @@ class BubblePanel(QWidget):
         wtext = QLabel(WELCOME_HTML); wtext.setWordWrap(True); wtext.setTextFormat(Qt.TextFormat.RichText); wtext.setAlignment(Qt.AlignmentFlag.AlignTop)
         wa = QScrollArea(); wa.setWidgetResizable(True); wa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); wa.setWidget(wtext); wa.viewport().setAutoFillBackground(False); wtext.setAutoFillBackground(False); wl.addWidget(wa, 1)
         row = QHBoxLayout(); b_add = QPushButton("Add a key"); b_later = QPushButton("Not now, use it without AI"); row.addWidget(b_add); row.addWidget(b_later); wl.addLayout(row)
-        b_add.clicked.connect(lambda: (self._page(0), self.e_key.setFocus())); b_later.clicked.connect(self.hide); self.stack.addWidget(wp)
+        b_add.clicked.connect(lambda: (self._page(0), self._show_section("ai"), self.e_key.setFocus())); b_later.clicked.connect(self.hide); self.stack.addWidget(wp)
         self.timer = QTimer(self); self.timer.timeout.connect(self.update)
 
     def _guard_wheels(self):
@@ -360,6 +401,10 @@ class BubblePanel(QWidget):
         for w in self.findChildren(QComboBox) + self.findChildren(QSlider):
             if not w.property("wheel_guarded"):
                 w.setFocusPolicy(Qt.FocusPolicy.StrongFocus); w.installEventFilter(self._wheel_guard); w.setProperty("wheel_guarded", True)
+
+    def show_tab(self, key):
+        """Turn Settings to one of its tabs. Each keeps its own place in its scroll."""
+        b, area, _ = self._tabs[key]; b.setChecked(True); self.tab_pages.setCurrentWidget(area); self._ruler_f = None; self.update()
 
     def _page(self, n): self.stack.setCurrentIndex(n); self.b_set.setChecked(n == 0); self.b_faq.setChecked(n == 1)
 
@@ -397,7 +442,7 @@ class BubblePanel(QWidget):
         for name in self._opt: self._opt[name][0].setText(""); self._opt_mark(name, cfg)
         self.e_cf.setText(str(cfg.get("cf_account") or "")); self._cf_note()
         self.c_dec.blockSignals(True); self.c_dec.setCurrentIndex(self._dec_ids.index(cfg.get("jev_provider", "")) if cfg.get("jev_provider", "") in self._dec_ids else 0); self.c_dec.blockSignals(False)
-        self.e_cftok.setText(""); self._cftok_mark(cfg)
+        self.e_cftok.setText(""); self._cftok_say(""); self._cftok_mark(cfg)
         self._shown = self._form()                  # what this page shows now: _save writes only what is changed from here
 
     # What else is written beside each optional key when a new one is saved. Bubbl works out the rest from how the key starts.
@@ -407,16 +452,18 @@ class BubblePanel(QWidget):
         has = bool(cfg.get("cf_token")); self.l_cftok.setText("\u2713  Token entered"); self.l_cftok.setVisible(has)
         self.e_cftok.setPlaceholderText("Saved and hidden. Paste a new one to replace it." if has else "Paste your Cloudflare API token")
 
+    def _cftok_say(self, words): self.l_cftmsg.setText(words); self.l_cftmsg.setVisible(bool(words))
+
     def _cftok_save(self):
         t = self.e_cftok.text().strip()
-        if not t or " " in t: self.l_cmp.setText("Paste the token first."); return
+        if not t or " " in t: self._cftok_say("Paste the token first."); return
         enc = protect(t)
-        if not enc: self.l_cmp.setText(f"{P.os_label} could not encrypt the token, so it was not saved."); return
+        if not enc: self._cftok_say(f"{P.os_label} could not encrypt the token, so it was not saved."); return
         self.e_cftok.setText(""); self.b_cftok_show.setChecked(False); ff_save({"cf_token": enc}); self._cftok_mark(ff_load())
-        self.l_cmp.setText("Token saved. Press Compare to try it." if ff_load().get("cf_account") else "Token saved. Add your Cloudflare account id above too.")
+        self._cftok_say("Token saved. Compare, in Advanced, tries it." if ff_load().get("cf_account") else "Token saved. Add your Cloudflare account id above too.")
 
     def _cftok_clear(self):
-        self.e_cftok.setText(""); ff_save({"cf_token": ""}); self._cftok_mark(ff_load()); self.l_cmp.setText("Token removed.")
+        self.e_cftok.setText(""); ff_save({"cf_token": ""}); self._cftok_mark(ff_load()); self._cftok_say("Token removed.")
 
     def _compare(self):
         """Every decision model that is set up, asked which output the request wants, side by side (on a thread)."""
@@ -639,12 +686,14 @@ class BubblePanel(QWidget):
         self.move(max(a.left(), min(a.right() - self.W + 1, self.x())), max(a.top(), min(a.bottom() - h + 1, self.y())))
 
     def _show_section(self, section):
-        """Scroll Settings to a section ("ai", "pictures", "knowme") and outline its heading for a moment."""
-        want = {"ai": "AI services", "pictures": "Gemini", "knowme": "Know me", "videos": "Videos and streaming", "video keys": "Keyboard commands for videos"}.get(section, section)
+        """Turn to the tab a section is on ("ai", "pictures", "knowme"), scroll to it and outline its heading for a moment."""
+        want = {"ai": "AI services", "pictures": "Google Gemini API key, for pictures", "knowme": "Know me", "videos": "Videos and streaming", "video keys": "Keyboard commands for videos"}.get(section, section)
         lab = next((l for l in self.findChildren(QLabel) if l.objectName() == "head" and l.text().strip().lower().startswith(want.lower())), None) \
             or next((l for l in self.findChildren(QLabel) if want.lower() in l.text().lower() and len(l.text()) < 120), None)
         area = next((a for a in self.findChildren(QScrollArea) if lab is not None and a.widget() is not None and a.widget().isAncestorOf(lab)), None)
         if lab is None or area is None: return
+        tab = next((k for k, (_, a, _l) in self._tabs.items() if a is area), None)
+        if tab: self.show_tab(tab); QApplication.processEvents()                                    # its page is laid out once it is the one in front
         y = lab.mapTo(area.widget(), QPoint(0, 0)).y()
         area.verticalScrollBar().setValue(max(0, y - 40)); area.horizontalScrollBar().setValue(0)     # up and down only: never shift the page sideways
         old = lab.styleSheet()
@@ -677,6 +726,7 @@ class BubblePanel(QWidget):
 
     def _scroll_area(self):
         w = self.stack.currentWidget()
+        if w is not None and w.isAncestorOf(self.tab_pages): return self.tab_pages.currentWidget()
         return w if isinstance(w, QScrollArea) else (w.findChild(QScrollArea) if w is not None else None)
 
     def _ruler_path(self, c, a, b):

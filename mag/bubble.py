@@ -1,6 +1,7 @@
 """The bubble: Bubbl's face on the screen, its moods, words and clicks, and the Skip pill."""
 import os
 import sys
+from mag.base import P
 import time
 import json
 import re
@@ -1045,7 +1046,7 @@ class HomeBubble(QWidget):
         except (TypeError, ValueError): lvl = 2
         for n, text in enumerate(FF_PRESENCE):
             a = vis.addAction(text); a.setCheckable(True); a.setChecked(n == lvl); a.triggered.connect(lambda _, v=n: pick({"presence": v}))
-        for label, key, on, off in (("Fast mode (barely pause before clicking)", "pace", "fast", "show"), ("Rest in the taskbar until called", "rest", "taskbar", "float")):
+        for label, key, on, off in (("Fast mode (barely pause before clicking)", "pace", "fast", "show"), ("Rest in the " + ("menu bar" if sys.platform == "darwin" else "taskbar") + " until called", "rest", "taskbar", "float")):
             a = m.addAction(label); a.setCheckable(True); a.setChecked(cfg.get(key) == on); a.triggered.connect(lambda checked, k=key, y=on, n=off: pick({k: y if checked else n}))
         a = m.addAction("Speak replies out loud"); a.setCheckable(True); a.setChecked(bool(cfg.get("speak", True))); a.triggered.connect(lambda checked: pick({"speak": bool(checked)}))
         from mag.mic import awake_minutes as _awm
@@ -1066,6 +1067,7 @@ class HomeBubble(QWidget):
         a = m.addAction("When muted, stop listening completely (mic off)"); a.setCheckable(True); a.setChecked(bool(cfg.get("mute_off"))); a.triggered.connect(lambda checked: pick({"mute_off": bool(checked)}))
         a = m.addAction("Muted (hears only: Hey Bubbl, unmute)"); a.setCheckable(True); a.setChecked(bool(cfg.get("muted"))); a.triggered.connect(lambda checked: pick({"muted": bool(checked)}))
         m.addAction("Voice setup (one minute)").triggered.connect(lambda: ff_save({"setup_request": time.time()}))
+        if P.permissions(): m.addAction("Mac permissions").triggered.connect(lambda: __import__("mag.permissions", fromlist=["show_card"]).show_card(self.owner))
         m.addAction("Settings").triggered.connect(lambda: self.owner.panel.open("settings")); m.addAction("FAQ").triggered.connect(lambda: self.owner.panel.open("faq"))
         m.addSeparator(); m.addAction("Quit Bubbl").triggered.connect(lambda: (ff_save({"quit_request": time.time()}), self.owner.emergency_exit()))
         m.popup(pos); m.raise_(); m.activateWindow()

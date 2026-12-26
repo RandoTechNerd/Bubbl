@@ -17,6 +17,7 @@ Also here: hearing "@". "john at gmail dot com" is john@gmail.com, "at randotech
 or follow is @randotechnerd, "at sign" is always @; "look at this" and "meet at noon" are left alone.
 """
 import re
+from platforms import P
 
 ORD = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "sixth": 6, "seventh": 7, "eighth": 8,
        "ninth": 9, "tenth": 10, "last": -1, "final": -1, "second to last": -2, "next to last": -2, "penultimate": -2}
@@ -38,6 +39,7 @@ KEYS = [(re.compile(_LEAD + r"(?:new line|next line|line break|enter|press enter
         (re.compile(_LEAD + r"(?:go|jump|skip|move)(?: the cursor)? (?:back )?to the (?:very )?(?:start|beginning|top)(?: of (?:it|the (?:text|note|box|document|page)))?$", re.I), ["ctrl+home"], "At the start."),
         (re.compile(_LEAD + r"select (?:all|everything)(?: of it| in (?:it|here|the box))?$", re.I), ["ctrl+a"], "Selected everything."),
         (re.compile(_LEAD + r"(?:delete|erase|clear|wipe|remove) (?:everything|all of it|it all|all the text|the text|the whole thing|all)(?: in (?:it|here|the box))?$|^clear (?:the|this) (?:box|text|note|field)$", re.I), ["ctrl+a", "delete"], "Cleared."),
+        (re.compile(_LEAD + r"(?:delete|erase|remove) (?:that|this|it|the selection|the selected (?:text|words?|part)|what(?:'s| is) selected|the highlighted (?:text|words?|part))$", re.I), ["delete"], "Deleted. Say undo to bring it back."),
         (re.compile(_LEAD + r"redo(?: that| it)?$", re.I), ["ctrl+y"], "Redone."),
         (re.compile(_LEAD + r"undo(?: that| it| the last (?:thing|change|edit))?$", re.I), ["ctrl+z"], "Undone.")]
 SOFT_UNDO = re.compile(_LEAD + r"(?:never ?mind|scratch that|take that back|forget that)$", re.I)      # only after Bubbl's own edit
@@ -269,6 +271,12 @@ class Box:
 
     @classmethod
     def focused(cls):
+        if P.name == "mac":
+            try:
+                from platforms.mac.textbox import MacBox
+                return MacBox.focused()
+            except Exception:
+                return None
         try:
             import screen
             from comtypes.gen import UIAutomationClient as UIA
@@ -397,6 +405,8 @@ def spaced(text, box):
 
 def rect_of(el_box, a, b):
     """Where characters a..b of a text box are on the screen: (left, top, right, bottom), or None."""
+    if hasattr(el_box, "rect"):                            # a Mac's box answers for itself
+        return el_box.rect(a, b)
     try:
         from comtypes.gen import UIAutomationClient as UIA
         r = el_box.tp.DocumentRange.Clone()
@@ -414,6 +424,12 @@ def rect_of(el_box, a, b):
 
 def window_box(hwnd):
     """The main document or edit box of a window as a Box, focused or not (for finding where a paragraph is)."""
+    if P.name == "mac":
+        try:
+            from platforms.mac import textbox
+            return textbox.window_box(hwnd)
+        except Exception:
+            return None
     try:
         import ctypes, screen
         from comtypes.gen import UIAutomationClient as UIA

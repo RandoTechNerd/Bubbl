@@ -256,7 +256,7 @@ def start_follow(st, mode):
     import eyes
     cfg = _settings()
     if not cfg.get("eye_ok"):
-        if not st.confirm("following your eyes: it uses your camera while it is on. Frames are looked at on this PC and dropped, never saved or sent"):
+        if not st.confirm(f"following your eyes: it uses your camera while it is on. Frames are looked at on this {P.computer} and dropped, never saved or sent"):
             st.say("Okay, the camera stays off.", "heard"); return
         save({"eye_ok": True})
     if getattr(st, "eyes", None) is None:
@@ -322,7 +322,7 @@ def cmd(st, plain, command):
         print(f"\n> {command}   (tag what the camera sees)")
         if st.args.dry_run:
             return True
-        if not _settings().get("eye_ok") and not st.confirm("a picture from your camera: it is looked at on this PC, shown to you, and deleted when the card closes"):
+        if not _settings().get("eye_ok") and not st.confirm(f"a picture from your camera: it is looked at on this {P.computer}, shown to you, and deleted when the card closes"):
             st.say("Okay, the camera stays off.", "heard"); return True
         save({"eye_ok": True})
         st.say("Looking.", "working")
@@ -335,7 +335,7 @@ def cmd(st, plain, command):
         path = os.path.join(CACHE, f"camera_{int(time.time())}.jpg")
         boxed_picture(rgb, found, path); del rgb
         text = f"I can see {summary(found)}."
-        zoomer.answer("What your camera sees", text, "On this PC. The picture is deleted when this closes.", "", path, ttl=30)
+        zoomer.answer("What your camera sees", text, f"On this {P.computer}. The picture is deleted when this closes.", "", path, ttl=30)
         threading.Timer(40.0, lambda: os.path.exists(path) and os.remove(path)).start()
         st.say(text, "happy"); return True
     if TAG_SCREEN.match(p) or TAG_LIVE.match(p):

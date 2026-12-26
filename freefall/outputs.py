@@ -25,7 +25,7 @@ THE RULES (first match wins; tests\\output_checks.txt and tests\\outputs_check.p
   3. image    images.wanted() or images.editing() (picture words: picture, image, photo, logo, poster, watercolour...).
   4. answer   everything else. It is SURE unless the words are output-ambiguous (draw, sketch, paint, illustrate,
               visualise, show me, diagram, chart...): "draw a cat" could be a made picture or the drawing bubble.
-  5. unsure   only then, and only with a decision model set up (Settings > AI services > Decision model), Jev or Clef
+  5. unsure   only then, and only with a decision model set up (Settings > Advanced > Decision model), Jev or Clef
               is asked to choose among the four with the descriptions in KINDS. Its pick is used when its confidence is
               at least jev.sure() (0.75); else the fallback guess: draw/paint/sketch/illustrate -> image, otherwise answer.
 The decision model never blocks anything: no model, no answer in time, or low confidence all fall back to the rules.

@@ -112,6 +112,12 @@ def permissions():
     return _send({"cmd": "permissions"})
 
 
+def permissions_open():
+    """Is that page on the screen now?"""
+    r = _send({"cmd": "permissions", "look": True})
+    return bool(isinstance(r, dict) and r.get("open"))
+
+
 def panel_close():
     return _send({"cmd": "panel", "close": True})
 

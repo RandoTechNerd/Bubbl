@@ -13,6 +13,8 @@ APP_NAME = "Bubbl"
 
 
 BUBBL_VERSION = "0.4.3"   # keep in step with freefall/installer.nsi
+BUBBL_STAGE = " beta" if sys.platform == "darwin" else ""      # the Mac version goes out as a beta: "Bubbl beta", "0.4.3 beta"
+BUBBL_LABEL = BUBBL_VERSION + BUBBL_STAGE
 
 
 OKZ_REPO = "https://github.com/RandoTechNerd/OK-Zoomer-Pointer"
@@ -196,7 +198,7 @@ def mac_app_name():
     try:
         from Foundation import NSBundle
         info = NSBundle.mainBundle().infoDictionary()
-        info["CFBundleName"] = info["CFBundleDisplayName"] = "Bubbl"
+        info["CFBundleName"] = info["CFBundleDisplayName"] = "Bubbl" + BUBBL_STAGE
     except Exception as e:
         log_msg(f"APP NAME: {e}")
 
@@ -308,6 +310,10 @@ QComboBox::down-arrow { image:url(%ARROW%); width:12px; height:8px; margin-right
 QComboBox QAbstractItemView { background:#0B1220; color:#EEF3F9; selection-background-color:#1E3A52; }
 QLineEdit { background:rgba(255,255,255,16); border:1px solid rgba(125,211,252,90); border-radius:15px; padding:5px 14px; selection-background-color:#7DD3FC; }
 QLineEdit:focus { border-color:rgba(190,235,255,220); }
+QPushButton#sidetab { text-align:left; background:transparent; border:1px solid transparent; border-radius:12px; padding:8px 12px; color:#B9C6D8; }
+QPushButton#sidetab:hover { background:rgba(255,255,255,22); color:#EEF3F9; }
+QPushButton#sidetab:checked { background:rgba(125,211,252,58); border-color:rgba(190,235,255,130); color:#FFFFFF; font-weight:600; }
+QPushButton#sidetab:focus { border-color:rgba(190,235,255,220); }
 QScrollArea { border:none; }
 QScrollBar:vertical { background:transparent; width:8px; }
 QScrollBar::handle:vertical { background:rgba(255,255,255,60); border-radius:4px; min-height:30px; }

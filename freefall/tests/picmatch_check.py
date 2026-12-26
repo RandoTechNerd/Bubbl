@@ -8,6 +8,7 @@ for k_ in ("GEMINI_API_KEY", "GOOGLE_API_KEY"): os.environ.pop(k_, None)      # 
 import numpy as np
 from PIL import Image
 import images, picmatch as pm, picmatch_fit as fit
+pm.ON = True                 # the match itself is what is checked here, switched on or not (switched off: picmatch_off_check.py)
 
 fails = total = 0
 def check(name, ok, detail=""):

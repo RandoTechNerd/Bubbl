@@ -5,6 +5,7 @@ import threading
 import time
 import hands
 import screen
+from platforms import P
 import source
 import zoomer
 import extras
@@ -32,7 +33,7 @@ class SetupMixin:
             name = sd.query_devices(dev)["name"] if dev is not None and dev >= 0 else sd.query_devices(kind="input")["name"]
             return f"Microphone: {name}"
         except Exception:
-            return "Microphone: the Windows default"
+            return f"Microphone: the {P.os_label} default"
 
     def setup_ask(self, prompt, wait=9.0, expect=None, title=None):
         """ask(), for setup: it does not move on until it has really heard an answer. Nothing heard: it says why (no audio
@@ -370,7 +371,7 @@ class SetupMixin:
                     time.sleep(0.5)
                     try:
                         if step["id"] == "notepad":
-                            pad = next((h for h, tt in screen.list_windows() if h not in before and tt.endswith("Notepad")), None) or pad
+                            pad = next((h for h, tt in screen.list_windows() if h not in before and tt.endswith("Notepad") or (P.name == "mac" and tt.endswith("- TextEdit"))), None) or pad
                             if pad and pad not in before: break
                         elif step["id"] == "type" and pad and "hello world" in textmove.uia_text(pad).lower(): break
                         elif step["id"] == "edit" and pad and "hello bubbl" in textmove.uia_text(pad).lower(): break
@@ -388,7 +389,7 @@ class SetupMixin:
             self.say("That's the tour. Say what can you do any time, or try any of it again." if not tour["stop"] else "Tour stopped. Say try it to start again.", "happy")
         def win32gui_ok(h):
             try:
-                import win32gui; return bool(win32gui.IsWindow(h))
+                return bool(P.is_window(h))
             except Exception:
                 return False
         threading.Thread(target=run, daemon=True).start()

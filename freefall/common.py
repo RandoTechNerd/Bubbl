@@ -16,11 +16,13 @@ import math
 import operator
 import os
 import random
+import sys
 import re
 import time
 import urllib.parse
 
 import brain
+from platforms import P
 import timers
 import zoomer
 
@@ -450,7 +452,7 @@ FAQ = [
     (r"(?:can you|how do i|how can i) (?:close|switch|manage|control) (?:my |browser |chrome )?tabs|(?:do|does|can) (?:you|bubbl|bubble) (?:do|handle|control) (?:browser )?tabs",
      "Yes, with no AI: say close the YouTube tab, close tab 3, go to the Gmail tab, close the other tabs, or which tabs do I have. If two tabs match, I number them and ask which. Closing several always asks first.", "faq-tabs"),
     (r"(?:can you|how do i|how can i) (?:mark|tag|note) (?:the )?(?:good (?:bits|parts)|highlights|mistakes) (?:in|while filming|of) (?:my )?(?:videos?|recordings?|streams?)|(?:do|does|can) (?:you|bubbl|bubble) (?:work with|connect to|support) obs(?: studio)?",
-     "Yes, with no AI: say start video notes and film. Say cut that, take that again, that's a highlight, or new chapter and its name. With OBS, tick it in Settings, Videos and streaming, and the notes follow your recording.", "faq-video-notes"),
+     "Yes, with no AI: say start video notes and film. Say cut that, take that again, that's a highlight, or new chapter and its name. With OBS, tick it in Settings, Recording, and the notes follow your recording.", "faq-video-notes"),
     (r"(?:how do i|how can i) (?:report a (?:bug|problem)|give feedback|contact you|suggest a feature)|where do i (?:report|send) (?:bugs|feedback)",
      "Say feedback, then what you wish I did. Bugs and ideas can also go to github.com/RandoTechNerd/Bubbl/issues.", "faq-feedback"),
     (r"why (?:is it|are you) called (?:bubbl|bubble)|why (?:bubbl|bubble)|where does (?:the|your) name come from|were you called free ?fall|what was your old name",
@@ -464,6 +466,8 @@ FAQ = [
     (r"is (?:the )?(?:installer|download|it) (?:safe|a virus|malware)|why does windows (?:warn|say windows protected(?: your pc)?)|windows protected your pc",
      "The installer is not code-signed yet, so Windows may warn you. Choose More info, then Run anyway. The source is public on GitHub if you want to check it.", "faq-installer"),
 ]
+if sys.platform == "darwin":                                        # the same answers, about a Mac
+    FAQ = [(p, re.sub(r"\b(your own|your|this|another|the|a) PC\b", r"\1 Mac", text).replace("Windows Voice Access is", "The Mac's own Voice Control is"), name) for p, text, name in FAQ]
 FAQ = [(re.compile(p), text, name) for p, text, name in FAQ]
 
 # ------------------------------------------------------------------ small talk and fun
@@ -790,14 +794,14 @@ def _ai_mode(m, s, st):
     if url:
         host = url.split("//")[-1].split("/")[0].split(":")[0]
         if host in ("localhost", "127.0.0.1", "::1") or host.startswith(("192.168.", "10.", "172.")) or host.endswith(".local"):
-            who = "a model on this PC" if host in ("localhost", "127.0.0.1", "::1") else "a model on your network"
+            who = f"a model on this {P.computer}" if host in ("localhost", "127.0.0.1", "::1") else "a model on your network"
         else:
             who = "OpenAI" if "openai" in host else (cfg.get("brain_name") or host or "another provider")
         model = cfg.get("brain_model") or ""
     elif cfg.get("claude_key") or os.environ.get("ANTHROPIC_API_KEY"):
         who = "Claude"; model = cfg.get("key_note") if cfg.get("key_ok") else ""
     else:
-        return {"say": "AI mode is on, but there's no AI key yet, so I'm working in basic mode. Add one in Settings, AI services."}
+        return {"say": "AI mode is on, but there's no AI key yet, so I'm working in basic mode. Add one in Settings, AI and API keys."}
     model = str(model or "").strip()
     named = f"{who}, {model}" if model and model.lower() != who.lower() else who
     return {"say": f"Yes, AI mode with {named}."}
@@ -938,7 +942,7 @@ def _letters(m, s, st):
 # ---- PC things said in a word
 @rule("unmute", r"unmute|un mute")
 def _unmute(m, s, st):
-    return {"say": "I'm listening already. To turn the PC sound back on, say unmute the sound."}
+    return {"say": "I'm listening already. To turn the sound back on, say unmute the sound."}
 
 
 @rule("power-word", r"restart|reboot|shut ?down|power off")
@@ -963,6 +967,12 @@ def us_units(cfg=None):
         return True
     if want in ("metric", "celsius"):
         return False
+    if sys.platform == "darwin":
+        try:
+            from Foundation import NSLocale
+            return not NSLocale.currentLocale().usesMetricSystem()
+        except Exception:
+            return True
     try:
         buf = ctypes.create_unicode_buffer(85)
         ctypes.windll.kernel32.GetUserDefaultLocaleName(buf, 85)

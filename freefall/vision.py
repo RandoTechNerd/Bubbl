@@ -1,6 +1,6 @@
 """See and click: working an app from its picture alone.
 
-Some windows tell Windows nothing about what is in them: a remote desktop (Citrix, RDP), a game, a 3D tool. There Bubbl
+Some windows tell the computer nothing about what is in them: a remote desktop (Citrix, RDP), a game, a 3D tool. There Bubbl
 reads the words off the screen with the text reader built into Windows, and clicks where the words are. Nothing here uses
 an AI model and no picture leaves the PC.
 
@@ -20,6 +20,8 @@ from platforms import P
 
 def _owner(x, y):
     """The top-level window that is really showing at this spot on screen."""
+    if P.name != "win":
+        return P.window_at(int(x), int(y))
     import ctypes
     from ctypes import wintypes
     u = ctypes.windll.user32; u.WindowFromPoint.restype = wintypes.HWND; u.GetAncestor.restype = wintypes.HWND

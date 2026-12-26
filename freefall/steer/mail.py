@@ -3,6 +3,7 @@ import os
 import time
 import hands
 import screen
+from platforms import P
 import mailfields
 import freefall as ff
 
@@ -100,7 +101,7 @@ class MailMixin:
                 f = (screen._client().GetFocusedElement().CurrentName or "").lower()
             except Exception:
                 f = ""
-            kind = next((k for k in ("to", "cc", "bcc") if f.startswith(k + " recipients")), None)
+            kind = c0.focused_line() if P.name == "mac" and (c0 := mailfields.Compose.find(hwnd)) else next((k for k in ("to", "cc", "bcc") if f.startswith(k + " recipients")), None)
             if not kind:
                 return False
         if not kind or kind == "new":
@@ -262,8 +263,13 @@ class MailMixin:
         if not dlg:
             self.say("The file window didn't open.", "sad"); return True
         screen.activate(dlg); time.sleep(0.3)
-        hands.press("alt+n"); time.sleep(0.15); hands.press("ctrl+a")          # the File name box, by its own shortcut
+        if P.name == "mac":
+            hands.type_text("/"); time.sleep(0.6); hands.press("ctrl+a")         # a Mac's file window: / opens its "Go to" box
+        else:
+            hands.press("alt+n"); time.sleep(0.15); hands.press("ctrl+a")      # the File name box, by its own shortcut
         hands.paste_text(path); time.sleep(0.2); hands.press("enter")
+        if P.name == "mac":
+            time.sleep(0.8); hands.press("enter")                              # the first Return goes there, the second opens it
         name = os.path.basename(path); ok = False
         for _ in range(30):
             time.sleep(0.3)

@@ -17,6 +17,7 @@ import everyday
 import zoomer
 import extras
 import clips
+import sending
 import turbo
 import jev
 import mycity
@@ -296,7 +297,7 @@ class ModelMixin:
                 return "refused: you have clicked the same one or two controls six times. Stop, and tell the person what you are stuck on."
             if do in ("key", "press") and acts[-12:].count(sig) >= 12:
                 return "refused: the same key twelve times in a row. Stop selecting by arrow keys: to copy words off a page, say which words and stop; Bubbl copies text without selecting it."
-            if do == "type" and not re.search(r"\b(?:type|write|enter|put|fill|search|look up|reply|comment|post|message|email|e-mail|note|name|rename|address|url|title|subject|say|dictate|add|answer|tell|text)\b", asked, re.I):
+            if do == "type" and not re.search(r"\b(?:type|write|enter|put|fill|search|look up|reply|comment|post|message|email|e-mail|note|name|rename|address|url|title|subject|say|dictate|add|answer|tell|text|send|dm|ping|let|remind|respond)\b", asked, re.I):
                 return ("refused: the request did not ask for typing. Do not type into a page to find or copy text. If the person wanted text copied or pasted, "
                         "stop and tell them; Bubbl copies text off the page and pastes with Ctrl+V itself.")
             try:
@@ -309,8 +310,9 @@ class ModelMixin:
             el = next((e for e in elements if e["id"] == action.get("id")), None) if action.get("id") is not None else None
             try:                                                  # the browser's own bar (tabs, profile, extensions): not the page
                 if el is not None and do == "click" and fg and screen.is_browser(fg):
-                    top = screen._window_rect(fg)[1]
-                    if el["rect"][1] < top + 150 and el.get("role") in ("button", "menu item", "splitbutton") and not re.search(r"^(?:back|forward|reload|refresh|new tab|close|minimi[sz]e|maximi[sz]e|restore|home)\b", str(el.get("name", "")), re.I) \
+                    top = screen._window_rect(fg)[1]; l, t, r, b = el["rect"]
+                    on_page = any(e.get("role") == "document" and e["rect"][0] <= l and e["rect"][1] <= t and r <= e["rect"][2] and b <= e["rect"][3] for e in elements)
+                    if not on_page and el["rect"][1] < top + 150 and el.get("role") in ("button", "menu item", "splitbutton") and not re.search(r"^(?:back|forward|reload|refresh|new tab|close|minimi[sz]e|maximi[sz]e|restore|home)\b", str(el.get("name", "")), re.I) \
                             and not re.search(r"\b(?:profile|account|extension|bookmark|tab|toolbar|menu|chrome|edge|browser)\b", asked, re.I):
                         return f"refused: \"{el['name'][:50]}\" is part of the browser itself (its toolbar), not the page. To go to a site, open its address instead."
             except Exception:
@@ -376,6 +378,8 @@ class ModelMixin:
                 return "You already have the whole of this page's text above. There is no more."
             print(f"   read {found['kind']} directly: {len(found['text'])} characters" if found else "   nothing to read directly")
             return source.excerpt(found, action.get("start", 0), int(action.get("size", 6000)))        # a page at a time: the model asks for the next part if it needs it
+        if do == "messages":
+            return sending.ask_all(self, action.get("messages"))
         if do == "confirm":
             ok = self.confirm(str(action.get("question", "Go ahead"))[:140].rstrip("?. "))
             return "confirmed: the person said yes" if ok else "cancelled: the person did not say yes"
@@ -442,7 +446,8 @@ class ModelMixin:
                 return "cancelled: not confirmed"
             if not self.args.dry_run:
                 {"double": hands.double_click, "right": hands.right_click}.get(how, hands.click)()
-            self.acted = True
+            self.acted = True; sending.clicked(self, name, el["role"])
+            if re.search(r"\bsend\b", name, re.I): sending.sent(self)
             zoomer.focus(rect=el["rect"], label=f"Clicked {name}", hold=0.25 if fast else 0.6, color="#C4B5FD", ripple=True)
             time.sleep(0.15 if fast else 0.45)
             return "clicked"
@@ -515,7 +520,7 @@ class ModelMixin:
             time.sleep(0.3)                           # a click needs a moment to put the cursor in the box, or the first letters are lost
             text = edits.spaced(text, edits.Box.focused())     # "...a drainage hole." then an address: a space between, not "hole.sam@"
             hands.type_text(text)
-            self.acted = True
+            self.acted = True; sending.typed(self, text)
             searchy = False
             try:                                                  # a search or address box gets a query, not prose: what follows is a new request
                 fe = screen._client().GetFocusedElement(); searchy = bool(re.search(r"search|address|find|query|url|location|filter", str(fe.CurrentName or "") + " " + str(fe.CurrentAutomationId or ""), re.I))
@@ -548,6 +553,9 @@ class ModelMixin:
             print(f"   -> press {combo}" + (f" in {screen.window_title(screen.foreground_window())[:60]!r}" if combo.lower().replace(" ", "") in ff.CLOSING_KEYS else ""))
             if action.get("risky") and not self.confirm(f"About to press {combo}"):
                 return "cancelled: not confirmed"
+            send_key = not action.get("risky") and not self.args.dry_run and sending.is_send(self, combo)
+            if send_key and not self.confirm("About to send this"):
+                return "cancelled: not confirmed"
             losing = ff.closes_unsent(combo)
             if losing and not action.get("risky") and not self.confirm(f"About to close {losing}, which may lose what is in it"):
                 return "cancelled: not confirmed"
@@ -557,6 +565,7 @@ class ModelMixin:
                     return "failed: unknown key"
                 time.sleep(0.03)
             self.acted = True
+            if send_key or action.get("risky") and sending.ENTER.match(combo): sending.sent(self)
             return "pressed"
         if do == "scroll":
             print(f"   -> scroll {action['notches']}")
@@ -572,8 +581,7 @@ class ModelMixin:
         the person was in comes forward again, the mouse goes back where it was, and the bubble says the job is done."""
         lvl = ff.presence(); back = None
         if lvl <= 1 and not command.startswith(ff.DICT) and not self.args.dry_run:
-            pt = ctypes.wintypes.POINT(); ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
-            back = (int(ctypes.windll.user32.GetForegroundWindow() or 0), (pt.x, pt.y))
+            back = (int(P.foreground_window() or 0), P.cursor_pos())
         self.spoke = False; self.acted = False
         # A new request: no yes carries over from the last one (2026-12-20: a yes to closing one window closed two more,
         # 1 s and 10 s later, "you already said yes"). And the window it was said about, as it was when heard.
@@ -591,12 +599,12 @@ class ModelMixin:
                 self.hand_back(command, back)
 
     def hand_back(self, command, back):
-        plain = ff.normalize(command.lstrip(ff.UNSURE)); u = ctypes.windll.user32
+        plain = ff.normalize(command.lstrip(ff.UNSURE))
         # "Open Chrome", "switch to Claude", "move this window": going there IS the request, so nothing is put back.
         going = bool(ff.OUR_OPEN.match(plain) or re.match(r"^(?:switch|go|change|jump|flip|bring|show|move|put|snap|maximi[sz]e|minimi[sz]e|close|open|start|next|previous|last|first)\b", plain, re.I))
         try:
-            if not going and not self.yielded and back[0] and u.IsWindow(ctypes.c_void_p(back[0])) and int(u.GetForegroundWindow() or 0) != back[0]:
-                screen.activate(back[0]); u.SetCursorPos(int(back[1][0]), int(back[1][1]))
+            if not going and not self.yielded and back[0] and P.is_window(back[0]) and int(P.foreground_window() or 0) != back[0]:
+                screen.activate(back[0]); P.set_cursor_pos(int(back[1][0]), int(back[1][1]))
                 print("   (handed the screen back)")
             if self.acted and not self.spoke and not self.yielded:
                 zoomer.bubble(f"Done: {plain[:70]}", "happy", ttl=25)
@@ -697,6 +705,11 @@ class ModelMixin:
         building = getattr(self, "_building", False)             # a page to write: the main model, with room for it, not the quick one
         if not building and common.handle(self, plain, command, load_settings=ff.load_settings, save_settings=ff.save_settings, heard=getattr(self, "as_heard", None)):
             return
+        cfg = ff.load_settings()
+        if not self.args.model_given:
+            self.args.model = cfg.get("model") or brain.DEFAULT_MODEL
+        if not self.args.no_llm and cfg.get("ai", True) and cfg.get("claude_key") and not os.environ.get("ANTHROPIC_API_KEY"):      # every way in, a first request of several steps too
+            os.environ["ANTHROPIC_API_KEY"] = ff.unprotect(cfg["claude_key"]) or ""
         hwnd = self.window(); seen = getattr(self, "_seen", None); self._seen = None
         if seen and seen[0] == hwnd:
             elements, t_read = seen[1], seen[2]
@@ -868,7 +881,7 @@ class ModelMixin:
             # Fast lane: a short, plain request goes to the small quick model; a long or many-part one to the model you chose.
             words = len(command.split())
             quick_one = not building and ff.load_settings().get("fast_lane", True) and not self.args.model_given and words <= 14 and not re.search(r"\b(?:and then|after that|draft|write|reply|summar|diagram|explain|every|each|all of)\b", command, re.I)
-            model = brain.FAST_MODEL if quick_one else self.args.model; asked = model; reason = ""
+            model = brain.FAST_MODEL if quick_one else self.args.model or brain.DEFAULT_MODEL; asked = model; reason = ""
             model = aimodels.usable(model)                     # its stand-in, when it was found not to work earlier today
             if quick_one:
                 print(f"   (fast lane: {model})")

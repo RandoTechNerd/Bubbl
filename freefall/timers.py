@@ -36,7 +36,8 @@ def _W(n=""):
             r"(?P<kind" + n + r">timers?|alarms?|reminders?|countdowns?)")
 _WHICH = _W()
 LEFT = re.compile(r"^(?:how (?:much|long) (?:time )?(?:is |have i got |do i have )?(?:left|remaining|to go)(?: on " + _W() + r")?|how long (?:until|till|before) " + _W("2") + r"(?: is done| goes off| rings)?"
-                  r"|(?:what(?:'s| is) (?:on )?|check )" + _W("3") + r")$", re.I)
+                  r"|(?:what(?:'s| is) (?:on )?|check )" + _W("3") + r"|(?:what|which) (?:timers|alarms|reminders) (?:do i have|have i got|are)(?: there)?(?: (?:set|on|going|running|active))?(?: right now| now)?"
+                  r"|(?:list|show|show me|read me|tell me) (?:all )?(?:of )?(?:my|the) (?:timers|alarms|reminders)|do i have (?:any )?(?:timers|alarms|reminders)(?: (?:set|on|going|running))?)$", re.I)
 CANCEL = re.compile(r"^(?:cancel|delete|clear|end|kill|remove|stop|turn off|get rid of) " + _WHICH + r"$", re.I)
 PAUSE = re.compile(r"^(?:pause|hold|freeze) " + _WHICH + r"$", re.I)
 RESUME = re.compile(r"^(?:resume|continue|unpause|restart|start) " + _WHICH + r"(?: again)?$", re.I)

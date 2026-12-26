@@ -105,7 +105,7 @@ def check(k=None):
     down for its length (it checks the key and the model first). Billing itself only shows on a first real video."""
     k = (k if k is not None else key()) or ""
     if not k:
-        return False, "No Gemini key yet. Paste it in Settings, under AI services, Google Gemini API key."
+        return False, "No Gemini key yet. Paste it in Settings, under AI and API keys, Google Gemini API key."
     model = pick_model(k)
     if not model:
         return False, "This key can't see a video model. Google's video model is Gemini Omni Flash; it is for the paid tier only, so turn on billing for the key's project in Google AI Studio."

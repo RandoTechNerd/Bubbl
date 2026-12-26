@@ -20,7 +20,7 @@ SWITCH_NAMED = re.compile(r"^(?:please )?(?:go|switch|jump|move|flip) (?:back )?
 LIST = re.compile(r"^(?:which|what) tabs (?:do i have|are open|have i got)(?: open)?$|^(?:list|read|name|show me) (?:all )?(?:my |the )?(?:open )?" + _TAB + r"$|^how many tabs (?:do i have|are open)(?: open)?$", re.I)
 NOT_A_TAB = {"this", "this one", "current", "the current one", "it", "that", "window", "this window", "the window", "tab", "browser", "chrome", "edge", "firefox"}
 OFF_LIMITS = re.compile(r"^(?:settings|who's using chrome\??|chrome://|edge://|about:|manage your google account|sign in)", re.I)
-SUFFIX = re.compile(r"\s*[-–—]\s*(?:Google Chrome|Microsoft​? Edge|Mozilla Firefox|Brave|Opera|Vivaldi)\s*$", re.I)
+SUFFIX = re.compile(r"\s*[-–—]\s*(?:Google Chrome|Microsoft​? Edge|Mozilla Firefox|Brave|Opera|Vivaldi|Safari)\s*$", re.I)
 
 
 def position(m):

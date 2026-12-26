@@ -15,6 +15,7 @@ import turbo
 import lookup
 import livefacts
 import common
+import sending
 import freefall as ff
 
 
@@ -254,7 +255,8 @@ class SpeechMixin:
         self.say(random.choice(ff.YIELD_LINES), "yield")
         return "cancelled: the person took the mouse"
 
-    def confirm(self, what):
+    def confirm(self, what, plain=False):
+        """A yes or no from the person. plain: ask just this, whatever the request said (a list that has been read back)."""
         if self.args.yes:
             return True
         self.timed_out = False
@@ -263,10 +265,20 @@ class SpeechMixin:
         except Exception:
             here = None
         ok_before = getattr(self, "approval", None)
+        sendish = re.search(r"\b(?:send|submit|post|enter)\b", what, re.I)
+        message = sending.check(self) if sendish and not plain and not self.args.dry_run else None        # a chat message to people: who and what, theirs or worked out?
+        if isinstance(message, str):
+            late = ok_before and ok_before.get("what") in (message, "late yes") and ok_before["req"] == getattr(self, "req_id", 0) and ok_before["hwnd"] == here and time.monotonic() < ok_before["until"]
+            if late:
+                self.approval = None; return True                    # a yes to this very message; the next one is asked about by itself
+            what = message; ok_before = None; sendish = None
+        elif message is True and not getattr(self, "_later", False):
+            print("   (they said who and what: no need to ask)"); return True
+        elif message is True:
+            sendish = None                                       # a job set for later asks at the time
         if ok_before and ok_before["req"] == getattr(self, "req_id", 0) and ok_before["hwnd"] == here and time.monotonic() < ok_before["until"]:
             print("   (you already said yes to this a moment ago)")       # the same request, the same window: asked once, not again for the click
             return True
-        sendish = re.search(r"\b(?:send|submit|post|enter)\b", what, re.I)
         if sendish and getattr(self, "said_send", False) and not getattr(self, "_later", False):     # a job set for later asks at the time
             hwnd = self.window()
             if not ff.CAREFUL_PLACES.search((screen.window_title(hwnd) if hwnd else "") + " " + (source.where(hwnd) if hwnd else "")):
@@ -279,6 +291,7 @@ class SpeechMixin:
             self.answer = queue.Queue()          # the main loop sees this and routes the next thing it hears here
             try:
                 self.say(f"{what}. Say yes to confirm.", "working")
+                if isinstance(message, str): self.finish_speaking()    # the time to answer starts once the message has been read out
                 answer = self.answer.get(timeout=15)
             except queue.Empty:
                 answer = ""

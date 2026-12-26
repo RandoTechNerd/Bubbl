@@ -192,6 +192,17 @@ class RoutesMixin:
                 zoomer.diagram("", [{"id": str(i), "label": x[:40]} for i, x in enumerate(names)], [], ttl=600)
                 self.say(f"{len(names)} boxes, in order. Say close the diagram when you're done.", "happy")
                 return
+        # "add a line that says bring the plans", with the keyboard in a text box: a line of writing, not a drawn one
+        m = re.match(r"^add (?:a |an |another |one more )?(?:new )?(?:line|sentence)(?: of text)? (?:that says|saying|that reads) (.+)$", plain, re.I)
+        if m and zoomer.showing() != "sketch" and not self.args.dry_run:
+            import edits, mailfields
+            box = edits.Box.focused()
+            if box is not None:
+                text = mailfields.body_text(m.group(1), ff.spoken_marks); old = box.text()
+                print(f"\n> {command}   (a new line of writing: {text[:50]!r})")
+                hands.press("ctrl+end"); time.sleep(0.05)
+                ok = hands.paste_text(("\n" if old.strip() and not old.endswith("\n") else "") + text); self.acted = True
+                self.say(f"Added: {text[:60]}" if ok else "I couldn't put that in.", "happy" if ok else "sad"); return
         m = ff.OUR_DRAW.match(plain)
         if m and not ff.OUR_MODEL.match(plain):
             words, shape, label = m.group(1).lower().split(), m.group(2).lower(), (m.group(3) or "").strip(" .")
@@ -316,7 +327,7 @@ class RoutesMixin:
             return
         if ff.OUR_MICS.match(plain):
             print(f"\n> {command}")
-            mics = ff.microphones(); using = ff.load_settings().get("mic") or "the Windows default"
+            mics = ff.microphones(); using = ff.load_settings().get("mic") or f"the {P.os_label} default"
             self.say("I'm on " + using[:30] + ". " + ("Say use microphone and a number: " + ", ".join(f"{n}, {name[:22]}" for n, name in enumerate(mics[:5], 1)) + "." if mics else "I can't see any microphones."), "heard")
             return
         m = ff.OUR_MIC.match(plain)
@@ -325,7 +336,7 @@ class RoutesMixin:
             number = int(want) if want.isdigit() else ff.NUMS.get(want)
             if number and 1 <= number <= len(mics):
                 pick = mics[number - 1]
-            elif want in ("default", "windows default", "normal", "usual"):
+            elif want in ("default", "windows default", "mac default", "system default", "normal", "usual"):
                 pick = ""
             elif want:
                 import difflib
@@ -334,7 +345,7 @@ class RoutesMixin:
             if pick is not None:
                 print(f"\n> {command}   (microphone: {pick or 'Windows default'})")
                 ff.save_settings({"mic": pick})
-                self.say(f"Switching to {pick[:30] or 'the Windows default microphone'}. One moment.", "happy")
+                self.say(f"Switching to {pick[:30] or 'the default microphone'}. One moment.", "happy")
                 self.restart = bool(self.listener)            # listening starts again on the new microphone
                 return
             if mics and re.search(r"microphone|\bmic\b", plain, re.I) and want:
@@ -496,7 +507,7 @@ class RoutesMixin:
             return self.open_folder(ff.home_folder(which), which.title())
         if ff.OUR_UP.match(plain) and ff.explorer_at(screen.foreground_window())[0] is not None:
             print(f"\n> {command}   (up a folder)")
-            if not self.args.dry_run: hands.press("alt+up")
+            if not self.args.dry_run: hands.press("alt+up" if P.name == "win" else "ctrl+home")      # (Cmd+Up on a Mac)
             return
         m = ff.OUR_FOLDER.match(plain)
         if m and not ff.TUTOR.search(plain):
@@ -684,8 +695,8 @@ class RoutesMixin:
             if self.args.dry_run:
                 return
             if not videos.key():
-                zoomer.panel("settings")
-                self.say("Making videos needs a Google Gemini key on the paid tier. I opened Settings: paste it under AI services, Google Gemini API key.", "heard"); return
+                zoomer.panel("settings", "pictures")
+                self.say("Making videos needs a Google Gemini key on the paid tier. I opened Settings: paste it under AI and API keys, Google Gemini API key.", "heard"); return
             if getattr(self, "_video_busy", False):
                 self.say("I'm still making the last video. I'll tell you when it's ready.", "heard"); return
             ref = ""
@@ -768,7 +779,7 @@ class RoutesMixin:
         if images.STATUS.match(plain):
             print(f"\n> {command}")
             cfg = ff.load_settings()
-            self.say(f"Yes, with {(cfg.get('image_model') or 'Gemini').split('/')[-1]}." if images.ready(cfg) else "Not yet. Paste a Gemini key in Settings, under AI services, Images key.", "heard")
+            self.say(f"Yes, with {(cfg.get('image_model') or 'Gemini').split('/')[-1]}." if images.ready(cfg) else "Not yet. Paste a Gemini key in Settings, under AI and API keys, Google Gemini API key.", "heard")
             return
         if images.OPEN.match(plain):
             print(f"\n> {command}   (open the picture maker)")
@@ -776,7 +787,7 @@ class RoutesMixin:
                 return
             ok = images.ready()
             zoomer.picture("open", note="" if ok else images.NO_KEY)
-            self.say("Type or say what you want. You can start from the screen, a file or the webcam." if ok else "You'll need a Gemini key first. Paste it in Settings, under AI services, Images key.", "heard")
+            self.say("Type or say what you want. You can start from the screen, a file or the webcam." if ok else "You'll need a Gemini key first. Paste it in Settings, under AI and API keys, Google Gemini API key.", "heard")
             return
         if images.wanted(plain) or images.editing(plain):
             src = images.reference(plain)
@@ -785,8 +796,8 @@ class RoutesMixin:
             if self.args.dry_run:
                 return
             if not images.ready():
-                zoomer.panel("settings")
-                self.say("Making pictures needs a Google Gemini key. I opened Settings: paste it under AI services, Images key.", "heard")
+                zoomer.panel("settings", "pictures")
+                self.say("Making pictures needs a Google Gemini key. I opened Settings: paste it under AI and API keys, Google Gemini API key.", "heard")
                 return
             ref = ""
             if src == "screen":

@@ -54,6 +54,12 @@ class MacPlatform(Platform):
     def default_data_root(self):
         return os.path.join(os.path.expanduser("~"), "Library", "Application Support")
 
+    def no_console(self):
+        try:
+            return os.path.samestat(os.fstat(1), os.stat(os.devnull))
+        except OSError:
+            return True
+
     def home_folder(self, kind):
         return os.path.join(os.path.expanduser("~"), {"videos": "Movies"}.get(kind, kind.title()))
 
@@ -63,6 +69,7 @@ class MacPlatform(Platform):
         desktop.move(src, dst)
 
     slow_desktop = True
+    computer, system, bin, notepad = "Mac", "macOS", "Trash", "TextEdit"
 
     def desktop_icons(self):
         from platforms.mac import desktop
@@ -90,6 +97,56 @@ class MacPlatform(Platform):
             return desktop.file_picture(path, size)
         except Exception:
             return None
+
+    def reveal(self, path):
+        subprocess.run(["/usr/bin/open", "-R", path], timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def open_place(self, target):
+        _opener.startfile(target)
+
+    def new_note(self):
+        """TextEdit opens on its file list, not on an empty page: it is brought forward and asked for a new page (Cmd+N)."""
+        import time
+        import hands
+        subprocess.run(["/usr/bin/open", "-a", "TextEdit"], timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(30):
+            time.sleep(0.2)
+            front = _w.foreground()
+            if front and _w.app_name(front) == "TextEdit": break
+        else:
+            return 0
+        time.sleep(0.3); before = set(_w.top()); hands.press("ctrl+n")
+        for _ in range(20):
+            time.sleep(0.2)
+            h = next((h for h in _w.top() if h not in before and _w.app_name(h) == "TextEdit"), 0)
+            if h: return h
+        return 0
+
+    def trash(self, path):
+        from Foundation import NSURL, NSFileManager
+        ok, _, _ = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(NSURL.fileURLWithPath_(path), None, None)
+        return bool(ok) and not os.path.lexists(path)
+
+    def empty_trash(self):
+        r = subprocess.run(["/usr/bin/osascript", "-e", 'tell application "Finder" to empty trash'], capture_output=True, text=True, timeout=60)
+        if r.returncode:                                   # refused (macOS asks once), or it is empty already
+            raise OSError(r.stderr.strip()[:160])
+
+    _awake = None
+
+    def keep_awake(self, on):
+        if on and self._awake is None:                     # ends with this process too (-w)
+            self._awake = subprocess.Popen(["/usr/bin/caffeinate", "-d", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif not on and self._awake is not None:
+            self._awake.terminate(); self._awake.wait(5); self._awake = None
+
+    def power(self, what):
+        if what == "sleep":
+            subprocess.Popen(["/usr/bin/pmset", "sleepnow"])
+        else:                                              # the Mac's own way: every app may still ask about unsaved work
+            r = subprocess.run(["/usr/bin/osascript", "-e", f'tell application "System Events" to {what}'], capture_output=True, text=True, timeout=60)
+            if r.returncode:
+                raise OSError(r.stderr.strip()[:160])
 
     # ------------------------------------------------------------------ keyboard and mouse
     def send_input(self, events):
@@ -235,6 +292,20 @@ class MacPlatform(Platform):
     def request_permission(self, key):
         from platforms.mac import permissions as pm
         pm.request(key)
+
+    def fresh_permissions(self):
+        from platforms.mac import permissions as pm
+        return pm.fresh()
+
+    def reopen_app(self):
+        from platforms.mac import permissions as pm
+        return pm.reopen()
+
+    def later_permissions(self):
+        import brepcode
+        return ("macOS asks for the rest the first time you use them: the camera (webcam effects), Bluetooth (headphones), your Desktop, Documents and Downloads folders, "
+                "control of Finder (emptying the Trash), and your Mac password if Bubbl has a saved AI key."
+                + (" BREPcode needs no switches of its own to work with Bubbl." if brepcode.mac_app() else ""))
 
     # ------------------------------------------------------------------ screen recordings (recorder.py: screencapture -v)
     def record_screen(self, path, most_seconds, log_path):

@@ -139,7 +139,7 @@ class HelpPopup(QWidget):
 class PicturePanel(QWidget):
     """Make a picture with Gemini: words (typed here, or said to Bubbl) plus an optional reference from the screen, a file
     (picked or dropped) or the webcam. The result shows here with Save as, Copy, Open and Show in folder. Pictures made by
-    voice open here too. The key is the Images key in Settings > AI services; with none, this says so and links there."""
+    voice open here too. The key is the Images key in Settings > AI and API keys; with none, this says so and links there."""
     EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif")
 
     def __init__(self, owner=None):
@@ -199,13 +199,13 @@ class PicturePanel(QWidget):
         try: ok = ff_images().ready()
         except Exception as e: ok = False; note = note or f"The picture module did not load ({type(e).__name__})."
         if not ok:
-            self.status.setText(note or "No Google Gemini key yet. Paste one in Settings, under AI services, Images key. You can get one free at aistudio.google.com.")
+            self.status.setText(note or "No Google Gemini key yet. Paste one in Settings, under AI and API keys, Google Gemini API key. You can get one free at aistudio.google.com.")
             self.status.setStyleSheet("color:#FFB86B; font-size:9.5pt;")
         elif note: self.status.setText(note); self.status.setStyleSheet("color:#8D9BB0; font-size:9.5pt;")
         self.b_settings.setVisible(not ok)
 
     def _open_settings(self):
-        if self.owner is not None and hasattr(self.owner, "panel"): self.owner.panel.open("settings")
+        if self.owner is not None and hasattr(self.owner, "panel"): self.owner.panel.open("settings", "pictures")
 
     # ---- the reference
     def _fold(self, open_):

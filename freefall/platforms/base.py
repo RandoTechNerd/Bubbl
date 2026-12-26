@@ -29,6 +29,9 @@ CF_TEXT, CF_DIB, CF_HDROP = 13, 8, 15
 class Platform:
     name = "base"
 
+    # What people here call these things, for Bubbl's replies.
+    computer, system, bin, notepad = "PC", "Windows", "Recycle Bin", "Notepad"
+
     def _todo(self, what):
         raise NotImplementedError(f"{what} is not available on this platform ({self.name}) yet")
 
@@ -268,9 +271,48 @@ class Platform:
         import subprocess
         import sys
         if tie_to_me:                                  # under a tether that ends it when this process is gone (tether.py)
-            cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tether.py"), str(os.getpid()), *cmd]
+            tether = ["--tether"] if getattr(sys, "frozen", False) else [os.path.join(os.path.dirname(os.path.abspath(__file__)), "tether.py")]
+            cmd = [sys.executable, *tether, str(os.getpid()), *cmd]
         return subprocess.Popen(cmd, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def no_console(self):
+        """True when nobody can see what this process prints although it has somewhere to print to (a Mac app opened from
+        Finder prints into /dev/null; on Windows sys.stdout is None instead)."""
+        return False
+
+    def reveal(self, path):
+        """Show a file or folder in the file manager, picked out in its folder."""
+        self._todo("reveal")
+
+    def open_place(self, target):
+        """Open a view with no ordinary path ("shell:RecycleBinFolder", the Recent files) in the file manager. OSError if there is none."""
+        self._todo("open_place")
+
+    def trash(self, path):
+        """Move a file or folder to the Recycle Bin or Trash, never a permanent delete. True if it went."""
+        self._todo("trash")
+
+    def empty_trash(self):
+        """Empty the Recycle Bin or Trash (the caller has asked first)."""
+        self._todo("empty_trash")
+
+    def new_note(self):
+        """A new, empty page in the computer's plain editor (Notepad, TextEdit), in front. Its window, or 0."""
+        import os, time
+        before = set(self.top_windows()); os.startfile("notepad.exe")
+        for _ in range(30):
+            time.sleep(0.25)
+            h = next((h for h in self.top_windows() if h not in before and self.window_title(h).endswith("Notepad")), 0)
+            if h: return h
+        return 0
+
+    def keep_awake(self, on):
+        """Keep the screen from sleeping while on."""
+
+    def power(self, what):
+        """"sleep", "restart" or "shut down" (the caller has asked first)."""
+        self._todo("power")
 
     # ------------------------------------------------------------------ one copy at a time
     def claim_single(self, name):
@@ -305,6 +347,18 @@ class Platform:
 
     def request_permission(self, key):
         """Ask for one of permissions() (the system's own prompt) and open the settings page where it is turned on."""
+
+    def fresh_permissions(self):
+        """{key: True/False/None} as a newly started copy sees it: a running one may not be told of a switch until it is reopened."""
+        return {}
+
+    def reopen_app(self):
+        """Open the installed app again as soon as this copy has closed. False when there is no installed app to open."""
+        return False
+
+    def later_permissions(self):
+        """One or two sentences: what the system asks for only when a feature is first used."""
+        return ""
 
     # ------------------------------------------------------------------ screen recordings (screenrec.py)
     def record_screen(self, path, most_seconds, log_path):

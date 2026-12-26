@@ -400,7 +400,7 @@ def _go(st, ops, command):
     if any(o["op"] == "make" for o in ops):
         import images
         if not images.ready():
-            return no("Making a new picture needs a Google Gemini key. Paste it in Settings, under AI services, Images key. The hats work without one.")
+            return no("Making a new picture needs a Google Gemini key. Paste it in Settings, under AI and API keys, Google Gemini API key. The hats work without one.")
     if not WINDOW.up():
         eyes = getattr(st, "eyes", None)
         if eyes is not None and getattr(eyes, "running", False):
@@ -549,4 +549,4 @@ def model_call(st, a):
         if not ops or any(o["op"] not in ("look", "hat") for o in ops): ops = [{"op": "look", "who": who, "want": want, "short": re.sub(r" on (?:me|my \w+)$", "", want)}]
         if who != "me": ops = [dict(o, who=who) for o in ops]
     told = _go(st, ops, want or do)
-    return "done, and the person was told: " + told[:300] + " Finish with an empty say" if told else "started: Bubbl does it by itself and tells the person when it is there. Finish with an empty say"
+    return "it did not happen, and the person was told why: " + told[:300] + " Do not say it was done. Finish with an empty say" if told else "started: Bubbl does it by itself and tells the person when it is there. Finish with an empty say"

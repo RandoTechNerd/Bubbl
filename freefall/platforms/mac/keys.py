@@ -52,6 +52,7 @@ MODS = {0x38: (0x20000, 0x02), 0x3C: (0x20000, 0x04),   # Shift
         0x37: (0x100000, 0x08), 0x36: (0x100000, 0x10),  # Command
         0x3F: (0x800000, 0), 0x39: (0x10000, 0)}         # Fn, Caps Lock
 SHIFT, CONTROL, OPTION, COMMAND = 0x20000, 0x40000, 0x80000, 0x100000
+CONTROL_FN = 0x800000                    # the Fn (globe) key alone: F11 as the Mac's own "show desktop"
 
 # Media keys: Windows VK -> the NX_KEYTYPE a Mac's media keys send (as system-defined events, not key codes)
 MEDIA = {0xAF: 0, 0xAE: 1, 0xAD: 7, 0xB3: 16, 0xB0: 17, 0xB1: 18}   # volume up, down, mute, play/pause, next, previous

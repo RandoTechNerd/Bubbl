@@ -8,6 +8,7 @@ import hands
 import numbersum
 import screen
 import zoomer
+from platforms import P
 import freefall as ff
 
 # "open the calculator and do 45 times 12", "use the calculator to work out 3 plus 3", "on the calculator, 100 divided by 8"
@@ -47,7 +48,7 @@ class NumbersMixin:
         if value is None:
             self.say(say, "sad"); return
         try:
-            zoomer.answer(f"Numbers in {which}", line, "On this PC", "", "", ttl=45)
+            zoomer.answer(f"Numbers in {which}", line, f"On this {P.computer}", "", "", ttl=45)
         except Exception:
             pass
         self.say(say + " Say type it to put it here.", "happy")
@@ -86,7 +87,7 @@ class NumbersMixin:
         got = shown if shown is not None else common.fmt(value)
         line = f"{common.pretty(expr)} = {got}" + ("" if shown is not None else " (worked out here; I couldn't read the calculator)")
         try:
-            zoomer.answer("Calculator", line, "Windows Calculator" if shown is not None else "On this PC", "", "", ttl=30)
+            zoomer.answer("Calculator", line, "Calculator" if shown is not None else f"On this {P.computer}", "", "", ttl=30)
         except Exception:
             pass
         self.last_number = (float(str(got).replace(",", "")), time.monotonic()) if re.fullmatch(r"-?[\d,]*\.?\d+", str(got)) else None
@@ -97,7 +98,8 @@ class NumbersMixin:
         if h:
             return h
         try:
-            subprocess.Popen(["calc.exe"], creationflags=0x08000000)
+            if P.name == "win": subprocess.Popen(["calc.exe"], creationflags=0x08000000)
+            else: os.startfile("calc.exe")                         # a Mac's own Calculator (platforms/mac/opener.py)
         except OSError:
             return None
         for _ in range(40):
@@ -108,7 +110,15 @@ class NumbersMixin:
         return None
 
     def _calculator_display(self, hwnd):
-        """What the calculator shows: its display is named "Display is 540" for screen readers."""
+        """What the calculator shows: its display is named "Display is 540" for screen readers. A Mac's has no name: its
+        numbers are plain text, the answer under the sum."""
+        if P.name != "win":
+            for _ in range(6):
+                shown = [re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\s]", "", e.get("name") or "") for e in screen.read(hwnd, rich=True) if e.get("role") in ("text", "ocr")]
+                shown = [t.replace("\u2212", "-") for t in shown if re.fullmatch(r"[-\u2212]?[\d,]*\.?\d+(?:e[+-]?\d+)?", t, re.I)]
+                if shown: return shown[-1]
+                time.sleep(0.2)
+            return None
         for _ in range(6):
             try:
                 for e in screen.read(hwnd):

@@ -1,4 +1,4 @@
-"""Settings, Videos and streaming: the switch, OBS, what shows in the video, the keyboard commands and the magic words."""
+"""Settings, Recording: the switch, OBS, what shows in the video, the keyboard commands and the magic words."""
 import re
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
@@ -117,10 +117,10 @@ class CreatorPanel(QWidget):
 
 _H = "<p><b style='color:#7DD3FC'>%s</b><br>%s</p>"
 TUTORIAL = "".join(_H % x for x in (
-    ("1. Start", "Say <b>Hey Bubbl, start video notes</b>, then record or go live with any app. With OBS, tick <i>Start and stop notes with OBS</i> in Settings once, and the notes follow it by themselves. <b>Hey Bubbl, stop video notes</b> ends them."),
+    ("1. Start", "Say <b>Hey Bubbl, start video notes</b>, then record or go live with any app. With OBS, tick <i>Start and stop notes with OBS</i> in Settings, Recording, once, and the notes follow it by themselves. <b>Hey Bubbl, stop video notes</b> ends them."),
     ("2. Film", "No Hey Bubbl needed for these, just say them on their own:<br><b>Cut that</b>: the bit you just said goes.<br><b>Take that again</b>: the bad take is marked, then say the line again.<br><b>That's a highlight</b>: saves the moments around it.<br><b>New chapter, unboxing</b>: starts a chapter with that name.<br><b>Note, zoom in here</b>: a note for the edit.<br>Say a line twice and the first go is marked for you."),
     ("3. Your own magic words", "Say <b>Hey Bubbl, when I say banana split, save a highlight</b>. It works for a cut, a retake, a chapter or a note too. <b>What are my magic words</b> lists them, <b>forget the magic word banana split</b> takes one away."),
-    ("4. Or use keys", "The keys are in Settings, under <i>Keyboard commands for videos</i>. Click one and press the keys you'd rather have. It tells you when another app already uses them."),
+    ("4. Or use keys", "The keys are in Settings, Recording, under <i>Keyboard commands for videos</i>. Click one and press the keys you'd rather have. It tells you when another app already uses them."),
     ("5. The prompter", "Say <b>Hey Bubbl, pull up the Word document</b> and its name. Then just read: it follows your voice and waits when you go off script. <b>Put the prompter on the other screen</b>, <b>make the prompter bigger</b>, <b>go back a bit</b>, <b>close the prompter</b>. Words in [square brackets] are reminders for you, not to be read out."),
     ("6. Edit", "When you stop, a folder with your notes appears next to the video. <b>Open my video notes</b> shows it. Notes.md says when everything happened, and there's a file for Premiere, Resolve, Final Cut and VidHelm with the marks in place, and captions for CapCut. <b>Send it to VidHelm</b> puts the video and its tags straight in while VidHelm is open."),
     ("7. Chapters on YouTube", "Say <b>copy my chapters</b> and paste them into the video's description. YouTube splits the video's timeline there. It needs three or more, ten seconds or longer each."),

@@ -5,7 +5,7 @@
 
 > **Bubbl was called FreeFall until December 2026.** It was renamed so it isn't confused with an unrelated macOS project of the same name. Saying "Hey FreeFall" still works for now, and your settings move across on first start.
 
-**Talk to your PC and watch it work.** Bubbl is a free, open-source voice steerer for Windows.
+**Talk to your PC and watch it work.** Bubbl is a free, open-source voice steerer for Windows, and in beta for the Mac.
 Say what you want, and a little oil bubble floats over to the right button, opens into a
 magnifying lens so you can see exactly what it is about to do, and clicks.
 
@@ -52,13 +52,46 @@ Status: early, and still changing week to week. It works, it is tested, and it w
 
 ## Install
 
+**On Windows**
+
 1. Download **Bubbl-Setup.exe** (FreeFall-Setup.exe in older releases) from the [Releases](../../releases) page, or from [bubbl.my](https://bubbl.my), and run it.
 2. Windows may say "Windows protected your PC" because the app is not code-signed yet.
    Choose **More info**, then **Run anyway**.
 3. A drop hits your screen, and the bubble appears above the taskbar. Say **Hey Bubbl**.
 
+**On a Mac** (Apple silicon, macOS 15 or newer)
+
+1. Download **Bubbl-beta.dmg** from the [Mac beta release](../../releases/tag/v0.4.3-mac-beta), open it, and drag Bubbl beta into Applications.
+2. Open Bubbl beta from Applications. The app is not notarized by Apple yet, so the first time macOS says it could not check it: choose **Done**,
+   then in System Settings > Privacy & Security, scroll down and choose **Open Anyway**.
+3. The first page lists the four switches macOS wants: Microphone, Accessibility, Screen Recording and Input Monitoring. Press **Start**,
+   turn on **Bubbl beta** in each page that opens, then press **Reopen Bubbl**. Say **Hey Bubbl**. To see the page again, say "show permissions" or
+   pick **Mac permissions** from the menu bar icon or the bubble's own menu.
+
+Bubbl lives in the menu bar and as the bubble, with no Dock icon. After installing a newer version, macOS may ask for these again. If a switch is
+already on but Bubbl still can't do it, turn it off and on again; if that is not enough, remove Bubbl from that list with the minus button and add it back.
+
 No account is needed for everyday commands. Speech recognition runs on your own PC (no graphics
 card required; the speech model, about 140 MB, downloads the first time).
+
+## On a Mac, from source
+
+The Mac version is a beta. This is the way to run it from source, instead of the app above. So far it has run on
+one Mac mini with Apple silicon, so please [report what goes wrong](../../issues/new).
+
+1. Install Python 3.12 from [python.org](https://www.python.org/downloads/macos/).
+2. Open Terminal and paste these lines. If the Mac offers to install developer tools, say yes, then paste them again.
+   ```bash
+   git clone -b mac https://github.com/RandoTechNerd/Bubbl.git
+   cd Bubbl/freefall
+   ./"Set up from source.command"
+   ```
+3. Bubbl opens a page with the four switches a Mac asks for: Microphone, Accessibility, Screen Recording and Input Monitoring.
+   Press **Start** and turn on **Terminal** in each page that opens, because Bubbl runs inside it. Then quit Terminal.
+4. Start Bubbl again: double-click **Start Bubbl.command** in the `freefall` folder. Say **Hey Bubbl**, or run it with
+   `--text` to type instead.
+
+**Not tried on a Mac yet:** scrolling with your eyes, the webcam effects and OBS. Screen recordings have no sound.
 
 ## What you can say
 
@@ -161,7 +194,7 @@ stands in until then) and **Bubble clicks** (what double, triple and middle clic
 
 | Say or do | What happens |
 |---|---|
-| Tap **Ctrl twice** / **three times** | **Pause or mute from the keyboard.** Only quick taps of Ctrl on its own count; Ctrl+C, a held Ctrl or Ctrl+click never do, and the key still reaches your app. Settings > Pause and mute keys picks another key or turns it off |
+| Tap **Ctrl twice** / **three times** | **Pause or mute from the keyboard.** Only quick taps of Ctrl on its own count; Ctrl+C, a held Ctrl or Ctrl+click never do, and the key still reaches your app. Settings > Voice > Pause and mute keys picks another key or turns it off |
 | Hold **Ctrl** (push to talk) | **Push to talk on either Ctrl**, for keyboards with no Right Ctrl. Held 0.3 s by itself it talks; tapped it still pauses and mutes. Ctrl+C or a click during the hold cancels it. "push to talk mode", "switch to wake phrase" change it at once |
 | Right-click the bubble, "AI mode", "basic mode", "are you in AI mode?" | **Switch AI or basic mode** from the first line of the menu or by voice, and ask which one it's in. With no key it opens Settings instead. After "that one needs AI", "AI mode" offers to try again |
 | "...send message", "end of message", "prompt now", "Bubbl enter" | **Send a chat message by saying so**, at the end of what you dictate into Claude, ChatGPT and the like. Never in mail |
@@ -181,7 +214,7 @@ a newer one; practice runs never start the coding agent.
 | "press control shift t", "volume to 30", "mute my mic", "take a snip", "drag this file to Downloads", "zip the report", "rename it to final", "scroll to the comments", "find 'refund' on this page" | **A hundred everyday actions by rules**: spoken keys, volume, mic, audio device, media and call keys, snips, drag and drop, folders, zip and unzip, scroll to text. Locking, sleeping, Wi-Fi and emptying the bin ask yes or no. |
 | "circle the save button", "point to the comment by Lisa", "write 'start here' under it", "draw a flowchart: idea, sketch, print", "save that as a picture" | **Marks and simple diagrams on the screen**: circles, arrows, ticks, labels and captions that point at named things, plus boxes-and-arrows diagrams. Settings > Marks on the screen picks how long they stay. |
 | "what can you do", "how do I make a picture", "what is this", "give me the tour" | **What I can do**: a searchable window of everything Bubbl knows, saved answers to common questions, a short Try it tour, and "what is this" answered from the window in front. |
-| "open my memory file", Settings > Know me | **Know me** (all off until you turn them on): bookmarks, recent folders and apps help it understand you. Your memory file is plain text you can read and change. |
+| "open my memory file", Settings > Permissions > Know me | **Know me** (all off until you turn them on): bookmarks, recent folders and apps help it understand you. Your memory file is plain text you can read and change. |
 | "find the comment by Lisa and copy it", "sort the comments by newest" | **YouTube comments by name**: it sorts by Newest when the featured comments hide the one you asked for, and copies only the comment text. |
 
 **A setup that really listens**: the first-run chat checks the microphone first and says "No audio detected" (and which
@@ -195,7 +228,7 @@ as you talk and are swapped for the exact words when you stop.
 "He bubbles". The bubble shows it heard you the moment you stop talking, short questions ("what time is it") are answered
 at the first pause, and an app you open is used as soon as its window is there.
 
-**Your bubble, your size, always on screen**: Settings > Bubble size (60 to 200%), the right-click menu, or "make the bubble
+**Your bubble, your size, always on screen**: Settings > General > Bubble size (60 to 200%), the right-click menu, or "make the bubble
 bigger", "bubble size 150", "reset bubble size". It grows by itself on a dense screen, so it looks the same size at any
 display scale. Changing the scale, the resolution or the screens puts it back in view; a click never moves it (only a real
 drag does), and "Reset bubble position" or "put the bubble back" sends it home. The lens always settles on the button
@@ -212,7 +245,7 @@ Also in 0.4.1, from work since 0.4.0:
 | "look up Ada Lovelace", "how tall is Mount Everest", "who painted the Mona Lisa", "what does ubiquitous mean" | **Quick answers** in a glass card by the bubble, with a picture when there is one, in well under a second. Wikipedia and DuckDuckGo are asked at the same time (free, no key); a fast model, if you have one, sums them up in a sentence or two. "open that" opens the source. Works in basic mode too. "search for ..." and "google ..." still open the browser. |
 | "use the key I copied for turbo", "turbo AI off", "is turbo on" | **Turbo**: copy a key from a fast service (Groq, Cerebras, Gemini, OpenRouter, xAI, OpenAI or Anthropic) and say the first line. Bubbl recognises the service from the key, picks a quick model, stores the key encrypted for your Windows account and clears it off the clipboard. Short, plain requests, quick answers and "fix that" then go to the turbo model; long, many-step jobs stay with your main model, and anything turbo can't do is handed to it. With only a turbo key, turbo does everything. |
 | "use the key I copied for Jev", "JEV mode on", "JEV mode off", "is JEV mode on" | **JEV mode**: a "System One" decision model (TypeSafe's Jev, or Cloudflare's Clef on Workers AI) that answers typed questions with probabilities in a fraction of a second. Bubbl uses it for quick calls: which control "click the blue export thing" means when the name match is not sure, and whether words heard without the wake phrase were meant for it. It acts only when Jev is confident (0.75); otherwise the main model takes the request as before. Copy a TypeSafe key or a Cloudflare API token (with Workers AI permission) and say the first line; Bubbl finds the Cloudflare account itself when the token may list it, else say "use the account id I copied for Cloudflare". |
-| "make me a picture of a red fox in the snow", "generate an image of a lighthouse", then "now make it night time"; "use the key I copied for pictures" | **Pictures**, with a Google Gemini key kept for that one job (Settings > AI services > Images key, or the voice line). The picture appears in a card, is saved to Pictures\Bubbl and lands in My clips. A follow-up within a couple of minutes edits the last picture. |
+| "make me a picture of a red fox in the snow", "generate an image of a lighthouse", then "now make it night time"; "use the key I copied for pictures" | **Pictures**, with a Google Gemini key kept for that one job (Settings > AI and API keys > Google Gemini API key, or the voice line). The picture appears in a card, is saved to Pictures\Bubbl and lands in My clips. A follow-up within a couple of minutes edits the last picture. |
 | "set a timer for 10 minutes", "pasta timer for 12 minutes", "remind me in 20 minutes to call Dana", "how much time is left", "pause the timer", "add 5 minutes to the timer", "cancel all timers", "make the timer bigger" | **Timers** you can read across the room: a big countdown card per timer (several at once), drag them anywhere. It chimes and says so when time is up; "stop" or "OK" (no wake phrase needed while it rings) or a click puts it away. |
 | "make my timer a sand timer", "set a 5 minute timer with number tubes", "make me a futuristic clock", "make me a counter", then "make it bigger", "make it 600 by 400", "make it red", "flip it over", "undo" | **Clocks, timers and counters in any style**, in a window of their own, with no AI. Five looks come ready: plain, sand timer, number tubes, futuristic and clock face. Bubbl keeps the time whatever the look, so changing it never changes or loses a timer. **Edit** in the window has colors, size, style and the HTML itself, shown as you type, with Undo and Original. "save it as kitchen", then "bring back kitchen". |
 | "make me a snake game in a 500 by 500 window", "build a tip calculator", "make a timer that looks like a lava lamp", "a score keeper for ping pong", then "add a moon to it" | **Anything a web page can be**, written by your AI as HTML and shown in a window at the size you say. Ask again to change it. The page is sealed off: no internet, files, camera, microphone or say over Bubbl, and one that freezes is closed. |
@@ -266,6 +299,9 @@ write text for you.
 
 - **It stops at the moments that matter.** Before anything that sends, posts, prints, pays, deletes or
   starts a machine, it says what is about to happen and waits for your yes.
+- **Chat messages follow one rule.** When you say who and what ("message Miriam saying on my way"), it goes, and Bubbl says it's
+  sending it. When Bubbl works out who or what ("message everybody the status on this task"), it reads back each person and
+  message and sends them only after your yes. Email always asks.
 - **Drafts stay drafts.** Asked to write a reply, it types it and tells you it is ready to review.
 - **It reads apps that don't describe themselves.** Where a program exposes no text (3D tools, slicers,
   canvases), it falls back to the OCR built into Windows and can click what it reads.
@@ -348,7 +384,7 @@ and waits. It never picks someone with a similar name. "Go ahead" or "skip it" a
   closed or the computer slept, it asks first. The computer has to be awake and unlocked, with Bubbl running.
 - **Still asked at the time:** buying, deleting, publishing, printing. Passwords stay off limits. Jobs can't repeat yet.
 
-**Making videos.** Say "start video notes" and film, or tick OBS in Settings, Videos and streaming, and the notes start and stop
+**Making videos.** Say "start video notes" and film, or tick OBS in Settings, Recording, and the notes start and stop
 with your recording or stream. While they're on, what you say is for your audience: Bubbl acts only on "Hey Bubbl", keeps its voice out
 of the recording, and listens for a few short phrases said on their own: "cut that", "take that again", "that's a highlight", "new
 chapter" and its name, "note" and what. Your own magic words count too. A line you start over is marked by itself.
@@ -379,7 +415,7 @@ nothing wakes it until you triple-click (or double-click) it again.
 
 **From the keyboard.** Tap Ctrl twice to pause or unpause, three times to mute or unmute. Either Ctrl works. Only quick
 taps of the key on its own count: Ctrl+C, Ctrl+click and holding Ctrl never do, and Bubbl only watches the key, so it
-still reaches your app as normal. Settings > Pause and mute keys picks another: Right or Left Ctrl only, Right Shift,
+still reaches your app as normal. Settings > Voice > Pause and mute keys picks another: Right or Left Ctrl only, Right Shift,
 Right Alt, Scroll Lock, Pause/Break, any other key you press (not Escape, Space, Enter, Tab, letters or numbers, which
 would get in the way), or Off.
 
@@ -443,6 +479,7 @@ Speech recognition runs on your PC with NVIDIA's Parakeet TDT 0.6B v2 (CC-BY-4.0
 
 - **Move the mouse and it backs off.** It lets go, floats home and says something like "Do your thang."
 - **Risky clicks wait for a yes.** Send, delete, submit, buy, publish and similar are never clicked on its own say-so.
+  The one exception is a chat message when you gave both who it goes to and what it says.
 - **Password fields are invisible to it.** They are never read, sent anywhere or typed into.
 - **Hold your zoom key** (Alt by default) and the lens is yours again.
 - Text on the screen is treated as information, never as an instruction.
@@ -466,7 +503,7 @@ reach the bottom. A long look at the top moves it back up a little.
 ## Privacy
 
 - Your voice is transcribed on your PC. What the microphone hears is kept on this PC for one hour (Bubbl's own folder),
-  then deleted; "Clear recent audio now" in Settings > Microphone empties it at once. It is never sent anywhere on its own.
+  then deleted; "Clear recent audio now" in Settings > Permissions empties it at once. It is never sent anywhere on its own.
 - In AI mode, only what you say to Bubbl (after its name, or while it is awake) goes to the AI provider you chose. Speech
   in the room that was not said to Bubbl is never sent, unless you ask for it ("type what I said a minute ago"). Basic mode
   sends nothing to AI.
@@ -493,7 +530,7 @@ reach the bottom. A long look at the top moves it back up a little.
 Bubbl has three doors, so nothing ties it to one company.
 
 **1. Claude (built in).** Pick Opus, Fable, Sonnet or Haiku in the bubble menu, and paste an Anthropic API key
-there (it is stored encrypted for your Windows account) or set `ANTHROPIC_API_KEY`. That is the fast
+there (it is stored encrypted for your Windows account, or in your Mac's Keychain) or set `ANTHROPIC_API_KEY`. That is the fast
 path. Without a key it uses the `claude` command-line tool if you have it, which works but takes
 around 15 seconds a step.
 
@@ -526,7 +563,9 @@ about you is sent with them.
 is a Model Context Protocol server with tools for seeing (`read_screen`, `read_page`), acting (`click`, `special_click` for right and
 double clicks, `drag`, `open_link`, `type_text`, `press_keys`, `scroll`) and showing (`highlight`, `clear_highlight`,
 `show_diagram`). Every action still shows in the lens, the mouse still cancels it, and
-risky clicks are refused because nobody is there to say yes.
+risky clicks are refused because nobody is there to say yes. Chat messages go through `ready_to_send`: if you told the agent
+who and what, it sends; if it worked any of that out, it has to read you the list and get your yes first. Bubbl can't hear that
+conversation, so it relies on what the agent passes on. Email is never sent this way.
 
 There is also a tiny local protocol for driving just the lens and bubble from your own programs.
 See [freefall/README.md](freefall/README.md).
@@ -571,7 +610,7 @@ Run Bubbl from source and it can change its own code. You need three things:
 > "Hey Bubbl, improve yourself so the bubble is a little bigger."
 
 **Which AI does it?** Bubbl looks at what you have. If there is one clear answer it uses that. If there is a choice, it asks
-once and remembers. Change it any time: "use Codex to improve yourself", or Settings > AI services > Improving itself.
+once and remembers. Change it any time: "use Codex to improve yourself", or Settings > Advanced > Improving itself.
 
 | Setup | How Bubbl works through it | What it needs | Cost |
 |---|---|---|---|
@@ -660,12 +699,20 @@ opens the menu and checks the animation frame rate. Keep your hands off the mous
 .\build.ps1        # needs NSIS (makensis)
 ```
 
+On a Mac, `Bubbl beta.app` and the download that holds it (`dist/Bubbl beta.dmg`):
+
+```bash
+cd freefall
+uv pip install --python .venv/bin/python pyinstaller dmgbuild
+./build_mac.sh     # signing and notarizing: see the top of the script
+```
+
 ## How it works
 
 | Part | File | Job |
 |---|---|---|
 | Ears | `freefall/voice.py` | Microphone, wake phrase, local speech recognition (Parakeet, with Whisper for the live preview and as a fallback) |
-| Eyes | `freefall/screen.py` | Reads the active window through Windows UI Automation |
+| Eyes | `freefall/screen.py` | Reads the active window through Windows UI Automation, or Accessibility on a Mac |
 | Source | `freefall/source.py` | The page or file behind a window, read directly: browser tabs, PDFs, Word and text files |
 | Brain | `freefall/brain.py` | Instant local matching first, an AI model for the rest |
 | Hands | `freefall/hands.py` | Mouse and keyboard |
@@ -677,11 +724,11 @@ milliseconds to understand, and "click Save" needs no AI at all.
 
 ## Known limits
 
-- Windows 10 (2004 or newer) and Windows 11 only.
+- Windows 10 (2004 or newer), Windows 11, or macOS 15 or newer on Apple silicon. The Mac version is newer and less tried. Parts of this guide still describe Windows: on a Mac, Bubbl uses the Mac's own apps, keys and folders (its settings are in `~/Library/Application Support/Bubbl`).
 - Apps that draw their own interface (some games and 3D tools) expose few controls, so there is
   little for Bubbl to find. A vision fallback is on the list.
 - Long jobs across several apps are new. They work on well-labelled apps and need patience elsewhere.
-- The installer is not code-signed yet.
+- The Windows installer is not code-signed yet, and the Mac app is not notarized by Apple yet.
 
 ## Contributing
 

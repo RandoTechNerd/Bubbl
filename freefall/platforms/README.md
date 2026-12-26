@@ -16,7 +16,7 @@ P.data_root()                  # the folder Bubbl's own folder lives in
 |---|---|
 | `base.py` | Everything Bubbl asks of an operating system, with what each answer means. A method a platform has not filled in raises `NotImplementedError` naming itself |
 | `win/` | Windows: `inputs` (SendInput), `windows` (user32), `uia` (UI Automation), `clipboard` (pywin32), `dpapi` (secrets), `glass` (the lens's live Magnification window), `sysctl` (volume, devices, radios) |
-| `mac/` | macOS: `inputs` (Quartz events), `keys` (Windows key codes to Mac ones), `windows` (CGWindowList, Accessibility, NSScreen), `clipboard` (NSPasteboard), `speech` (`say`, shaped like SAPI), `keywatch` (listen-only event taps), `bluetooth` (`system_profiler`, IOBluetooth). The folders are `~/Library/Application Support/Bubbl` and `~/Movies` for videos |
+| `mac/` | macOS: `inputs` (Quartz events), `keys` (Windows key codes to Mac ones), `windows` (CGWindowList, Accessibility, NSScreen), `clipboard` (NSPasteboard), `speech` (`say`, shaped like SAPI), `keywatch` (listen-only event taps), `bluetooth` (`system_profiler`, IOBluetooth), `ax` (a window's controls, and the menu bar of the program in front), `textbox` (the focused text box, the words of a page), `finder` (a Finder window's folder, files and selection, without AppleScript), `mailbox` (a new message in Gmail on the web), `sysctl` (volume, microphone, sound devices, Wi-Fi, brightness). The folders are `~/Library/Application Support/Bubbl` and `~/Movies` for videos |
 | `fake.py` | A pretend computer for tests: its own windows, pointer, clipboard and keyboard, and a list of every input event it was sent |
 | `winapi.py` | Windows DLLs for code that has not moved here yet (see below) |
 | `tether.py` | Runs a program for as long as another process lives: a test's lens on a Mac (Windows uses a job object) |
@@ -45,7 +45,7 @@ Bubbl's logic was written against these; the Mac platform translates:
 ## Running Bubbl and the checks on a Mac
 
 Double-click `freefall/Set up from source.command` once (it makes `.venv` with uv or python3.12 and installs
-requirements.txt), then `freefall/Start Bubbl (dev).command` to start it. Words after the start script's name go to
+requirements.txt), then `freefall/Start Bubbl (dev).command` to start it for working on the code, or `freefall/Start Bubbl.command` for everyday use. Words after the start script's name go to
 Bubbl, so in Terminal `./"Start Bubbl (dev).command" --text --no-llm` types commands instead of speaking.
 
 ```
@@ -55,6 +55,7 @@ cd freefall
 .venv/bin/python tests/mac_input_check.py        # the Mac's key and mouse translation, nothing pressed
 .venv/bin/python tests/run_all.py                # everything that has no live part
 .venv/bin/python tests/mac_reading_live.py       # live: reads two windows of its own (needs Accessibility)
+.venv/bin/python tests/mac_finder_live.py        # live: a Finder window of its own, the menu bar, the window list
 ```
 
 `run_tests.py`, `run_all.py`, `route_check.py` and `dryrun_leaks.py` use the fake platform by themselves when not on
@@ -65,14 +66,17 @@ real Mac key watch when run by hand.
 
 ### What a Mac asks for
 
-The app that runs Bubbl (Terminal, or Bubbl.app once there is one) needs, in System Settings > Privacy & Security:
+The app that runs Bubbl (Bubbl.app, or Terminal when run from source) needs, in System Settings > Privacy & Security:
 
 | Permission | For | Without it |
 |---|---|---|
 | Accessibility | sending keys and clicks; reading windows' controls; moving, raising, minimising and closing windows; what is under the pointer | events are dropped silently; window calls do nothing; windows read as empty |
 | Screen Recording | other apps' window titles in the window list; screen grabs | titles come from Accessibility instead; grabs show only the desktop |
 | Input Monitoring | the Ctrl taps and Ctrl+scroll (listen-only event taps) | `Hook.ok` is False: the taps do nothing |
-| Bluetooth | connecting and disconnecting (IOBluetooth) | macOS ends a process that touches IOBluetooth without declaring it in its Info.plist, so it runs in a child process: run from source it is refused, Bubbl says so and opens Bluetooth settings. A Bubbl.app has to declare `NSBluetoothAlwaysUsageDescription` |
+| Bluetooth | connecting and disconnecting (IOBluetooth) | macOS ends a process that touches IOBluetooth without declaring it in its Info.plist, so it runs in a child process: run from source it is refused, Bubbl says so and opens Bluetooth settings. Bubbl.app declares `NSBluetoothAlwaysUsageDescription` and runs that child as `Bubbl --bluetooth` |
+
+Asking a program about its windows can take a long time when it is busy, so `windows.top(minimised=True)` asks each one once,
+waits 0.4 seconds, and leaves one that did not answer alone for 20.
 
 Two things found on macOS 15: events from a private event source are dropped at the HID tap but arrive at the session tap
 (inputs.py posts there), and CGWindowListCopyWindowInfo will not return a minimised window on its own, only in the whole

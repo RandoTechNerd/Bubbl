@@ -20,7 +20,7 @@ from platforms import P
 if P.name == "win":
     import comtypes
     from platforms.win.uia import UIA
-else:                       # not ported yet: reading the page behind a window uses UI Automation, Windows only for now
+else:                       # a Mac reads pages through platforms/mac/textbox.py
     UIA = None
 
     class comtypes:         # a stand-in, so the except clauses below still make sense
@@ -50,6 +50,12 @@ def clean(text):
 def page(hwnd, limit=LIMIT):
     """(address, text) of the main document in a window. Either may be empty.
     Browsers and web-based apps give the address of the tab and every word on the page, seen or not."""
+    if P.name == "mac":
+        from platforms.mac import textbox
+        where, text = textbox.page(hwnd, limit)
+        return where, clean(text)
+    if UIA is None:
+        return "", ""                           # a platform with nothing behind its windows yet: nothing read, never an error
     try:
         uia = screen._client()
         root = uia.ElementFromHandle(ctypes.c_void_p(hwnd))
@@ -148,7 +154,8 @@ def _from_process(hwnd, title):
 def file_of(hwnd, where=""):
     """The file on disk a window is showing, or ""."""
     if where.lower().startswith("file:///"):
-        path = urllib.parse.unquote(urllib.parse.urlsplit(where).path).lstrip("/").replace("/", os.sep)
+        path = urllib.parse.unquote(urllib.parse.urlsplit(where).path)
+        path = path.lstrip("/").replace("/", os.sep) if os.name == "nt" else path      # "/C:/..." on Windows; "/Users/..." elsewhere
         return path if os.path.isfile(path) else ""
     if where:
         return ""                                # a web page: there is no local file

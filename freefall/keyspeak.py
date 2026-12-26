@@ -174,6 +174,10 @@ THATS = {"video": ("video", "clip", "mp4", "movie"), "clip": ("video", "clip", "
 def uia_all(hwnd):
     """Every element of the window with its name, automation id and rectangle (unnamed panes too)."""
     import ctypes, screen
+    from platforms import P
+    if P.name != "win":                              # the Windows numbers drag_source and drop_point tell kinds apart by
+        kinds = {"listitem": 50007, "dataitem": 50007, "treeitem": 50024, "button": 50000, "link": 50005, "group": 50026, "text": 50020, "edit": 50004}
+        return [{"name": e["name"], "aid": "", "type": kinds.get(e["role"], 50033), "rect": tuple(e["rect"])} for e in screen.read(hwnd, rich=True) if e.get("name")]
     from comtypes.gen import UIAutomationClient as UIA
     uia = screen._client(); root = uia.ElementFromHandle(ctypes.c_void_p(hwnd))
     f = root.FindAll(UIA.TreeScope_Descendants, uia.CreateTrueCondition()); out = []

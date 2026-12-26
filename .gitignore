@@ -4,6 +4,7 @@ __pycache__/
 build/
 dist/
 *.spec
+!freefall/bubbl_mac.spec
 *.log
 OK_ZOOMER_LOG*.txt
 sessions/

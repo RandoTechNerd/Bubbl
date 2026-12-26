@@ -1,6 +1,7 @@
 """Finding folders and files by name, the way people say them: the personal folders, the folder that is open,
 recent files and the Windows search index. Local, no AI."""
 import os
+import sys
 import re
 import screen
 from platforms import P
@@ -23,7 +24,14 @@ def home_folder(name):
 
 
 def explorer_at(hwnd):
-    """The File Explorer view for a window, and the folder it is showing: (view, path), or (None, None)."""
+    """The File Explorer view for a window, and the folder it is showing: (view, path), or (None, None). On a Mac, a Finder
+    window's own (platforms/mac/finder.py), which answers the same questions."""
+    if P.name == "mac":
+        try:
+            from platforms.mac import finder
+            return (finder.View(hwnd), finder.folder_of(hwnd)) if finder.is_finder(hwnd) else (None, None)
+        except Exception:
+            return None, None
     try:
         import comtypes.client
         views = comtypes.client.CreateObject("Shell.Application").Windows()
@@ -97,12 +105,40 @@ def recent_file(asked, exts=()):
         return None
 
 
+def _spotlight(asked, words, exts):
+    """indexed_file on a Mac: Spotlight's index, their own folders only (not Library, not hidden folders, not inside apps)."""
+    import subprocess
+    home = os.path.expanduser("~")
+    q = " && ".join(f'kMDItemFSName == "*{w}*"cd' for w in words[:4] if len(w) > 1) or f'kMDItemFSName == "*{words[0]}*"cd'
+    try:
+        got = subprocess.run(["/usr/bin/mdfind", "-onlyin", home, q], capture_output=True, text=True, timeout=8).stdout.splitlines()
+    except Exception:
+        return None
+    keep = []
+    for p in got[:3000]:
+        rel = os.path.relpath(p, home)
+        if rel.startswith(("Library" + os.sep, "..")) or re.search(r"(?:^|/)\.|node_modules|\.app/", rel) or exts and not p.lower().endswith(tuple(exts)):
+            continue
+        try:
+            if os.path.isfile(p): keep.append((os.path.getmtime(p), p))
+        except OSError:
+            pass
+    best = (0.0, None)
+    for i, (_, p) in enumerate(sorted(keep, reverse=True)[:40]):
+        sc = _name_score(asked, os.path.basename(p)) - 0.002 * i
+        if sc > best[0]:
+            best = (sc, p)
+    return best[1] if best[0] >= 0.6 else None
+
+
 def indexed_file(asked, exts=()):
     """A file anywhere in this person's folders, found through the Windows search index (the one the Start menu uses): no walking the disk.
     The best fit by name, the most recently changed first among equals. None when nothing fits well."""
     words = [w for w in re.findall(r"[A-Za-z0-9]+", asked) if w.lower() not in ("the", "my", "a", "and", "of", "for", "file")]
     if not words:
         return None
+    if sys.platform == "darwin":
+        return _spotlight(asked, words, exts)
     try:
         import pythoncom, win32com.client
         pythoncom.CoInitialize()
