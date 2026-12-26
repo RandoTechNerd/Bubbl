@@ -305,7 +305,7 @@ def answering():
     w, _ = say("undo your last change"); check("a copy from an older Bubbl never takes back later updates", "nothing of mine" in w and untouched(), w); reset()
     real = selfedit._put; n = [0]
     def bad_put(a, b):
-        if b == TOPICS and not n[0]: n[0] = 1; raise PermissionError(13, "in use")
+        if os.path.normpath(b) == TOPICS and not n[0]: n[0] = 1; raise PermissionError(13, "in use")
         return real(a, b)
     selfedit._put = bad_put; w, _ = say(ASK, yes=[True], settings={}); selfedit._put = real; check("a file that can't be written: everything stays as it was", "couldn't write" in w and untouched() and not st.restart, w); reset()
     plan(tool={"do": "live", "repo": REPO}); mine = [sys.executable, os.path.join(TMP, "tool.py"), "tool", "{prompt}"]

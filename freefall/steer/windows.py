@@ -277,7 +277,7 @@ class WindowsMixin:
         hwnd = (screen.match_window(name) or screen.guess_window(name)) if name and name.lower() not in ("it", "this", "that", "window", "the window") else self.window()
         if not hwnd:
             self.say(f"I can't find a window called {name}.", "sad"); return
-        wl, wt_, wr, wb = P.work_area(P.monitor_of(hwnd))
+        wl, wt_, wr, wb = P.work_area(P.monitor_of(hwnd)) or P.work_area(P.monitor_at(*P.cursor_pos())) or P.monitors()[0]      # a window that closes this instant is on no screen
         L, T, W, H = wl, wt_, wr - wl, wb - wt_
         a, b = (a or "").lower().replace("center", "centre").replace("upper", "top").replace("lower", "bottom").replace("middle", "centre"), (b or "").lower().replace("center", "centre").replace("middle", "centre")
         if a in ("left", "right") and b in ("", "centre"): x, y, w, h = (0 if a == "left" else 0.5), 0, 0.5, 1
@@ -423,7 +423,7 @@ class WindowsMixin:
             name = psutil.Process(pid.value).name()
         except Exception:
             name = ""
-        if pid.value in (0, os.getpid(), os.getppid()) or name.lower() in ("explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "python.exe", "pythonw.exe", "bubbl.exe", "svchost.exe", "applicationframehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
+        if pid.value in (0, os.getpid(), os.getppid()) or name.lower() in ("explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "python.exe", "pythonw.exe", "bubbl.exe", "bubbl beta.exe", "svchost.exe", "applicationframehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
                                                                               "finder", "dock", "windowserver", "loginwindow", "systemuiserver", "controlcenter", "bubbl", "python"):     # a Store app's frame hosts other apps' windows too
             self.say("I won't force that one to quit.", "sad"); return True
         if not self.confirm(f"About to force {title[:50] or name} to quit. Anything not saved in it will be lost"):

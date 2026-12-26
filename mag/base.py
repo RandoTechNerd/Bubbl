@@ -13,7 +13,7 @@ APP_NAME = "Bubbl"
 
 
 BUBBL_VERSION = "0.4.3"   # keep in step with freefall/installer.nsi
-BUBBL_STAGE = " beta" if sys.platform == "darwin" else ""      # the Mac version goes out as a beta: "Bubbl beta", "0.4.3 beta"
+from mag.stage import BUBBL_STAGE, BETA_INSTANCE  # noqa: E402   " beta" while it goes out as one: "Bubbl beta", "0.4.3 beta"
 BUBBL_LABEL = BUBBL_VERSION + BUBBL_STAGE
 
 

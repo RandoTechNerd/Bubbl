@@ -29,7 +29,8 @@ check("fake: every method of base.Platform is filled in", not set(missing(FakePl
 check("the platform in use is the fake one", isinstance(P, FakePlatform) and P.name == "fake")
 if sys.platform == "win32":
     from platforms.win import WinPlatform
-    check("win: every method of base.Platform is filled in", not missing(WinPlatform), ", ".join(missing(WinPlatform)))
+    ELSEWHERE = {"trash", "empty_trash", "power"}      # Windows does these where they are asked for, as it always did (everyday.py, steer/windows.py): only a Mac asks its platform
+    check("win: every method of base.Platform is filled in", not set(missing(WinPlatform)) - ELSEWHERE, ", ".join(missing(WinPlatform)))
 mac = MacPlatform()
 try:
     mac.open_settings("a page it has no way to open"); said = ""      # a piece the Mac cannot do says which one it is

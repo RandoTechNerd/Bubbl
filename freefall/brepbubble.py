@@ -131,6 +131,8 @@ def _fenced(root):
         _fence["flags"] = "--permission" if v >= [23, 5] or (v[0] == 22 and v >= [22, 13]) else "--experimental-permission" if v[0] in (20, 21, 22) else ""
     if not _fence["flags"]: return []
     may = {os.path.realpath(root), root, HERE, os.path.realpath(HERE), os.path.dirname(os.path.realpath(BUILD)), CACHE, os.path.realpath(CACHE)} | {os.path.realpath(os.path.join(root, "node_modules", d)) for d in ("three", "manifold-3d", "brep-io-kernel")}
+    # a link to a folder that holds another link (a Windows junction to a shared node_modules): Node looks at the step between, too
+    may |= {os.path.join(os.path.realpath(os.path.join(root, "node_modules")), d) for d in ("three", "manifold-3d", "brep-io-kernel")}
     return [_fence["flags"], *[f"--allow-fs-read={d}" for d in sorted(may)], f"--allow-fs-write={CACHE}", f"--allow-fs-write={os.path.realpath(CACHE)}"]
 
 

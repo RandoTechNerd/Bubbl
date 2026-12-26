@@ -16,7 +16,7 @@ from mag.paint import (
     BUBBLE_COLORS, MOODS, goo_blend, goo_path, metaball, oil_glare, paint_oil, pane_glint, pastel_text,
     shadow_text, topic_icon)
 from mag.base import (
-    FF_CLICKS, FF_CLICK_DEFAULTS, FF_PRESENCE, INK, INK_TEXT, QUICK_QSS, INSTANCE, ff_dir, ff_load, ff_save, log_msg)
+    FF_CLICKS, FF_CLICK_DEFAULTS, FF_PRESENCE, INK, INK_TEXT, QUICK_QSS, BETA_INSTANCE, INSTANCE, ff_dir, ff_load, ff_save, log_msg)
 
 
 SIZE_MIN, SIZE_MAX = 60, 200        # bubble_size in the settings file: a percentage of the bubble's own size, on top of the screen's
@@ -87,7 +87,7 @@ class HomeBubble(QWidget):
         self._pin = None                                                             # while set, the bubble sits here (say, on the box being typed into) instead of at home
         self._linked = False; self._menu = None                                     # a model is connected (the bubble flashes orange when it connects)
         sm = owner.settings_manager
-        dx0, dy0 = ("-420", "-300") if INSTANCE else ("0", "0")    # a test copy rests away from the person's own bubble, so a test's clicks never land on theirs
+        dx0, dy0 = ("-420", "-300") if INSTANCE not in ("", BETA_INSTANCE) else ("0", "0")    # a test copy rests away from the person's own bubble, so a test's clicks never land on theirs
         try: self._off = QPoint(int(str(sm.value("home_dx", dx0))), int(str(sm.value("home_dy", dy0))))
         except: self._off = QPoint(int(dx0), int(dy0))
         self._home_scr = str(sm.value("home_screen", "") or "")                      # which screen the home is on (several screens)
@@ -157,7 +157,7 @@ class HomeBubble(QWidget):
 
     def reset_home(self):
         """Back to where it starts: the middle of the screen, just above the taskbar (a test copy: its own spot, off to one side)."""
-        self._off = QPoint(-420, -300) if INSTANCE else QPoint(0, 0); self._home_scr = QGuiApplication.primaryScreen().name(); self._pin = None
+        self._off = QPoint(-420, -300) if INSTANCE not in ("", BETA_INSTANCE) else QPoint(0, 0); self._home_scr = QGuiApplication.primaryScreen().name(); self._pin = None
         self._save_home("reset"); self._place(); self._ring = max(self._ring, 0.6); self._run(12)
 
     def _save_home(self, why):

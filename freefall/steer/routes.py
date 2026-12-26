@@ -78,6 +78,8 @@ class RoutesMixin:
             keys = None                                                    # zoom keys only mean zoom while the slide show is running
         if show and (n or keys):                                           # with a presentation open, "next" and "back" mean slides
             print(f"\n> {command}   (presentation: {'slide ' + n.group(1) if n else keys})")
+            if self.args.dry_run:                                          # practice mode: no slide is turned and no window comes forward
+                return
             if show != front:
                 screen.activate(show); time.sleep(0.35)
                 if screen.foreground_window() != show:           # never send slide keys to whatever else happens to be in front

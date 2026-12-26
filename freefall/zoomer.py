@@ -237,7 +237,7 @@ def ensure_running():
         exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
         cmd, cwd = [exe if os.path.exists(exe) else sys.executable, script, "--tray"], os.path.dirname(script)
     # A test copy's lens goes when the test copy does: never a second bubble left on their screen (2026-12-18)
-    P.start_detached(cmd, cwd, tie_to_me=PORT != 47800)
+    P.start_detached(cmd, cwd, tie_to_me=PORT != 47800 and os.environ.get("FREEFALL_INSTANCE") != "beta")      # the installed beta is nobody's test: its lens may restart by itself
     for _ in range(40):
         time.sleep(0.2)
         if ping():

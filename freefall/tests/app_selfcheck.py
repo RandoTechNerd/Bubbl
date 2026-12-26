@@ -8,6 +8,8 @@ import sys
 import wave
 
 bad = []
+for _a in [a for a in sys.argv if a.startswith("--log=")]:                     # Bubbl.exe has no console: build.ps1 reads this file
+    sys.argv.remove(_a); sys.stdout = sys.stderr = open(_a[6:], "w", encoding="utf-8", buffering=1)
 
 
 def check(name, fn):
@@ -36,6 +38,24 @@ def mac_parts():
     for n in ("ax", "bluetooth", "clipboard", "desktop", "finder", "inputs", "keywatch", "mailbox", "permissions", "recorder", "secrets", "speech", "sysctl", "textbox", "windows"): importlib.import_module(f"platforms.mac.{n}")
     import AVFoundation, IOBluetooth, Security, webview.platforms.cocoa  # noqa: F401,E401
     return P.os_label
+
+
+def windows_parts():
+    from platforms import P
+    for n in ("bluetooth", "clipboard", "dpapi", "glass", "inputs", "keywatch", "sysctl", "uia", "windows"): importlib.import_module(f"platforms.win.{n}")
+    import clr, comtypes.stream, win32clipboard, webview.platforms.edgechromium, winrt.windows.media.ocr, winsound  # noqa: F401,E401
+    assert P.unprotect_secret(P.protect_secret("a made-up secret")) == "a made-up secret", "a saved key does not come back"
+    return P.os_label
+
+
+def beta_places():
+    """A beta has its own settings folder, lens port and lock (mag/stage.py)."""
+    from mag import stage
+    from platforms import P
+    from mag.base import BUBBL_LABEL, REMOTE_PORT
+    if stage.BUBBL_STAGE and getattr(sys, "frozen", False):
+        assert os.path.basename(P.data_root()) == "Bubbl beta" and REMOTE_PORT != 47800, (P.data_root(), REMOTE_PORT)
+    return f"{BUBBL_LABEL}, settings in {P.data_root()}, port {REMOTE_PORT}"
 
 
 def web():
@@ -82,6 +102,8 @@ def main():
     check("sound", lambda: __import__("sounddevice").get_portaudio_version()[1])
     if sys.platform == "darwin":
         check("Mac parts", mac_parts); check("Bluetooth helper", lambda: str(subprocess.run([sys.executable, "--bluetooth", "00-00-00-00-00-00", "off"], capture_output=True, timeout=30).returncode)) if "--bluetooth-too" in sys.argv else None
+    if sys.platform == "win32":
+        check("Windows parts", windows_parts); check("its own places", beta_places)
     for p in sys.argv[1:]:
         if p.endswith(".wav"): words(p)
     print("all there" if not bad else "MISSING: " + ", ".join(bad), flush=True); os._exit(1 if bad else 0)

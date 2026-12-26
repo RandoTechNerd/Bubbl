@@ -59,6 +59,13 @@ Status: early, and still changing week to week. It works, it is tested, and it w
    Choose **More info**, then **Run anyway**.
 3. A drop hits your screen, and the bubble appears above the taskbar. Say **Hey Bubbl**.
 
+**The Windows beta**, to try what is coming next beside the Bubbl you have
+
+1. Download **Bubbl-beta-Setup.exe** from the [Windows beta release](../../releases/tag/v0.4.3-windows-beta) and run it. It installs as its own app,
+   **Bubbl beta**, with its own settings, so it starts with the setup chat. Keys you saved in Bubbl are not copied across.
+2. Only one can listen at a time. If your other Bubbl is running, the beta asks you to quit it first: right-click its bubble and choose **Quit**.
+3. To go back, quit Bubbl beta and open Bubbl. To remove the beta, use Settings > Apps > Installed apps > **Bubbl beta**.
+
 **On a Mac** (Apple silicon, macOS 15 or newer)
 
 1. Download **Bubbl-beta.dmg** from the [Mac beta release](../../releases/tag/v0.4.3-mac-beta), open it, and drag Bubbl beta into Applications.

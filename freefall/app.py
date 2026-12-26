@@ -5,7 +5,7 @@
     Bubbl.exe --testpad  Bubbl's Test Pad, a practice window ("Hey Bubbl, open the test pad")
     Bubbl.exe --webcam   the webcam window (hats, name tags, pictures that follow a face)
     Bubbl.exe --prompter the prompter window (a script that follows the voice)
-    Bubbl.exe --version  prints the version (0.4.3)
+    Bubbl.exe --version  prints the version (0.4.3 beta)
 On a Mac the same parts are inside Bubbl.app, and two more that need the app's own Python:
     --bluetooth          connects or disconnects one Bluetooth device (platforms/mac/bluetooth.py)
     --permissions        prints what macOS allows a newly started Bubbl (platforms/mac/permissions.py)
@@ -19,6 +19,9 @@ import sys
 multiprocessing.freeze_support()                                           # a library's helper process must not start a second Bubbl
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # magnifier.py lives one folder up in the repo
+
+from mag import stage                                                      # before anything that reads the settings folder or the port
+stage.live_beside()
 
 if "--version" in sys.argv:
     from mag.base import BUBBL_LABEL
@@ -64,5 +67,7 @@ else:
     if sys.platform == "darwin" and getattr(sys, "frozen", False):
         import aisetups                                                    # an app opened from Finder gets a short PATH: claude, node and blender would not be found
         os.environ["PATH"] = aisetups.search_path()
+    if not any(a in sys.argv for a in ("--once", "--text", "-h", "--help")) and not stage.wait_for_turn():
+        sys.exit(0)
     import freefall
     freefall.main()

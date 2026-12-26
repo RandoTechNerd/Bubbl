@@ -511,7 +511,7 @@ def _apps():
             exe = psutil.Process(screen._pid(h)).exe()
         except Exception: continue
         if sys.platform == "darwin": exe = re.sub(r"(\.app)/.*$", r"\1", exe)
-        if exe and os.path.basename(exe).lower() not in ("explorer.exe", "bubbl.exe", "python.exe", "pythonw.exe", "applicationframehost.exe", "finder.app", "bubbl.app", "textinputhost.exe"): out.setdefault(os.path.basename(exe).lower(), exe)
+        if exe and os.path.basename(exe).lower() not in ("explorer.exe", "bubbl.exe", "bubbl beta.exe", "python.exe", "pythonw.exe", "applicationframehost.exe", "finder.app", "bubbl.app", "textinputhost.exe"): out.setdefault(os.path.basename(exe).lower(), exe)
     return list(out.values())[:12]
 
 

@@ -4,6 +4,7 @@ Run: python tests/settings_tabs_check.py"""
 import os, sys, tempfile
 home = tempfile.mkdtemp(prefix="bubbl_tabs_"); os.environ.update(APPDATA=home, BUBBL_DATA=home, FREEFALL_PORT="47963", QT_QPA_PLATFORM="offscreen")
 if sys.platform != "win32": os.environ.setdefault("BUBBL_PLATFORM", "fake")
+else: os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")          # off screen, Qt has no letters of its own on Windows: every one is a wide box
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path[:0] = [os.path.dirname(ROOT), ROOT]; os.chdir(ROOT)
 from unittest.mock import MagicMock
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QComboBox, QLineEdit, QSlider, QWidget

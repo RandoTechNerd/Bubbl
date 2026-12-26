@@ -175,7 +175,7 @@ ask(s, "take it all back out"); check("...and the way back is exact", look() == 
 
 fresh(["report.docx", "~$report.docx", "other.docx", "film.mov.crdownload", "photo.png"]); s = steerer(); said = ask(s, "clean up my desktop")
 check("an open document and a download still coming in stay", sorted(os.listdir(IN)) == ["other.docx", "photo.png"] and "report.docx: open" in said and "still downloading" in said, said)
-fresh(["a.txt"]); s = steerer(); own = tidy._own_paths; tidy._own_paths = lambda: [os.path.join(DESK, "Bubbl", "freefall")]; put(os.path.join(DESK, "Bubbl", "freefall", "x.py")); said = ask(s, "clean up my desktop"); tidy._own_paths = own
+fresh(["a.txt"]); s = steerer(); own = tidy._own_paths; tidy._own_paths = lambda: [os.path.normcase(os.path.realpath(os.path.join(DESK, "Bubbl", "freefall")))]; put(os.path.join(DESK, "Bubbl", "freefall", "x.py")); said = ask(s, "clean up my desktop"); tidy._own_paths = own
 check("Bubbl's own folder on the desktop stays", os.path.isdir(os.path.join(DESK, "Bubbl")) and "part of me" in said, said)
 
 if hasattr(os, "symlink") and sys.platform != "win32":

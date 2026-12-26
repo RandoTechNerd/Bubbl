@@ -24,6 +24,8 @@ class DictationMixin:
         if box is None:
             self.say(f"I can't see anywhere to type in {app}.", "sad")
             return
+        if self.args.dry_run:                                  # practice mode: says where, touches nothing
+            print(f"   dictating into {app}"); return
         l, t, r, b = box["rect"]
         hands.glide_to((l + r) // 2, (t + b) // 2, 0.08); hands.click(); time.sleep(0.2)
         # The bubble will lie over the place the words go, and only that: pull its edges in from any button sitting in the box
